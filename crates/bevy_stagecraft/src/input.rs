@@ -319,14 +319,26 @@ pub(crate) fn character_events(character: char) -> Vec<SyntheticEvent> {
     events
 }
 
-/// Text widgets read it to tell Shift from a plain press; `None` for other keys,
-/// whose logical key depends on a layout.
-const fn modifier_logical_key(key: KeyCode) -> Option<Key> {
+/// Text widgets match on it; `None` for keys whose logical key depends on a layout.
+const fn control_logical_key(key: KeyCode) -> Option<Key> {
     match key {
         KeyCode::ShiftLeft | KeyCode::ShiftRight => Some(Key::Shift),
         KeyCode::ControlLeft | KeyCode::ControlRight => Some(Key::Control),
         KeyCode::AltLeft | KeyCode::AltRight => Some(Key::Alt),
         KeyCode::SuperLeft | KeyCode::SuperRight => Some(Key::Super),
+        KeyCode::Backspace => Some(Key::Backspace),
+        KeyCode::Delete => Some(Key::Delete),
+        KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Enter),
+        KeyCode::Tab => Some(Key::Tab),
+        KeyCode::Escape => Some(Key::Escape),
+        KeyCode::ArrowLeft => Some(Key::ArrowLeft),
+        KeyCode::ArrowRight => Some(Key::ArrowRight),
+        KeyCode::ArrowUp => Some(Key::ArrowUp),
+        KeyCode::ArrowDown => Some(Key::ArrowDown),
+        KeyCode::Home => Some(Key::Home),
+        KeyCode::End => Some(Key::End),
+        KeyCode::PageUp => Some(Key::PageUp),
+        KeyCode::PageDown => Some(Key::PageDown),
         _ => None,
     }
 }
@@ -357,10 +369,10 @@ const fn touch_input(finger: u64, phase: TouchPhase, position: Vec2, window: Ent
     }
 }
 
-fn modifier_input(key_code: KeyCode, state: ButtonState, window: Entity) -> KeyboardInput {
+fn key_input(key_code: KeyCode, state: ButtonState, window: Entity) -> KeyboardInput {
     KeyboardInput {
         key_code,
-        logical_key: modifier_logical_key(key_code)
+        logical_key: control_logical_key(key_code)
             .unwrap_or(Key::Unidentified(NativeKey::Unidentified)),
         state,
         text: None,
@@ -490,7 +502,7 @@ fn drain_synthetic_input(
                 ));
             }
             SyntheticEvent::Key(key_code, state) => {
-                keys.write(modifier_input(key_code, state, window_entity));
+                keys.write(key_input(key_code, state, window_entity));
             }
             SyntheticEvent::Character {
                 key,
