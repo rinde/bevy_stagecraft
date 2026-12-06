@@ -19,8 +19,8 @@ use super::{
     catalogue::Gallery,
     pick::spelled,
     state::{
-        GalleryAction, GalleryPhase, GalleryState, GalleryTab, PendingStep, Picking, Recording,
-        ScenarioOutcome, ScenarioResult, Suggestions, TraceWorld,
+        FilterFocus, GalleryAction, GalleryPhase, GalleryState, GalleryTab, PendingStep, Picking,
+        Recording, ScenarioOutcome, ScenarioResult, Suggestions, TraceWorld,
     },
     ui::followed_step,
 };
@@ -619,13 +619,11 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
         GalleryAction::ShowTraceWorld(shown) => state.trace_world = shown,
         GalleryAction::ToggleType(index) => state.toggle_noise_type(index),
         GalleryAction::UseNoise(preset) => state.use_noise(preset),
-        GalleryAction::ToggleHiddenChanges => {
-            state.hidden_list = state.hidden_list.toggled();
-            state.revision = state.revision.wrapping_add(1);
-        }
+        GalleryAction::ToggleHiddenChanges => state.toggle_hidden_list(),
         GalleryAction::Select(index) => select(world, state, index),
         GalleryAction::SelectVariant(variant) => select_variant(world, state, variant),
         GalleryAction::SelectTag(tag) => state.tag = tag,
+        GalleryAction::FocusFilter => state.filter_focus = FilterFocus::Field,
         GalleryAction::JumpTo(step) => jump_to(world, state, step),
         GalleryAction::Restart => {
             if let Some(index) = state.selected {
