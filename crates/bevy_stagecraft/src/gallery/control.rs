@@ -886,13 +886,21 @@ fn record_outcome(world: &World, state: &mut GalleryState) {
 
 fn run_next(world: &mut World, state: &mut GalleryState) {
     loop {
-        let Some(next) = state.run_all.as_ref().map(|run| run.outcomes.len()) else {
+        if state.run_all.is_none() {
             return;
-        };
+        }
+        let next = state.run_slot;
         let variants = world
             .get_resource::<Gallery>()
             .map_or(1, Gallery::variant_count);
         let (entry, at) = (next / variants, next % variants);
+        let filtered_out = world.get_resource::<Gallery>().is_some_and(|gallery| {
+            gallery.get(entry).is_some() && !gallery.matching(&state.filter).contains(&entry)
+        });
+        if filtered_out {
+            state.run_slot += 1;
+            continue;
+        }
         let Some((scenario, variant, broken)) =
             world.get_resource::<Gallery>().and_then(|gallery| {
                 let found = gallery.get(entry)?;
@@ -906,6 +914,7 @@ fn run_next(world: &mut World, state: &mut GalleryState) {
         else {
             break;
         };
+        state.run_slot += 1;
         if let Some(error) = broken {
             let name = variant.label(scenario.name());
             if let Some(run) = state.run_all.as_mut() {
@@ -936,18 +945,25 @@ fn run_next(world: &mut World, state: &mut GalleryState) {
         return;
     }
     let report = state.run_all.take().unwrap_or_default();
-    if report.outcomes.is_empty() {
+    let unmatched = report.outcomes.is_empty() && !state.filter.trim().is_empty();
+    if unmatched {
+        error!("no scenario matches the filter {:?}", state.filter);
+    } else if report.outcomes.is_empty() {
         warn!("the gallery has no scenarios to run");
     } else if report.passed() {
         info!("{}", report.summary());
     } else {
         error!("{}", report.summary());
     }
-    state.status = format!(
-        "Done: {}",
-        report.summary().lines().next().unwrap_or_default()
-    );
-    let exit = if report.passed() {
+    state.status = if unmatched {
+        format!("No scenario matches {:?}", state.filter)
+    } else {
+        format!(
+            "Done: {}",
+            report.summary().lines().next().unwrap_or_default()
+        )
+    };
+    let exit = if report.passed() && !unmatched {
         AppExit::Success
     } else {
         AppExit::error()

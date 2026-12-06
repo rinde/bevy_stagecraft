@@ -125,7 +125,7 @@ pub enum GalleryAction {
     Select(usize),
     /// Plays again in the new variant when an entry is selected.
     SelectVariant(usize),
-    /// A run of everything skips the filtered-out entries.
+    /// A run of everything skips the entries the tag hides.
     SelectTag(Option<usize>),
     FocusFilter,
     /// Plays one frame per update at any speed.
@@ -470,6 +470,7 @@ pub struct GalleryState {
     pub(crate) setup: Result<bool, String>,
     /// Set while the whole catalog plays; the next entry follows the last finished.
     pub(crate) run_all: Option<GalleryRunReport>,
+    pub(crate) run_slot: usize,
     pub(crate) tab: GalleryTab,
     /// Also the trace of a run on its way (a jump), since runs are deterministic.
     pub(crate) trace: Option<ScenarioTrace>,
@@ -515,6 +516,7 @@ impl GalleryState {
             revision: 0,
             setup: Ok(false),
             run_all: None,
+            run_slot: 0,
             tab: GalleryTab::Scenario,
             trace: None,
             trace_step: None,
@@ -529,6 +531,7 @@ impl GalleryState {
     pub(crate) fn begin_run_all(&mut self) {
         self.looping = false;
         self.run_all = Some(GalleryRunReport::default());
+        self.run_slot = 0;
     }
 
     #[must_use]

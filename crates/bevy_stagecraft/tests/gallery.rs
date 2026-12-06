@@ -2450,11 +2450,11 @@ fn entry_shown(app: &mut App, name: &str) -> bool {
 #[test]
 fn an_entry_matches_every_word_of_the_filter_in_its_name_or_description() {
     let entry = GalleryEntry::new(adds(2)).described("Two clicks");
-    assert!(entry.matches(""));
-    assert!(entry.matches("ADD"));
-    assert!(entry.matches("two"));
-    assert!(entry.matches("add  clicks"));
-    assert!(!entry.matches("add three"));
+    assert!(entry.matches("Group", ""));
+    assert!(entry.matches("Group", "ADD"));
+    assert!(entry.matches("Group", "two"));
+    assert!(entry.matches("Group", "add  clicks"));
+    assert!(!entry.matches("Group", "add three"));
 }
 
 #[test]
@@ -2463,7 +2463,7 @@ fn typing_in_the_filter_field_hides_the_entries_and_groups_that_do_not_match() {
     let second = scenarios_window(&mut app);
     app.update();
     app.update();
-    let field = center_of_button_with(&mut app, "Filter scenarios by name or description");
+    let field = center_of_button_with(&mut app, "Filter scenarios by name, description or group");
     real_move(&mut app, second, field);
     app.update();
     app.update();
@@ -2984,4 +2984,98 @@ fn taking_over_cancels_a_finger_the_script_holds_and_hands_touch_back() {
         world.query::<&OverlayTouchMark>().iter(world).count()
     };
     assert!(marks <= 2, "{marks}");
+}
+
+fn filtered(filter: &str) -> GalleryPlugin {
+    GalleryPlugin::new(gallery())
+        .with_reset(reset_app)
+        .with_loop_pause(2)
+        .with_filter(filter)
+}
+
+fn listed(app: &mut App, name: &str) -> bool {
+    let world = app.world_mut();
+    let mut texts = world.query::<(Entity, &Text)>();
+    let found: Vec<Entity> = texts
+        .iter(world)
+        .filter(|(_, text)| text.0 == name)
+        .map(|(entity, _)| entity)
+        .collect();
+    assert!(!found.is_empty(), "no row named {name}");
+    found.into_iter().any(|mut at| {
+        loop {
+            if world
+                .get::<Node>(at)
+                .is_some_and(|node| node.display == Display::None)
+            {
+                break false;
+            }
+            match world.get::<ChildOf>(at) {
+                Some(parent) => at = parent.parent(),
+                None => break true,
+            }
+        }
+    })
+}
+
+#[test]
+fn a_word_found_only_in_a_group_title_matches_every_entry_of_the_group() {
+    let gallery = gallery();
+    assert_eq!(gallery.matching("counting"), [0, 1]);
+    assert_eq!(gallery.matching("FORMS"), [FORM]);
+}
+
+#[test]
+fn a_word_split_across_name_and_group_title_matches() {
+    let gallery = gallery();
+    assert_eq!(gallery.matching("counting add 3"), [1]);
+    assert_eq!(gallery.matching("counting nothing"), Vec::<usize>::new());
+}
+
+#[test]
+fn a_starting_filter_narrows_the_list_and_shows_in_the_field() {
+    let mut app = app_with(filtered("counting"));
+    let state = app.world().resource::<GalleryState>();
+    assert_eq!(state.filter(), "counting");
+    assert_eq!(state.selected(), None, "several match, none is picked");
+    assert!(shows(&mut app, "counting"), "the field shows the text");
+    assert!(listed(&mut app, "add 2"));
+    assert!(listed(&mut app, "add 3"));
+    assert!(!listed(&mut app, "restart button"));
+}
+
+#[test]
+fn a_starting_filter_with_one_match_plays_it_at_once() {
+    let mut app = app_with(filtered("add 3"));
+    assert_eq!(app.world().resource::<GalleryState>().selected(), Some(1));
+    run_until(&mut app, 500, finished);
+    assert_eq!(count(app.world()), 3);
+}
+
+#[test]
+fn run_all_with_a_filter_plays_only_the_matches() {
+    let mut app = app_with(filtered("counting").with_run_all());
+    for _ in 0..2_000 {
+        if exit_asked(&app).is_some() {
+            break;
+        }
+        app.update();
+    }
+    assert_eq!(exit_asked(&app), Some(AppExit::Success));
+    let report = app.world().resource::<GalleryRunReport>();
+    let names: Vec<_> = report.outcomes.iter().map(|o| o.name.as_str()).collect();
+    assert_eq!(names, ["add 2", "add 3"]);
+}
+
+#[test]
+fn run_all_with_a_filter_matching_nothing_exits_with_an_error() {
+    let mut app = app_with(filtered("zzz").with_run_all());
+    for _ in 0..200 {
+        if exit_asked(&app).is_some() {
+            break;
+        }
+        app.update();
+    }
+    assert_eq!(exit_asked(&app), Some(AppExit::error()));
+    assert_eq!(app.world().resource::<GalleryRunReport>().outcomes, []);
 }

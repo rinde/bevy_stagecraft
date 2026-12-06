@@ -10,11 +10,16 @@ off, **Take over**, **Export RON**, **Save as setup**, **Record**, **New: empty 
 the selected scenario's checks, and its steps (see below). Space plays and pauses, Right steps a frame, Down steps to the next
 step and Left restarts, read from the Scenarios window only.
 
-The **Filter** field limits the catalogue to the entries whose name or description contains every word typed, ignoring case.
+The **Filter** field limits the catalogue to the entries whose name, description or group title contains every word typed, ignoring case.
 A group with no entry left is hidden. Click the field to type.
 Backspace deletes, and Enter, Escape or a click elsewhere in the window ends typing.
 While the field has focus the keys are the field's, not the shortcuts.
-It changes what the catalogue shows only, not what **Run all** plays.
+Typing changes what the catalogue shows only, not what **Run all** plays.
+
+`GalleryPlugin::with_filter("text")` starts with the field set to `text`. One match is
+selected and plays at once; several are listed with nothing selected; none warns and
+shows an empty list. With `.with_run_all()` the run plays only the matches, leaves the
+others out of the report, and exits with `AppExit::error()` when nothing matches.
 
 The window's height is shared between the catalogue and the details panel: half each, unless one needs less than that, when the other gets the rest, and neither gets under a fifth.
 
