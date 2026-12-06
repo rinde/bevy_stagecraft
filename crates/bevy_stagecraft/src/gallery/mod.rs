@@ -264,7 +264,6 @@ impl Plugin for GalleryPlugin {
     }
 }
 
-/// Runs before winit creates the first window; the setting is process-wide.
 fn seed_filter(state: &mut GalleryState, gallery: &Gallery, filter: &str, run_all: bool) {
     filter.clone_into(&mut state.filter);
     let tags = gallery.tags();
@@ -287,6 +286,7 @@ fn seed_filter(state: &mut GalleryState, gallery: &Gallery, filter: &str, run_al
     }
 }
 
+/// Runs before winit creates the first window; the setting is process-wide.
 #[cfg(target_os = "macos")]
 fn disable_window_tabbing() {
     let Some(main_thread) = objc2::MainThreadMarker::new() else {
