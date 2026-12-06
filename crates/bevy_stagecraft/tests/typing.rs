@@ -191,3 +191,27 @@ fn an_observer_on_keyboard_input_receives_one_event_per_character() {
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(app.world().resource::<Typed>().0, "Hi there, 5!");
 }
+
+#[test]
+fn tapping_backspace_deletes_the_character_before_the_cursor() {
+    let (report, mut app) = run(Scenario::new("backspace").steps([
+        Step::type_into("Alpha", Target::name("First")),
+        Step::tap(KeyCode::Backspace),
+        Step::tap(KeyCode::Backspace),
+        Step::wait(2),
+    ]));
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(value_of(&mut app, "First"), "Alp");
+}
+
+#[test]
+fn tapping_delete_removes_the_character_after_the_cursor() {
+    let (report, mut app) = run(Scenario::new("delete").steps([
+        Step::type_into("Alpha", Target::name("First")),
+        Step::tap(KeyCode::Home),
+        Step::tap(KeyCode::Delete),
+        Step::wait(2),
+    ]));
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(value_of(&mut app, "First"), "lpha");
+}
