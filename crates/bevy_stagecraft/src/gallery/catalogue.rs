@@ -118,8 +118,9 @@ impl GalleryEntry {
     }
 
     #[must_use]
-    pub fn matches(&self, filter: &str) -> bool {
-        let haystack = format!("{} {}", self.scenario.name(), self.description).to_lowercase();
+    pub fn matches(&self, group: &str, filter: &str) -> bool {
+        let haystack =
+            format!("{} {} {group}", self.scenario.name(), self.description).to_lowercase();
         filter
             .to_lowercase()
             .split_whitespace()
@@ -334,6 +335,22 @@ impl Gallery {
         tags.sort();
         tags.dedup();
         tags
+    }
+
+    /// Indexes of the entries whose name, description or group title holds every word of `filter`.
+    #[must_use]
+    pub fn matching(&self, filter: &str) -> Vec<usize> {
+        let mut found = Vec::new();
+        let mut first = 0;
+        for group in &self.groups {
+            for (at, entry) in group.entries.iter().enumerate() {
+                if entry.matches(&group.name, filter) {
+                    found.push(first + at);
+                }
+            }
+            first += group.entries.len();
+        }
+        found
     }
 
     #[must_use]

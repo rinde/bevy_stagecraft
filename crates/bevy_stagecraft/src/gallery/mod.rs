@@ -92,6 +92,7 @@ pub struct GalleryPlugin {
     session_hooks: SessionHooks,
     run_all: bool,
     tag: Option<String>,
+    filter: Option<String>,
 }
 
 impl GalleryPlugin {
@@ -105,6 +106,7 @@ impl GalleryPlugin {
             session_hooks: SessionHooks::default(),
             run_all: false,
             tag: None,
+            filter: None,
         }
     }
 
@@ -122,6 +124,16 @@ impl GalleryPlugin {
     #[must_use]
     pub fn with_tag(mut self, tag: impl Into<String>) -> Self {
         self.tag = Some(tag.into());
+        self
+    }
+
+    /// Starts with the Filter field set to `filter`, matching as the field does.
+    /// One match is selected and plays at once, several are listed with nothing
+    /// selected, none warns. [`Self::with_run_all`] then plays only the matches
+    /// and exits with an error when there are none.
+    #[must_use]
+    pub fn with_filter(mut self, filter: impl Into<String>) -> Self {
+        self.filter = Some(filter.into());
         self
     }
 
@@ -176,6 +188,9 @@ impl Plugin for GalleryPlugin {
         let mut state = GalleryState::new(self.export_dir.clone(), self.loop_pause, noise);
         if let Some(tag) = &self.tag {
             state.tag = self.gallery.tags().iter().position(|known| known == tag);
+        }
+        if let Some(filter) = &self.filter {
+            seed_filter(&mut state, &self.gallery, filter, self.run_all);
         }
         if self.run_all {
             state.begin_run_all();
@@ -250,6 +265,28 @@ impl Plugin for GalleryPlugin {
 }
 
 /// Runs before winit creates the first window; the setting is process-wide.
+fn seed_filter(state: &mut GalleryState, gallery: &Gallery, filter: &str, run_all: bool) {
+    filter.clone_into(&mut state.filter);
+    let tags = gallery.tags();
+    let wanted = state.tag.and_then(|index| tags.get(index));
+    let shown: Vec<usize> = gallery
+        .matching(filter)
+        .into_iter()
+        .filter(|index| {
+            wanted.is_none_or(|tag| {
+                gallery
+                    .get(*index)
+                    .is_some_and(|entry| entry.scenario.tag_names().contains(tag))
+            })
+        })
+        .collect();
+    match shown.as_slice() {
+        [] => bevy::log::warn!("no scenario matches the filter {filter:?}"),
+        [only] if !run_all => state.request(GalleryAction::Select(*only)),
+        _ => {}
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn disable_window_tabbing() {
     let Some(main_thread) = objc2::MainThreadMarker::new() else {

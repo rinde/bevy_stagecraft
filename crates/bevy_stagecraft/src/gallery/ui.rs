@@ -205,7 +205,7 @@ fn control_text(control: Control, state: &GalleryState) -> String {
         .into(),
         Control::Filter => {
             if state.filter().is_empty() && !state.is_filter_focused() {
-                "Filter scenarios by name or description".into()
+                "Filter scenarios by name, description or group".into()
             } else if state.is_filter_focused() {
                 format!("{}|", state.filter())
             } else {
@@ -708,10 +708,11 @@ pub(super) fn filter_entries(
 ) {
     let tags = gallery.tags();
     let wanted = state.tag().and_then(|index| tags.get(index));
+    let matching = gallery.matching(state.filter());
     let shown = |index: usize| {
         gallery.get(index).is_some_and(|entry| {
             wanted.is_none_or(|tag| entry.scenario.tag_names().contains(tag))
-                && entry.matches(state.filter())
+                && matching.contains(&index)
         })
     };
     let display_of = |shown: bool| {
