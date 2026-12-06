@@ -424,6 +424,10 @@ impl GalleryRunReport {
                     .map(|failure| format!("       {failure}")),
             );
         }
+        if failed > 0 {
+            lines.push(format!("{failed} failed:"));
+            lines.extend(self.failed().map(|outcome| format!("  {}", outcome.name)));
+        }
         lines.join("\n")
     }
 }

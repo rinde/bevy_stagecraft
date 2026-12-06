@@ -1697,6 +1697,10 @@ fn running_everything_goes_on_after_a_failure_and_reports_every_one() {
     assert!(summary.contains("PASS add 2"), "{summary}");
     assert!(summary.contains("FAIL never satisfied"), "{summary}");
     assert!(summary.contains("`Count.0` is 0, expected 99"), "{summary}");
+    assert!(
+        summary.ends_with("2 failed:\n  never satisfied\n  never satisfied"),
+        "{summary}"
+    );
 }
 
 #[test]
