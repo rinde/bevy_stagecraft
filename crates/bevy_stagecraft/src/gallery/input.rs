@@ -28,7 +28,7 @@ use bevy::{
 
 use super::{
     ScenariosWindow,
-    state::{GalleryAction, GalleryState},
+    state::{FilterFocus, GalleryAction, GalleryState},
 };
 use crate::input::SyntheticInput;
 
@@ -108,6 +108,35 @@ const fn shortcut(key: KeyCode) -> Option<GalleryAction> {
     }
 }
 
+fn press_key(state: &mut GalleryState, key: &KeyboardInput, scenarios: Option<Entity>) {
+    if Some(key.window) == scenarios && state.is_filter_focused() {
+        type_into_filter(state, key);
+    } else if let Some(action) = key_action(key, scenarios) {
+        state.request(action);
+    }
+}
+
+fn type_into_filter(state: &mut GalleryState, key: &KeyboardInput) {
+    if key.state != ButtonState::Pressed {
+        return;
+    }
+    match key.key_code {
+        KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter => {
+            state.filter_focus = FilterFocus::Elsewhere;
+        }
+        KeyCode::Backspace => {
+            state.filter.pop();
+        }
+        _ => {
+            if let Some(text) = &key.text {
+                state
+                    .filter
+                    .extend(text.chars().filter(|c| !c.is_control()));
+            }
+        }
+    }
+}
+
 fn location(window: Entity, position: Vec2) -> Option<Location> {
     WindowRef::Entity(window)
         .normalize(Some(window))
@@ -139,6 +168,22 @@ fn app_clicks(presses: &[MouseButtonInput], scenarios: Option<Entity>) -> u32 {
         })
         .count();
     u32::try_from(clicks).unwrap_or(u32::MAX)
+}
+
+/// Runs before `route_real_input`, which takes the presses.
+pub(super) fn blur_filter(
+    mut state: ResMut<GalleryState>,
+    scenarios: Query<Entity, With<ScenariosWindow>>,
+    buttons: Res<Messages<MouseButtonInput>>,
+    mut seen: bevy::ecs::system::Local<bevy::ecs::message::MessageCursor<MouseButtonInput>>,
+) {
+    let scenarios = scenarios.iter().next();
+    let pressed = seen
+        .read(&buttons)
+        .any(|press| Some(press.window) == scenarios && press.state == ButtonState::Pressed);
+    if pressed && state.is_filter_focused() {
+        state.filter_focus = FilterFocus::Elsewhere;
+    }
 }
 
 pub(super) fn route_real_input(
@@ -206,9 +251,7 @@ pub(super) fn route_real_input(
     };
 
     for key in sort_messages(&mut keys, |message| message.window, route_keys) {
-        if let Some(action) = key_action(&key, scenarios) {
-            state.request(action);
-        }
+        press_key(&mut state, &key, scenarios);
     }
     drop(sort_messages(
         &mut touches,

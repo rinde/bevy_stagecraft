@@ -118,6 +118,15 @@ impl GalleryEntry {
     }
 
     #[must_use]
+    pub fn matches(&self, filter: &str) -> bool {
+        let haystack = format!("{} {}", self.scenario.name(), self.description).to_lowercase();
+        filter
+            .to_lowercase()
+            .split_whitespace()
+            .all(|word| haystack.contains(word))
+    }
+
+    #[must_use]
     pub fn described(mut self, description: impl Into<String>) -> Self {
         self.description = description.into();
         self

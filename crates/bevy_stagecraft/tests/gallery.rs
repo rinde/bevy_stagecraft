@@ -2399,6 +2399,136 @@ fn the_tag_filter_limits_a_run_to_the_entries_carrying_the_tag() {
     assert_eq!(skipped, ["add 3", "add 4"], "{}", report.summary());
 }
 
+fn type_text(app: &mut App, window: Entity, text: &str) {
+    for character in text.chars() {
+        let input = KeyboardInput {
+            key_code: KeyCode::KeyA,
+            logical_key: Key::Character(character.to_string().into()),
+            state: ButtonState::Pressed,
+            text: Some(character.to_string().into()),
+            repeat: false,
+            window,
+        };
+        app.world_mut()
+            .write_message(WindowEvent::from(input.clone()));
+        app.world_mut().write_message(input);
+        app.update();
+    }
+}
+
+fn text_shown(app: &mut App, name: &str) -> bool {
+    let world = app.world_mut();
+    let mut texts = world.query::<(Entity, &Text)>();
+    let found = texts.iter(world).find(|(_, text)| text.0 == name);
+    let Some((label, _)) = found else {
+        return false;
+    };
+    world
+        .get::<Node>(label)
+        .is_some_and(|node| node.display != Display::None)
+}
+
+fn entry_shown(app: &mut App, name: &str) -> bool {
+    let world = app.world_mut();
+    let mut texts = world.query::<(Entity, &Text)>();
+    let label = texts
+        .iter(world)
+        .find(|(_, text)| text.0 == name)
+        .expect("the catalogue lists the entry")
+        .0;
+    let head = world.get::<ChildOf>(label).expect("a head").parent();
+    let item = world.get::<ChildOf>(head).expect("an entry").parent();
+    world
+        .get::<Node>(item)
+        .is_some_and(|node| node.display != Display::None)
+}
+
+#[test]
+fn an_entry_matches_every_word_of_the_filter_in_its_name_or_description() {
+    let entry = GalleryEntry::new(adds(2)).described("Two clicks");
+    assert!(entry.matches(""));
+    assert!(entry.matches("ADD"));
+    assert!(entry.matches("two"));
+    assert!(entry.matches("add  clicks"));
+    assert!(!entry.matches("add three"));
+}
+
+#[test]
+fn typing_in_the_filter_field_hides_the_entries_and_groups_that_do_not_match() {
+    let mut app = gallery_app();
+    let second = scenarios_window(&mut app);
+    app.update();
+    app.update();
+    let field = center_of_button_with(&mut app, "Filter scenarios by name or description");
+    real_move(&mut app, second, field);
+    app.update();
+    app.update();
+    real_click(&mut app, second);
+    app.update();
+    assert!(app.world().resource::<GalleryState>().is_filter_focused());
+
+    type_text(&mut app, second, "two");
+    app.update();
+    assert_eq!(app.world().resource::<GalleryState>().filter(), "two");
+    assert!(entry_shown(&mut app, "add 2"), "its description matches");
+    assert!(!entry_shown(&mut app, "add 3"));
+    assert!(!entry_shown(&mut app, "restart button"));
+    assert!(text_shown(&mut app, "Counting"));
+    assert!(!text_shown(&mut app, "Names"));
+    assert!(!text_shown(&mut app, "Forms"));
+
+    real_key(&mut app, second, KeyCode::Backspace);
+    real_key(&mut app, second, KeyCode::Backspace);
+    real_key(&mut app, second, KeyCode::Backspace);
+    app.update();
+    assert_eq!(app.world().resource::<GalleryState>().filter(), "");
+    assert!(entry_shown(&mut app, "restart button"));
+    assert!(text_shown(&mut app, "Names"));
+}
+
+#[test]
+fn keys_go_to_the_filter_field_while_it_has_focus_and_the_shortcuts_return_after() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+    let second = scenarios_window(&mut app);
+    ask(&mut app, GalleryAction::FocusFilter);
+    type_text(&mut app, second, "a b");
+    real_key(&mut app, second, KeyCode::Space);
+    app.update();
+    assert!(
+        app.world().resource::<GalleryState>().is_playing(),
+        "Space did not pause"
+    );
+    real_key(&mut app, second, KeyCode::Escape);
+    app.update();
+    let state = app.world().resource::<GalleryState>();
+    assert!(!state.is_filter_focused());
+    assert_eq!(state.filter(), "a b");
+    real_key(&mut app, second, KeyCode::Space);
+    app.update();
+    assert!(
+        !app.world().resource::<GalleryState>().is_playing(),
+        "Space pauses again"
+    );
+}
+
+#[test]
+fn a_click_elsewhere_in_the_scenarios_window_takes_the_focus_from_the_filter_field() {
+    let mut app = gallery_app();
+    let second = scenarios_window(&mut app);
+    app.update();
+    app.update();
+    ask(&mut app, GalleryAction::FocusFilter);
+    let pause = center_of_button_with(&mut app, "Play");
+    real_move(&mut app, second, pause);
+    app.update();
+    app.update();
+    real_click(&mut app, second);
+    app.update();
+    assert!(!app.world().resource::<GalleryState>().is_filter_focused());
+}
+
 #[test]
 fn choosing_a_tag_in_the_gallery_filters_the_catalogue_and_none_clears_it() {
     let mut app = variant_app([adds(2).tags(["bridge"])], default_and_large());

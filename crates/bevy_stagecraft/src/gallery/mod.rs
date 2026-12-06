@@ -216,7 +216,11 @@ impl Plugin for GalleryPlugin {
         .add_systems(
             PreUpdate,
             (
-                (input::save_real_cursor, input::route_real_input)
+                (
+                    input::save_real_cursor,
+                    input::blur_filter,
+                    input::route_real_input,
+                )
                     .chain()
                     .in_set(GallerySystems::Input),
                 (control::apply_requests, pick::update)

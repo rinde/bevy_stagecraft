@@ -127,6 +127,7 @@ pub enum GalleryAction {
     SelectVariant(usize),
     /// A run of everything skips the filtered-out entries.
     SelectTag(Option<usize>),
+    FocusFilter,
     /// Plays one frame per update at any speed.
     JumpTo(usize),
     TogglePlay,
@@ -427,6 +428,12 @@ impl GalleryRunReport {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FilterFocus {
+    Field,
+    Elsewhere,
+}
+
 #[derive(Resource, Debug, Clone)]
 pub struct GalleryState {
     pub(crate) selected: Option<usize>,
@@ -442,6 +449,8 @@ pub struct GalleryState {
     pub(crate) pending: Vec<GalleryAction>,
     pub(crate) variant: usize,
     pub(crate) tag: Option<usize>,
+    pub(crate) filter: String,
+    pub(super) filter_focus: FilterFocus,
     /// Restored where a variant or scenario sets nothing.
     pub(crate) original_window: Option<(f32, f32, Option<f32>)>,
     pub(crate) original_rem: Option<RemSize>,
@@ -488,6 +497,8 @@ impl GalleryState {
             pending: Vec::new(),
             variant: 0,
             tag: None,
+            filter: String::new(),
+            filter_focus: FilterFocus::Elsewhere,
             original_window: None,
             original_rem: None,
             results: BTreeMap::new(),
@@ -614,6 +625,16 @@ impl GalleryState {
     }
 
     #[must_use]
+    pub fn filter(&self) -> &str {
+        &self.filter
+    }
+
+    #[must_use]
+    pub const fn is_filter_focused(&self) -> bool {
+        matches!(self.filter_focus, FilterFocus::Field)
+    }
+
+    #[must_use]
     pub fn result(&self, index: usize) -> Option<ScenarioResult> {
         self.result_in(index, self.variant)
     }
@@ -704,6 +725,11 @@ impl GalleryState {
     #[must_use]
     pub const fn shows_hidden_changes(&self) -> bool {
         matches!(self.hidden_list, HiddenList::Open)
+    }
+
+    pub(crate) const fn toggle_hidden_list(&mut self) {
+        self.hidden_list = self.hidden_list.toggled();
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub(crate) fn toggle_noise_type(&mut self, index: usize) {

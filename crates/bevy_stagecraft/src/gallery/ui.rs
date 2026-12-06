@@ -111,6 +111,7 @@ pub(super) enum Control {
     NoiseType(usize),
     NoisePreset(NoisePreset),
     HiddenChanges,
+    Filter,
 }
 
 /// Marks a button whose shade is decided where it is spawned, not by
@@ -123,6 +124,9 @@ pub(super) struct ControlLabel(Control);
 
 #[derive(Component, Debug, Clone, Copy)]
 pub(super) struct EntryResult(usize);
+
+#[derive(Component, Debug, Clone, Copy)]
+pub(super) struct GroupHeading(usize);
 
 #[derive(Component, Debug, Clone, Copy)]
 pub(super) struct StatusLine;
@@ -199,6 +203,15 @@ fn control_text(control: Control, state: &GalleryState) -> String {
             "List"
         }
         .into(),
+        Control::Filter => {
+            if state.filter().is_empty() && !state.is_filter_focused() {
+                "Filter scenarios by name or description".into()
+            } else if state.is_filter_focused() {
+                format!("{}|", state.filter())
+            } else {
+                state.filter().to_owned()
+            }
+        }
         Control::Entry(_)
         | Control::NoiseType(_)
         | Control::Variant(_)
@@ -260,6 +273,7 @@ const fn control_action(control: Control, state: &GalleryState) -> GalleryAction
         Control::NoiseType(index) => GalleryAction::ToggleType(index),
         Control::NoisePreset(preset) => GalleryAction::UseNoise(preset),
         Control::HiddenChanges => GalleryAction::ToggleHiddenChanges,
+        Control::Filter => GalleryAction::FocusFilter,
     }
 }
 
@@ -406,6 +420,10 @@ fn spawn_controls(root: &mut ChildSpawnerCommands<'_>, state: &GalleryState, gal
         button(row, Control::NewFromCurrent, state);
         button(row, Control::Pick, state);
     });
+    row(root, |row| {
+        label(row, "Filter", DIM);
+        button(row, Control::Filter, state);
+    });
 }
 
 pub(super) fn spawn_window(
@@ -532,8 +550,11 @@ const MAX_ERROR_LINES: usize = 3;
 
 fn spawn_catalogue(list: &mut ChildSpawnerCommands<'_>, gallery: &Gallery) {
     let mut index = 0;
-    for group in gallery.groups() {
-        label(list, group.name.clone(), DIM);
+    for (group_index, group) in gallery.groups().iter().enumerate() {
+        let heading = label(list, group.name.clone(), DIM);
+        list.commands()
+            .entity(heading)
+            .insert(GroupHeading(group_index));
         for entry in &group.entries {
             let at = index;
             index += 1;
@@ -637,6 +658,7 @@ pub(super) fn style_controls(
             Control::TraceWorld(world) => state.trace_world() == *world,
             Control::NoisePreset(preset) => state.noise_preset() == Some(*preset),
             Control::HiddenChanges => state.shows_hidden_changes(),
+            Control::Filter => state.is_filter_focused(),
             Control::PickTarget(index) => state
                 .picked()
                 .is_some_and(|picked| picked.chosen() == *index),
@@ -681,24 +703,42 @@ pub(super) fn style_controls(
 pub(super) fn filter_entries(
     state: Res<GalleryState>,
     gallery: Res<Gallery>,
-    mut entries: Query<(&Control, &mut Node)>,
+    mut entries: Query<(&Control, &mut Node), Without<GroupHeading>>,
+    mut headings: Query<(&GroupHeading, &mut Node)>,
 ) {
     let tags = gallery.tags();
     let wanted = state.tag().and_then(|index| tags.get(index));
+    let shown = |index: usize| {
+        gallery.get(index).is_some_and(|entry| {
+            wanted.is_none_or(|tag| entry.scenario.tag_names().contains(tag))
+                && entry.matches(state.filter())
+        })
+    };
+    let display_of = |shown: bool| {
+        if shown {
+            bevy::ui::Display::Flex
+        } else {
+            bevy::ui::Display::None
+        }
+    };
     for (control, mut node) in &mut entries {
         let Control::Entry(index) = control else {
             continue;
         };
-        let shown = wanted.is_none_or(|tag| {
-            gallery
-                .get(*index)
-                .is_some_and(|entry| entry.scenario.tag_names().contains(tag))
-        });
-        let display = if shown {
-            bevy::ui::Display::Flex
-        } else {
-            bevy::ui::Display::None
-        };
+        let display = display_of(shown(*index));
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    let mut first = 0;
+    let mut group_shown = Vec::new();
+    for group in gallery.groups() {
+        let last = first + group.entries.len();
+        group_shown.push((first..last).any(shown));
+        first = last;
+    }
+    for (GroupHeading(group), mut node) in &mut headings {
+        let display = display_of(group_shown.get(*group).copied().unwrap_or(true));
         if node.display != display {
             node.display = display;
         }
@@ -732,7 +772,10 @@ pub(super) fn update_labels(
         if text.0 != wanted {
             text.0 = wanted;
         }
-        let tint = if is_disabled(*control, &state) {
+        let placeholder = matches!(control, Control::Filter)
+            && state.filter().is_empty()
+            && !state.is_filter_focused();
+        let tint = if is_disabled(*control, &state) || placeholder {
             DIM
         } else {
             TEXT
