@@ -103,7 +103,7 @@ To run the whole catalogue unattended, add `.with_run_all()` to the plugin
 Every entry is reset, set up and played once, in order, with the controls off.
 A failing scenario does not stop the rest. At the end the outcome is logged
 (a `PASS` or `FAIL` line per scenario, the failed steps and checks under each
-failure), kept in the `GalleryRunReport` resource, and the app exits, closing
+failure, then a closing list of the failed scenarios), kept in the `GalleryRunReport` resource, and the app exits, closing
 both windows: `AppExit::Success` if everything passed, else `AppExit::error()`,
 which `App::run` returns, so a `main` that returns it gives a non-zero exit code.
 The gallery feature turns on the windowing backends and the renderer that draws
