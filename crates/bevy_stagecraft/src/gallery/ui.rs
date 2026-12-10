@@ -46,6 +46,15 @@ use crate::{
 };
 
 pub const SCENARIOS_WINDOW_SIZE: (u32, u32) = (460, 800);
+
+/// The Scenarios window's size, in logical pixels, under [`GalleryPlugin::with_recording_only`].
+///
+/// [`GalleryPlugin::with_recording_only`]: super::GalleryPlugin::with_recording_only
+pub const RECORDING_WINDOW_SIZE: (u32, u32) = (360, 240);
+
+/// Marks a gallery that shows only the recording button and the status line.
+#[derive(bevy::ecs::resource::Resource, Debug, Clone, Copy)]
+pub(super) struct RecordingOnly;
 const FONT_SIZE: f32 = 15.0;
 const PADDING: f32 = 6.0;
 const GAP: f32 = 6.0;
@@ -430,8 +439,14 @@ pub(super) fn spawn_window(
     mut commands: Commands,
     gallery: Res<Gallery>,
     state: Res<GalleryState>,
+    recording_only: Option<Res<RecordingOnly>>,
 ) {
-    let (width, height) = SCENARIOS_WINDOW_SIZE;
+    let recording_only = recording_only.is_some();
+    let (width, height) = if recording_only {
+        RECORDING_WINDOW_SIZE
+    } else {
+        SCENARIOS_WINDOW_SIZE
+    };
     let window = commands
         .spawn((
             ScenariosWindow,
@@ -469,7 +484,11 @@ pub(super) fn spawn_window(
         ))
         .with_children(|root| {
             label(root, "Scenarios", TEXT);
-            spawn_controls(root, &state, &gallery);
+            if recording_only {
+                row(root, |row| button(row, Control::Record, &state));
+            } else {
+                spawn_controls(root, &state, &gallery);
+            }
             root.spawn((
                 StatusLine,
                 NotUnderTest,
@@ -477,55 +496,62 @@ pub(super) fn spawn_window(
                 font(),
                 TextColor(DIM),
             ));
-            root.spawn((
-                Panels,
+            if recording_only {
+                return;
+            }
+            spawn_panels(root, &gallery, &state);
+        });
+}
+
+fn spawn_panels(root: &mut ChildSpawnerCommands<'_>, gallery: &Gallery, state: &GalleryState) {
+    root.spawn((
+        Panels,
+        NotUnderTest,
+        Node {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            min_height: px(0),
+            row_gap: px(GAP),
+            ..Node::default()
+        },
+    ))
+    .with_children(|panels| {
+        panels
+            .spawn((
+                Catalogue,
                 NotUnderTest,
+                ScrollPosition::default(),
                 Node {
                     flex_direction: FlexDirection::Column,
-                    flex_grow: 1.0,
-                    min_height: px(0),
+                    height: Val::Percent(50.0),
+                    flex_shrink: 0.0,
                     row_gap: px(GAP),
+                    overflow: Overflow::scroll_y(),
                     ..Node::default()
                 },
             ))
-            .with_children(|panels| {
-                panels
-                    .spawn((
-                        Catalogue,
-                        NotUnderTest,
-                        ScrollPosition::default(),
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            height: Val::Percent(50.0),
-                            flex_shrink: 0.0,
-                            row_gap: px(GAP),
-                            overflow: Overflow::scroll_y(),
-                            ..Node::default()
-                        },
-                    ))
-                    .with_children(|list| spawn_catalogue(list, &gallery));
-                row_with(panels, TabRow, |row| {
-                    for tab in GalleryTab::ALL {
-                        button(row, Control::Tab(tab), &state);
-                    }
-                });
-                panels.spawn((
-                    Details,
-                    NotUnderTest,
-                    ScrollPosition::default(),
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        height: Val::Percent(50.0),
-                        flex_shrink: 0.0,
-                        overflow: Overflow::scroll_y(),
-                        padding: UiRect::all(px(PADDING)),
-                        row_gap: px(2),
-                        ..Node::default()
-                    },
-                    BackgroundColor(Color::srgb(0.07, 0.08, 0.1)),
-                ));
-            });
+            .with_children(|list| spawn_catalogue(list, gallery));
+        row_with(panels, TabRow, |row| {
+            for tab in GalleryTab::ALL {
+                button(row, Control::Tab(tab), state);
+            }
         });
+        panels.spawn((
+            Details,
+            NotUnderTest,
+            ScrollPosition::default(),
+            Node {
+                flex_direction: FlexDirection::Column,
+                height: Val::Percent(50.0),
+                flex_shrink: 0.0,
+                overflow: Overflow::scroll_y(),
+                padding: UiRect::all(px(PADDING)),
+                row_gap: px(2),
+                ..Node::default()
+            },
+            BackgroundColor(Color::srgb(0.07, 0.08, 0.1)),
+        ));
+    });
 }
 
 pub(super) fn rebuild_catalogue(

@@ -21,6 +21,9 @@ selected and plays at once; several are listed with nothing selected; none warns
 shows an empty list. With `.with_run_all()` the run plays only the matches, leaves the
 others out of the report, and exits with `AppExit::error()` when nothing matches.
 
+`GalleryPlugin::with_recording_only()` opens the window at `RECORDING_WINDOW_SIZE` (360x240) with
+only the Record / Stop recording button and the status line, to sit beside the app while recording.
+
 The window's height is shared between the catalogue and the details panel: half each, unless one needs less than that, when the other gets the rest, and neither gets under a fifth.
 
 ```rust,ignore

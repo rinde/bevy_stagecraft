@@ -30,7 +30,9 @@ pub use state::{
     NoisePreset, PendingStep, Picking, Recording, ScenarioOutcome, ScenarioResult, Speed,
     Suggestions, TraceWorld,
 };
-pub use ui::{GalleryToolbar, SCENARIOS_WINDOW_SIZE, ScenariosCamera, ScenariosWindow};
+pub use ui::{
+    GalleryToolbar, RECORDING_WINDOW_SIZE, SCENARIOS_WINDOW_SIZE, ScenariosCamera, ScenariosWindow,
+};
 
 use crate::{
     input::{SyntheticInputPlugin, SyntheticInputSystems},
@@ -93,6 +95,7 @@ pub struct GalleryPlugin {
     run_all: bool,
     tag: Option<String>,
     filter: Option<String>,
+    recording_only: bool,
 }
 
 impl GalleryPlugin {
@@ -107,6 +110,7 @@ impl GalleryPlugin {
             run_all: false,
             tag: None,
             filter: None,
+            recording_only: false,
         }
     }
 
@@ -134,6 +138,14 @@ impl GalleryPlugin {
     #[must_use]
     pub fn with_filter(mut self, filter: impl Into<String>) -> Self {
         self.filter = Some(filter.into());
+        self
+    }
+
+    /// Shrinks the Scenarios window to [`RECORDING_WINDOW_SIZE`] and leaves it only the
+    /// Record / Stop recording button and the status line, so it can sit beside the app.
+    #[must_use]
+    pub const fn with_recording_only(mut self) -> Self {
+        self.recording_only = true;
         self
     }
 
@@ -202,6 +214,9 @@ impl Plugin for GalleryPlugin {
             .insert_resource(ExternallyDriven)
             .insert_resource(self.gallery.clone())
             .insert_resource(state);
+        if self.recording_only {
+            app.insert_resource(ui::RecordingOnly);
+        }
         if let Some(reset) = &self.reset {
             app.insert_resource(reset.clone());
         }

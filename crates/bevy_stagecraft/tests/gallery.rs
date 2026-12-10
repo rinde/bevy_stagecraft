@@ -22,14 +22,15 @@ use bevy::{
         ComputedNode, ComputedUiTargetCamera, OverflowAxis, ScrollPosition, UiGlobalTransform, px,
     },
     ui_widgets::{Activate, Button},
-    window::{CursorMoved, PrimaryWindow, WindowEvent},
+    window::{CursorMoved, PrimaryWindow, WindowEvent, WindowResolution},
 };
 use bevy_stagecraft::gallery::GalleryPhase;
 use bevy_stagecraft::{
     AppSetup, Check, Gallery, GalleryAction, GalleryEntry, GalleryPlugin, GalleryRunReport,
     GalleryState, GalleryTab, HeadlessPlugins, Measure, NoiseFilter, NoisePreset, Outcome, Probe,
-    ReflectAppSetup, Registry, Scenario, ScenarioPlayer, ScenarioResult, ScenariosCamera,
-    ScenariosWindow, Script, SessionHooks, Speed, Step, Target, TraceWorld, Variant, WidgetRole,
+    RECORDING_WINDOW_SIZE, ReflectAppSetup, Registry, Scenario, ScenarioPlayer, ScenarioResult,
+    ScenariosCamera, ScenariosWindow, Script, SessionHooks, Speed, Step, Target, TraceWorld,
+    Variant, WidgetRole,
     overlay::{
         OverlayCheckpointFlash, OverlayFinger, OverlayPickOutline, OverlayRoot, OverlayTouchMark,
         PickHighlight,
@@ -3078,4 +3079,31 @@ fn run_all_with_a_filter_matching_nothing_exits_with_an_error() {
     }
     assert_eq!(exit_asked(&app), Some(AppExit::error()));
     assert_eq!(app.world().resource::<GalleryRunReport>().outcomes, []);
+}
+
+#[test]
+fn a_recording_only_gallery_shrinks_the_window_and_lists_only_the_record_button() {
+    let mut app = app_with(GalleryPlugin::new(gallery()).with_recording_only());
+    let window = scenarios_window(&mut app);
+    let resolution = app
+        .world()
+        .get::<Window>(window)
+        .map(|window| window.resolution.clone());
+    assert_eq!(
+        resolution,
+        Some(WindowResolution::new(
+            RECORDING_WINDOW_SIZE.0,
+            RECORDING_WINDOW_SIZE.1
+        ))
+    );
+    let texts: Vec<String> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|text| text.0.clone())
+        .collect();
+    assert!(texts.iter().any(|text| text == "Record"), "{texts:?}");
+    for hidden in ["Counting", "Two clicks", "Play", "Filter"] {
+        assert!(!texts.iter().any(|text| text == hidden), "{hidden}");
+    }
 }
