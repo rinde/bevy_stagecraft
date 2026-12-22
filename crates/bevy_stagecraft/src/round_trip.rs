@@ -7,9 +7,9 @@ use bevy::{
 
 use crate::{
     check::{Check, Comparison, Measure, TextMatch, Tolerance, Unit, Value},
-    extension::{AppCheckValue, AppTargetValue},
+    extension::{AppCheckValue, AppSetupValue, AppTargetValue, AppViewValue},
     scenario::{Modifiers, Scenario, Step},
-    script::assert_round_trips,
+    script::{FORMAT_VERSION, Script, Setup, View, assert_round_trips},
     targets::{Target, WidgetRole},
 };
 
@@ -279,4 +279,29 @@ fn every_script_variant_round_trips_through_ron() {
     for script in scripts.chain(expects) {
         assert_round_trips(&script);
     }
+}
+
+#[test]
+fn every_script_field_round_trips_through_ron() {
+    // No `..`: a new field must get a value here that is not left out when written.
+    assert_round_trips(&Script {
+        format_version: FORMAT_VERSION,
+        name: "every field".into(),
+        window_size: Some((640, 480)),
+        scale_factor: Some(1.5),
+        action_timeout: Some(90),
+        setup: Some(Setup::App(
+            AppSetupValue::from_ron("SavedWorld(\"start.ron\")").expect("one RON value"),
+        )),
+        view: Some(View::App(
+            AppViewValue::from_ron("TopDown").expect("one RON value"),
+        )),
+        variants: vec!["default".into(), "compact".into()],
+        tags: vec!["smoke".into(), "menu".into()],
+        skip: Some("not on this runner".into()),
+        fixme: Some("the label is clipped".into()),
+        should_fail: Some("the count is off by one".into()),
+        steps: vec![Step::wait(1)],
+        expect: vec![Check::shows("Pause")],
+    });
 }
