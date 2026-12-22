@@ -11,7 +11,10 @@ use bevy::{
     input::{
         ButtonInput, ButtonState,
         keyboard::{Key, KeyCode, KeyboardInput, NativeKey},
-        mouse::{MouseButton, MouseButtonInput, MouseScrollUnit, MouseWheel},
+        mouse::{
+            AccumulatedMouseMotion, MouseButton, MouseButtonInput, MouseMotion, MouseScrollUnit,
+            MouseWheel,
+        },
         touch::{TouchInput, TouchPhase, Touches},
     },
     picking::events::PointerOver,
@@ -619,6 +622,62 @@ fn taking_over_releases_what_the_script_was_holding() {
             .resource::<ButtonInput<MouseButton>>()
             .pressed(MouseButton::Left)
     );
+}
+
+#[derive(Resource, Default)]
+struct SummedMotion(Vec2);
+
+fn summing_motion_app() -> App {
+    let mut app = gallery_app();
+    app.init_resource::<SummedMotion>().add_systems(
+        Update,
+        |motion: Res<AccumulatedMouseMotion>, mut summed: ResMut<SummedMotion>| {
+            summed.0 += motion.delta;
+        },
+    );
+    app
+}
+
+fn summed_motion(app: &App) -> Vec2 {
+    app.world().resource::<SummedMotion>().0
+}
+
+fn play_summing_motion(app: &mut App) -> Vec2 {
+    app.world_mut().resource_mut::<SummedMotion>().0 = Vec2::ZERO;
+    ask(app, GalleryAction::Select(0));
+    run_until(app, 400, finished);
+    summed_motion(app)
+}
+
+#[test]
+fn a_replay_in_the_gallery_sums_the_same_mouse_motion() {
+    let mut app = summing_motion_app();
+    let first = play_summing_motion(&mut app);
+    assert_ne!(first, Vec2::ZERO);
+    assert_eq!(play_summing_motion(&mut app), first);
+}
+
+#[test]
+fn real_mouse_motion_reaches_the_app_only_while_the_script_lacks_the_mouse() {
+    let mut app = summing_motion_app();
+    let real = MouseMotion {
+        delta: Vec2::new(5.0, 7.0),
+    };
+    app.world_mut().write_message(real);
+    app.update();
+    assert_eq!(summed_motion(&app), real.delta);
+
+    let scripted = play_summing_motion(&mut app);
+    ask(&mut app, GalleryAction::Select(0));
+    app.world_mut().resource_mut::<SummedMotion>().0 = Vec2::ZERO;
+    for _ in 0..400 {
+        if finished(app.world()) {
+            break;
+        }
+        app.world_mut().write_message(real);
+        app.update();
+    }
+    assert_eq!(summed_motion(&app), scripted);
 }
 
 #[test]
@@ -2278,7 +2337,9 @@ fn at_the_step_that_counted(app: &mut App) -> usize {
     ask(app, GalleryAction::ToggleLoop);
     run_until(app, 500, finished);
     app.update();
+    // The last one: the first also resets the glide's mouse motion, which `ToggleType(0)` would hit.
     let step = (0..8)
+        .rev()
         .find(|step| {
             ask(app, GalleryAction::InspectStep(*step));
             lists_change(app, "resource Count.0")

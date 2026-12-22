@@ -14,7 +14,7 @@ use bevy::{
     input::{
         ButtonState, InputSystems,
         keyboard::{Key, KeyCode, KeyboardInput, NativeKey, NativeKeyCode},
-        mouse::{MouseButton, MouseButtonInput, MouseScrollUnit, MouseWheel},
+        mouse::{MouseButton, MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel},
         touch::{TouchInput, TouchPhase},
     },
     log::warn,
@@ -418,6 +418,7 @@ fn drain_synthetic_input(
     mut input: ResMut<SyntheticInput>,
     mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
     mut cursor_moved: MessageWriter<CursorMoved>,
+    mut mouse_motion: MessageWriter<MouseMotion>,
     mut mouse_buttons: MessageWriter<MouseButtonInput>,
     mut wheel: MessageWriter<MouseWheel>,
     mut keys: MessageWriter<KeyboardInput>,
@@ -453,7 +454,8 @@ fn drain_synthetic_input(
         };
         match event {
             SyntheticEvent::MoveCursor(position) => {
-                let delta = position - *last_position;
+                // Not `last_position`: it outlives `forget_cursor`, so a replay would differ.
+                let delta = position - input.cursor.unwrap_or_default();
                 *last_position = position;
                 input.cursor = Some(position);
                 window.set_cursor_position(Some(position));
@@ -462,6 +464,7 @@ fn drain_synthetic_input(
                     position,
                     delta: Some(delta),
                 });
+                mouse_motion.write(MouseMotion { delta });
                 pointer_inputs.write(PointerInput::new(
                     PointerId::Mouse,
                     location(position),

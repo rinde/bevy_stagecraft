@@ -250,6 +250,7 @@ impl Plugin for GalleryPlugin {
                     input::save_real_cursor,
                     input::blur_filter,
                     input::route_real_input,
+                    input::drop_real_motion,
                 )
                     .chain()
                     .in_set(GallerySystems::Input),
