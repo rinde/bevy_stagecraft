@@ -337,6 +337,11 @@ impl Gallery {
         tags
     }
 
+    pub(super) fn has_tag(&self, tag: &str) -> bool {
+        self.entries()
+            .any(|(_, entry)| entry.scenario.tag_names().iter().any(|own| own == tag))
+    }
+
     /// Indexes of the entries whose name, description or group title holds every word of `filter`.
     #[must_use]
     pub fn matching(&self, filter: &str) -> Vec<usize> {

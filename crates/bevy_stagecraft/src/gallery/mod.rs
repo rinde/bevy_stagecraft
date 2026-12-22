@@ -124,7 +124,7 @@ impl GalleryPlugin {
     }
 
     /// Starts with the catalog filtered by `tag` ([`GalleryAction::SelectTag`]).
-    /// A tag no entry carries filters nothing.
+    /// A tag no entry carries filters nothing, and the status line says so.
     #[must_use]
     pub fn with_tag(mut self, tag: impl Into<String>) -> Self {
         self.tag = Some(tag.into());
@@ -198,9 +198,7 @@ impl Plugin for GalleryPlugin {
             |config| config.hooks.noise().clone(),
         );
         let mut state = GalleryState::new(self.export_dir.clone(), self.loop_pause, noise);
-        if let Some(tag) = &self.tag {
-            state.tag = self.gallery.tags().iter().position(|known| known == tag);
-        }
+        state.tag.clone_from(&self.tag);
         if let Some(filter) = &self.filter {
             seed_filter(&mut state, &self.gallery, filter, self.run_all);
         }
@@ -281,8 +279,7 @@ impl Plugin for GalleryPlugin {
 
 fn seed_filter(state: &mut GalleryState, gallery: &Gallery, filter: &str, run_all: bool) {
     filter.clone_into(&mut state.filter);
-    let tags = gallery.tags();
-    let wanted = state.tag.and_then(|index| tags.get(index));
+    let wanted = state.tag_in_force(gallery);
     let shown: Vec<usize> = gallery
         .matching(filter)
         .into_iter()
@@ -290,7 +287,7 @@ fn seed_filter(state: &mut GalleryState, gallery: &Gallery, filter: &str, run_al
             wanted.is_none_or(|tag| {
                 gallery
                     .get(*index)
-                    .is_some_and(|entry| entry.scenario.tag_names().contains(tag))
+                    .is_some_and(|entry| entry.scenario.tag_names().iter().any(|own| own == tag))
             })
         })
         .collect();

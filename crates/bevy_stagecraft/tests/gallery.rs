@@ -2536,11 +2536,96 @@ fn a_click_elsewhere_in_the_scenarios_window_takes_the_focus_from_the_filter_fie
 
 #[test]
 fn choosing_a_tag_in_the_gallery_filters_the_catalogue_and_none_clears_it() {
-    let mut app = variant_app([adds(2).tags(["bridge"])], default_and_large());
-    ask(&mut app, GalleryAction::SelectTag(Some(0)));
-    assert_eq!(app.world().resource::<GalleryState>().tag(), Some(0));
+    let mut app = variant_app([adds(2).tags(["bridge"]), adds(3)], default_and_large());
+    ask(&mut app, GalleryAction::SelectTag(Some("bridge".into())));
+    assert_eq!(app.world().resource::<GalleryState>().tag(), Some("bridge"));
+    assert!(entry_shown(&mut app, "add 2"));
+    assert!(!entry_shown(&mut app, "add 3"));
     ask(&mut app, GalleryAction::SelectTag(None));
     assert_eq!(app.world().resource::<GalleryState>().tag(), None);
+    assert!(entry_shown(&mut app, "add 2"));
+    assert!(entry_shown(&mut app, "add 3"));
+}
+
+fn write_tagged(dir: &std::path::Path, name: &str, tags: &[&str]) {
+    let ron = Scenario::new(name)
+        .tags(tags.iter().copied())
+        .steps([Step::wait(2)])
+        .to_ron()
+        .expect("a scenario exports");
+    std::fs::write(dir.join(format!("{name}.ron")), ron).expect("written");
+}
+
+fn any_text_starts_with(app: &mut App, start: &str) -> bool {
+    let world = app.world_mut();
+    let mut texts = world.query::<&Text>();
+    texts.iter(world).any(|text| text.0.starts_with(start))
+}
+
+fn click_button(app: &mut App, label: &str) {
+    let second = scenarios_window(app);
+    settle(app);
+    let at = center_of_button_with(app, label);
+    real_move(app, second, at);
+    app.update();
+    app.update();
+    real_click(app, second);
+    app.update();
+    app.update();
+}
+
+#[test]
+fn a_reload_that_adds_an_earlier_tag_keeps_the_filter_and_gives_the_tag_a_button() {
+    let dir = scenario_dir("tag-added");
+    write_tagged(&dir, "plain", &[]);
+    write_tagged(&dir, "sluggish", &["slow"]);
+    let mut app = watching_app(&dir);
+    ask(&mut app, GalleryAction::SelectTag(Some("slow".into())));
+
+    write_tagged(&dir, "zebra", &["alpha"]);
+    let_the_gallery_look(&mut app);
+    app.update();
+    assert_eq!(app.world().resource::<GalleryState>().tag(), Some("slow"));
+    assert!(entry_shown(&mut app, "sluggish"));
+    assert!(!entry_shown(&mut app, "zebra"));
+    assert!(!entry_shown(&mut app, "plain"));
+
+    click_button(&mut app, "alpha");
+    assert_eq!(app.world().resource::<GalleryState>().tag(), Some("alpha"));
+    assert!(entry_shown(&mut app, "zebra"));
+    assert!(!entry_shown(&mut app, "sluggish"));
+}
+
+#[test]
+fn a_reload_that_removes_the_chosen_tag_says_so_and_shows_every_entry() {
+    let notice = "No scenario is tagged #slow, showing all.";
+    let dir = scenario_dir("tag-removed");
+    write_tagged(&dir, "plain", &[]);
+    write_tagged(&dir, "sluggish", &["slow"]);
+    let mut app = watching_app(&dir);
+    ask(&mut app, GalleryAction::Select(1));
+    ask(&mut app, GalleryAction::SelectTag(Some("slow".into())));
+    assert!(!any_text_starts_with(&mut app, notice));
+
+    // The selected file restarts on reload, which must not lose the notice.
+    write_tagged(&dir, "sluggish", &[]);
+    let_the_gallery_look(&mut app);
+    settle(&mut app);
+    assert!(any_text_starts_with(&mut app, notice));
+    assert!(entry_shown(&mut app, "plain"));
+    assert!(entry_shown(&mut app, "sluggish"));
+
+    write_tagged(&dir, "sluggish", &["slow"]);
+    let_the_gallery_look(&mut app);
+    settle(&mut app);
+    assert!(!any_text_starts_with(&mut app, notice));
+    assert!(!entry_shown(&mut app, "plain"), "the tag applies again");
+
+    write_tagged(&dir, "sluggish", &[]);
+    let_the_gallery_look(&mut app);
+    click_button(&mut app, "all");
+    assert_eq!(app.world().resource::<GalleryState>().tag(), None);
+    assert!(!any_text_starts_with(&mut app, notice));
 }
 
 #[test]
