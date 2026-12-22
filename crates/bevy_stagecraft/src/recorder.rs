@@ -50,8 +50,8 @@ use crate::{
     input::SyntheticInput,
     overlay::{CursorOverlayPlugin, OverlayRoot, TargetDescriptions, current_step_text},
     player::{
-        Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, ScenarioSystems,
-        catch_panics, fail_with_panics, sync_error_handler, with_panics,
+        Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, ScenarioStatus,
+        ScenarioSystems, catch_panics, fail_with_panics, sync_error_handler, with_panics,
     },
     scenario::Scenario,
     trace::ScenarioTrace,
@@ -532,12 +532,17 @@ pub struct ScenarioRecording {
 impl ScenarioRecording {
     #[must_use]
     pub fn passed(&self) -> bool {
-        self.report.passed() != self.should_fail.is_some()
+        self.status().is_success()
     }
 
     #[must_use]
     pub fn failed_as_expected(&self) -> bool {
-        self.should_fail.is_some() && !self.report.passed()
+        self.status() == ScenarioStatus::FailedAsExpected
+    }
+
+    #[must_use]
+    pub fn status(&self) -> ScenarioStatus {
+        self.report.status(self.should_fail.is_some())
     }
 
     #[must_use]

@@ -6,7 +6,7 @@ use crate::{
     capture::{FilmstripCell, Frame, Mark, encode_gif, filmstrip},
     check::{ScreenshotRecord, ScreenshotResult, suggest::SnapshotChange},
     overlay::TargetDescriptions,
-    player::{CheckKind, Outcome, StepRecord},
+    player::{CheckKind, Outcome, ScenarioStatus, StepRecord},
     recorder::{Capture, RecordError, ScenarioRecording, create_dir, write_file},
     trace::{ScenarioTrace, StepView, TracePoint, step_title},
 };
@@ -219,10 +219,12 @@ fn card(out: &mut String, scenario: &ScenarioRecording) {
         return;
     }
     if let Some(reason) = &scenario.should_fail {
-        let note = if scenario.failed_as_expected() {
-            "failed as expected"
-        } else {
-            "passed, so the bug is fixed: remove should_fail"
+        let note = match scenario.status() {
+            ScenarioStatus::FailedAsExpected => "failed as expected",
+            ScenarioStatus::PassedUnexpectedly => "passed, so the bug is fixed: remove should_fail",
+            ScenarioStatus::Passed | ScenarioStatus::Failed => {
+                "not tested: the setup or the run failed"
+            }
         };
         let _ = write!(out, "<p>should fail: {} ({note})</p>", escape(reason));
     }
@@ -742,6 +744,18 @@ mod tests {
         assert!(html.contains("failed as expected"), "{html}");
         assert!(html.contains("remove should_fail"), "{html}");
         assert!(html.contains("1 failed"), "{html}");
+    }
+
+    #[test]
+    fn the_index_does_not_call_a_broken_should_fail_scenario_fixed_or_expected() {
+        let mut broken = recording("broken", "A", true);
+        broken.report.setup_failure = Some("no save".into());
+        broken.should_fail = Some("issue 7".into());
+        assert!(broken.failed());
+        let html = index_html(&[broken]);
+        assert!(html.contains("not tested"), "{html}");
+        assert!(!html.contains("failed as expected"), "{html}");
+        assert!(!html.contains("remove should_fail"), "{html}");
     }
 
     #[test]
