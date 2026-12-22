@@ -118,9 +118,8 @@ fn fit_window(world: &mut World, state: &mut GalleryState, scenario: &Scenario) 
 
 fn hidden_by_tag(gallery: &Gallery, state: &GalleryState, scenario: &Scenario) -> bool {
     state
-        .tag
-        .and_then(|index| gallery.tags().get(index).cloned())
-        .is_some_and(|tag| !scenario.tag_names().contains(&tag))
+        .tag_in_force(gallery)
+        .is_some_and(|tag| !scenario.tag_names().iter().any(|own| own == tag))
 }
 
 fn select(world: &mut World, state: &mut GalleryState, index: usize) {
@@ -475,8 +474,13 @@ fn place_check(world: &mut World, state: &mut GalleryState, check: Check, record
     }
 }
 
-fn apply_pick(world: &mut World, state: &mut GalleryState, action: GalleryAction, recording: bool) {
-    let chosen = match action {
+fn apply_pick(
+    world: &mut World,
+    state: &mut GalleryState,
+    action: &GalleryAction,
+    recording: bool,
+) {
+    let chosen = match *action {
         GalleryAction::PickTarget(index) => {
             if let Some(picked) = state.picked.as_mut() {
                 picked.choose_target(world, index);
@@ -505,7 +509,7 @@ fn apply_pick(world: &mut World, state: &mut GalleryState, action: GalleryAction
     }
 }
 
-fn forget_for(state: &mut GalleryState, action: GalleryAction) {
+fn forget_for(state: &mut GalleryState, action: &GalleryAction) {
     // A jump replays the same run, so the trace stays.
     if matches!(
         action,
@@ -547,7 +551,7 @@ fn forget_for(state: &mut GalleryState, action: GalleryAction) {
     }
 }
 
-const fn spoils_a_recording(action: GalleryAction) -> bool {
+const fn spoils_a_recording(action: &GalleryAction) -> bool {
     matches!(
         action,
         GalleryAction::Select(_)
@@ -591,17 +595,17 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
     let recording = world
         .get_resource::<SessionRecorder>()
         .is_some_and(SessionRecorder::is_recording);
-    if recording && spoils_a_recording(action) {
+    if recording && spoils_a_recording(&action) {
         "Stop recording first".clone_into(&mut state.status);
         return;
     }
-    forget_for(state, action);
+    forget_for(state, &action);
     match action {
         GalleryAction::TogglePick => toggle_pick(state, recording),
         GalleryAction::PickTarget(_)
         | GalleryAction::StepFormField { .. }
         | GalleryAction::AddPickedCheck(_)
-        | GalleryAction::AddFormCheck(_) => apply_pick(world, state, action, recording),
+        | GalleryAction::AddFormCheck(_) => apply_pick(world, state, &action, recording),
         GalleryAction::ToggleSuggestion(index) => toggle_suggestion(state, None, index),
         GalleryAction::ToggleCheckpointSuggestion { checkpoint, index } => {
             toggle_suggestion(state, Some(checkpoint), index);
