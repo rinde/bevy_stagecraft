@@ -421,37 +421,6 @@ fn a_timeout_around_a_capture_is_a_load_error() {
 }
 
 #[test]
-fn every_capture_form_and_captured_operand_survives_a_round_trip_through_ron() {
-    let scenario = Scenario::new("round trip")
-        .steps([
-            Step::capture("ghosts", Measure::count::<Ghost>()),
-            Step::capture("both", Measure::count_of(["Ghost", "Gauge"])),
-            Step::capture("zoom", Measure::resource::<Editor>("zoom")),
-            Step::capture(
-                "value",
-                Measure::component::<Gauge>(Target::text("Speed"), "value"),
-            ),
-            Step::check(Check::count::<Ghost>().is(Comparison::Eq(Value::captured("ghosts")))),
-            Step::check(
-                Check::resource::<Editor>("zoom")
-                    .is(Comparison::Ge(Value::captured("zoom").plus(0.5))),
-            ),
-            Step::check(Check::resource::<Editor>("uses").is(Comparison::Between(
-                Value::captured("ghosts"),
-                Value::captured("ghosts").plus(3.0),
-            ))),
-        ])
-        .expect_check(Check::count::<Ghost>().is(Comparison::Ne(Value::captured("both"))));
-    let ron = scenario.to_ron().unwrap();
-    assert!(ron.contains("Capture("), "{ron}");
-    assert!(ron.contains("Captured(\"ghosts\")"), "{ron}");
-    assert!(ron.contains("Captured(name: \"zoom\", plus: 0.5)"), "{ron}");
-    let loaded = Scenario::from_ron_with(&ron, &registry()).unwrap();
-    assert_eq!(loaded.to_script(), scenario.to_script());
-    assert_eq!(loaded.to_ron().unwrap(), ron, "export is stable");
-}
-
-#[test]
 fn a_captured_value_with_an_offset_reads_in_the_long_form_only() {
     let scenario = load(
         r#"steps: [Capture(name: "n", value: Resource(path: "Editor.uses")), MoveTo(Text("Raise")), Click(Left), Wait(1), Check(Resource(path: "Editor.uses", is: Eq(Captured(name: "n", plus: 3))))]"#,

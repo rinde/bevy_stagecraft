@@ -21,6 +21,8 @@ pub mod player;
 pub mod probe;
 #[cfg(feature = "record")]
 pub mod recorder;
+#[cfg(test)]
+mod round_trip;
 pub mod save;
 pub mod scenario;
 pub mod script;

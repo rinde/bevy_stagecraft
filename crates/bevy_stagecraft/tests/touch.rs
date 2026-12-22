@@ -403,21 +403,14 @@ fn a_timeout_may_wrap_a_touch_step_but_not_a_lift() {
 }
 
 #[test]
-fn touch_steps_round_trip_through_ron() {
-    let original = Scenario::new("rt").steps([
-        Step::touch_down(button()),
-        Step::touch_move_with(pad(), 2),
-        Step::touch_up(),
-        Step::touch_cancel_with(2),
-        Step::touch_tap(button()),
-        Step::touch_drag(button(), pad(), 7),
-    ]);
-    let ron = original.to_ron().expect("exports");
+fn only_a_finger_other_than_the_first_is_written() {
+    let ron = Scenario::new("fingers")
+        .steps([Step::touch_up(), Step::touch_cancel_with(2)])
+        .to_ron()
+        .expect("exports");
     assert!(ron.contains("TouchUp()"), "{ron}");
     assert!(ron.contains("finger: 2"), "{ron}");
     assert!(!ron.contains("finger: 0"), "{ron}");
-    let loaded = Scenario::from_ron(&ron).expect("loads");
-    assert_eq!(loaded.to_ron().expect("exports"), ron);
 }
 
 #[test]

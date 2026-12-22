@@ -38,14 +38,6 @@ fn in_rust() -> Scenario {
 }
 
 #[test]
-fn rust_and_ron_are_the_same_value() {
-    let ron = in_rust().to_ron().unwrap();
-    let loaded = Scenario::from_ron_with(&ron, &registry()).unwrap();
-    assert_eq!(loaded.to_script(), in_rust().to_script());
-    assert_eq!(loaded.to_ron().unwrap(), ron, "export is stable");
-}
-
-#[test]
 fn modifiers_read_as_a_list_in_ron() {
     let ron = in_rust().to_ron().unwrap();
     assert!(
@@ -282,25 +274,12 @@ fn a_directory_of_files_becomes_results_named_after_the_files() {
 }
 
 #[test]
-fn a_type_step_round_trips_through_ron_with_and_without_a_target() {
-    let scenario = Scenario::new("typing").steps([
-        Step::type_text("Alpha"),
-        Step::type_into("Beta 2!", Target::text("Name")),
-        Step::type_into("Gamma", Target::name("Field")).with_timeout(30),
-        Step::type_into("Delta", Target::name("Field")).forced(),
-    ]);
-    let ron = scenario.to_ron().unwrap();
-    assert!(ron.contains("text: \"Alpha\","), "{ron}");
-    assert!(ron.contains("text: \"Beta 2!\","), "{ron}");
-    assert!(ron.contains("into: Text(\"Name\"),"), "{ron}");
-    assert_eq!(
-        ron.matches("into:").count(),
-        3,
-        "no `into` for the first: {ron}"
-    );
-    let loaded = Scenario::from_ron_with(&ron, &registry()).unwrap();
-    assert_eq!(loaded.to_script(), scenario.to_script());
-    assert_eq!(loaded.to_ron().unwrap(), ron, "export is stable");
+fn a_type_step_without_a_target_writes_no_into() {
+    let ron = Scenario::new("typing")
+        .steps([Step::type_text("Alpha")])
+        .to_ron()
+        .unwrap();
+    assert!(!ron.contains("into"), "{ron}");
 }
 
 #[test]
@@ -389,15 +368,6 @@ fn grouped() -> Scenario {
             [Step::check(Check::app(UiCheck::ActivatedOnce))],
         ),
     ])
-}
-
-#[test]
-fn nested_groups_survive_a_round_trip_through_ron() {
-    let ron = grouped().to_ron().unwrap();
-    assert!(ron.contains("Group("), "{ron}");
-    let loaded = Scenario::from_ron_with(&ron, &registry()).unwrap();
-    assert_eq!(loaded.to_script(), grouped().to_script());
-    assert_eq!(loaded.to_ron().unwrap(), ron, "export is stable");
 }
 
 #[test]
