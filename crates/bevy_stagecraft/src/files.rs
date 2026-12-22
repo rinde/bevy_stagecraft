@@ -192,6 +192,18 @@ pub fn run_ron_tagged(
     filter: &str,
     tags: &TagFilter,
     variants: &[Variant],
+    run: impl FnMut(&Scenario) -> ScenarioReport,
+) -> Result<Vec<FileResult>, LoadError> {
+    let keep = |name: &str| name.contains(filter);
+    run_ron_named(dir, registry, keep, tags, variants, run)
+}
+
+fn run_ron_named(
+    dir: impl AsRef<Path>,
+    registry: &Registry,
+    keep: impl Fn(&str) -> bool,
+    tags: &TagFilter,
+    variants: &[Variant],
     mut run: impl FnMut(&Scenario) -> ScenarioReport,
 ) -> Result<Vec<FileResult>, LoadError> {
     let mut results = Vec::new();
@@ -205,7 +217,7 @@ pub fn run_ron_tagged(
         let wanted: Vec<(&Variant, String)> = variants
             .iter()
             .map(|variant| (variant, variant.label(&stem)))
-            .filter(|(_, name)| name.contains(filter))
+            .filter(|(_, name)| keep(name))
             .collect();
         // A file the filter leaves nothing of may be broken; do not read it.
         if wanted.is_empty() {
@@ -245,7 +257,58 @@ pub fn run_ron_tagged(
     Ok(results)
 }
 
-/// Command-line words that do not start with `-` filter by file name.
+#[derive(Debug, Default, PartialEq)]
+struct NameFilter {
+    filters: Vec<String>,
+    skips: Vec<String>,
+    exact: bool,
+}
+
+impl NameFilter {
+    /// Takes the arguments of a test binary, without the program name.
+    fn from_args(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
+        let mut names = Self::default();
+        let mut args = args.into_iter();
+        while let Some(argument) = args.next() {
+            let (flag, inline) = match argument.split_once('=') {
+                Some((flag, value)) => (flag, Some(value.to_owned())),
+                None => (argument.as_str(), None),
+            };
+            match flag {
+                "--exact" => names.exact = true,
+                "--skip" => names.skips.push(
+                    inline
+                        .or_else(|| args.next())
+                        .ok_or("--skip needs a value")?,
+                ),
+                "--color" | "--format" | "--logfile" | "--shuffle-seed" | "--test-threads"
+                | "-Z" => {
+                    if inline.is_none() {
+                        args.next();
+                    }
+                }
+                _ if !argument.starts_with('-') => names.filters.push(argument),
+                _ => {}
+            }
+        }
+        Ok(names)
+    }
+
+    fn keeps(&self, name: &str) -> bool {
+        let matches = |pattern: &String| {
+            if self.exact {
+                name == pattern
+            } else {
+                name.contains(pattern.as_str())
+            }
+        };
+        (self.filters.is_empty() || self.filters.iter().any(matches))
+            && !self.skips.iter().any(matches)
+    }
+}
+
+/// Takes `cargo test`'s name filters, `--skip` and `--exact`, matched against
+/// the file name.
 pub fn run_ron_tests(
     dir: impl AsRef<Path>,
     registry: &Registry,
@@ -254,22 +317,26 @@ pub fn run_ron_tests(
     run_ron_tests_with_variants(dir, registry, &[Variant::default()], run)
 }
 
-/// A filter word matches `file [variant]`, so `cargo test narrow` plays the
-/// narrow variant of every file.
+/// Like [`run_ron_tests`], matched against `file [variant]`, so
+/// `cargo test narrow` plays the narrow variant of every file.
 pub fn run_ron_tests_with_variants(
     dir: impl AsRef<Path>,
     registry: &Registry,
     variants: &[Variant],
     run: impl FnMut(&Scenario) -> ScenarioReport,
 ) -> ExitCode {
-    let filter = std::env::args()
-        .skip(1)
-        .find(|argument| !argument.starts_with('-'))
-        .unwrap_or_default();
+    let names = match NameFilter::from_args(std::env::args().skip(1)) {
+        Ok(names) => names,
+        Err(error) => {
+            // A closed pipe is not worth failing over.
+            writeln!(std::io::stderr().lock(), "{error}").ok();
+            return ExitCode::FAILURE;
+        }
+    };
     let all_passed = run_and_print(
         dir.as_ref(),
         registry,
-        &filter,
+        &names,
         &TagFilter::from_env(),
         variants,
         run,
@@ -286,14 +353,15 @@ pub fn run_ron_tests_with_variants(
 fn run_and_print(
     dir: &Path,
     registry: &Registry,
-    filter: &str,
+    names: &NameFilter,
     tags: &TagFilter,
     variants: &[Variant],
     run: impl FnMut(&Scenario) -> ScenarioReport,
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> bool {
-    match run_ron_tagged(dir, registry, filter, tags, variants, run) {
+    let keep = |name: &str| names.keeps(name);
+    match run_ron_named(dir, registry, keep, tags, variants, run) {
         Ok(results) => print_results(out, &results),
         Err(error) => {
             // A closed pipe is not worth failing over.
@@ -395,7 +463,8 @@ mod tests {
         let passed = run_and_print(
             dir,
             &Registry::default(),
-            filter,
+            &NameFilter::from_args(Some(filter.to_owned()).filter(|word| !word.is_empty()))
+                .expect("parses"),
             tags,
             variants,
             Scenario::run_headless,
@@ -419,6 +488,64 @@ mod tests {
                 .step(Step::move_to(Target::screen(Vec2::new(10.0, 10.0))))
                 .step(Step::wait(1)),
         );
+    }
+
+    fn parse(line: &str) -> Result<NameFilter, String> {
+        NameFilter::from_args(line.split_whitespace().map(str::to_owned))
+    }
+
+    fn filtering(filters: &[&str], skips: &[&str]) -> NameFilter {
+        let owned = |words: &[&str]| words.iter().map(ToString::to_string).collect();
+        NameFilter {
+            filters: owned(filters),
+            skips: owned(skips),
+            exact: false,
+        }
+    }
+
+    #[test]
+    fn the_arguments_give_the_name_filter_without_flags_and_their_values() {
+        for (line, expected) in [
+            ("", filtering(&[], &[])),
+            ("narrow", filtering(&["narrow"], &[])),
+            ("narrow wide", filtering(&["narrow", "wide"], &[])),
+            ("--test-threads 1", filtering(&[], &[])),
+            ("--test-threads=1", filtering(&[], &[])),
+            ("--skip foo", filtering(&[], &["foo"])),
+            ("--skip=foo --skip bar", filtering(&[], &["foo", "bar"])),
+            ("--test-threads 1 narrow", filtering(&["narrow"], &[])),
+            (
+                "--color never --format terse -Z unstable-options --logfile log --shuffle-seed 3 narrow",
+                filtering(&["narrow"], &[]),
+            ),
+            (
+                "-Zunstable-options --nocapture -q narrow",
+                filtering(&["narrow"], &[]),
+            ),
+        ] {
+            assert_eq!(parse(line), Ok(expected), "{line:?}");
+        }
+        assert!(parse("narrow --skip").is_err());
+    }
+
+    #[test]
+    fn a_name_is_kept_when_a_filter_matches_it_and_no_skip_does() {
+        for (line, kept) in [
+            ("", &["fine", "fine [narrow]", "fixed"][..]),
+            ("fine", &["fine", "fine [narrow]"]),
+            ("fixed narrow", &["fine [narrow]", "fixed"]),
+            ("--skip narrow", &["fine", "fixed"]),
+            ("fine --skip narrow", &["fine"]),
+            ("--exact fine", &["fine"]),
+            ("--exact --skip fine", &["fine [narrow]", "fixed"]),
+        ] {
+            let names = parse(line).expect("parses");
+            let left: Vec<&str> = ["fine", "fine [narrow]", "fixed"]
+                .into_iter()
+                .filter(|name| names.keeps(name))
+                .collect();
+            assert_eq!(left, kept, "{line:?}");
+        }
     }
 
     #[test]
