@@ -1,5 +1,6 @@
-//! The Trace tab redraws on `TraceKey` and the gallery's `revision`, not every
-//! frame. The gallery traces unfiltered and the tab filters when drawing.
+//! The details panel redraws on `DetailsKey`, not every frame; the Scenario tab
+//! then rewrites its lines in place, so a click on a step survives playback.
+//! The gallery traces unfiltered and the Trace tab filters when drawing.
 
 use bevy::{
     camera::{Camera2d, RenderTarget},
@@ -31,7 +32,7 @@ use bevy::{
 };
 
 use super::{
-    Gallery, GalleryAction, GalleryState, Speed,
+    Gallery, GalleryAction, GalleryEntry, GalleryState, Speed,
     input::{ScenariosScroll, scenarios_pointer},
     pick::spelled,
     state::{GalleryPhase, GalleryTab, NoisePreset, ScenarioResult, Suggestions, TraceWorld},
@@ -39,7 +40,7 @@ use super::{
 use crate::{
     check::{Check, pick::Picked, suggest::SnapshotChange},
     overlay::{OverlayTheme, TargetDescriptions, describe_step},
-    player::{CheckKind, Outcome, ScenarioPlayer, ScenarioReport},
+    player::{CheckKind, CheckRecord, Outcome, ScenarioPlayer, ScenarioReport},
     scenario::{Scenario, Step, flatten, with_group_path},
     targets::NotUnderTest,
     trace::{ScenarioTrace, StepView, TargetTrace, TraceCaptured, TraceCheck, step_title},
@@ -148,6 +149,13 @@ pub(super) struct Details;
 
 #[derive(Component, Debug, Clone, Copy)]
 pub(super) struct Panels;
+
+/// A text of the Scenario tab that the run changes, by its index.
+#[derive(Component, Debug, Clone, Copy)]
+pub(super) enum ScenarioLine {
+    Check(usize),
+    Step(usize),
+}
 
 #[derive(Component, Debug, Clone, Copy)]
 pub(super) struct TabRow;
@@ -946,14 +954,19 @@ pub(super) fn scroll_catalogue(
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct DetailsKey {
     selected: Option<usize>,
-    /// Not on the Trace tab, which the frame count alone would redraw every frame.
-    report: Option<ScenarioReport>,
     suggestions: Option<Suggestions>,
     picking: bool,
     picked: Option<Picked>,
     revision: u32,
     tab: GalleryTab,
     trace: Option<TraceKey>,
+}
+
+/// What the run changes on the Scenario tab. A change here must not respawn rows.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct RunKey {
+    steps: Vec<Outcome>,
+    checks: Vec<CheckRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1006,6 +1019,14 @@ fn redraw(
     }
 }
 
+fn outcomes(report: &ScenarioReport) -> Vec<Outcome> {
+    report
+        .steps
+        .iter()
+        .map(|record| record.outcome.clone())
+        .collect()
+}
+
 fn trace_key(
     state: &GalleryState,
     report: &ScenarioReport,
@@ -1016,11 +1037,7 @@ fn trace_key(
         step,
         follow: state.is_following_trace(),
         world: state.trace_world(),
-        outcomes: report
-            .steps
-            .iter()
-            .map(|record| record.outcome.clone())
-            .collect(),
+        outcomes: outcomes(report),
         points: trace.map_or(0, |trace| trace.points().len()),
         found: step
             .and_then(|step| trace?.step(step))
@@ -1055,7 +1072,9 @@ pub(super) fn update_details(
     descriptions: Option<Res<TargetDescriptions>>,
     player: Option<Res<ScenarioPlayer>>,
     details: Query<Entity, With<Details>>,
+    mut lines: Query<(&ScenarioLine, &mut Text, &mut TextColor)>,
     mut shown: Local<Option<DetailsKey>>,
+    mut drawn: Local<Option<RunKey>>,
 ) {
     let tracing_tab =
         state.tab() == GalleryTab::Trace && !state.is_picking() && state.suggestions().is_none();
@@ -1066,7 +1085,6 @@ pub(super) fn update_details(
     let trace_key = tracing_tab.then(|| trace_key(&state, &report, trace, step));
     let key = DetailsKey {
         selected: state.selected(),
-        report: (!tracing_tab).then(|| report.clone()),
         suggestions: state.suggestions().cloned(),
         picking: state.is_picking(),
         picked: state.picked().cloned(),
@@ -1074,10 +1092,23 @@ pub(super) fn update_details(
         tab: state.tab(),
         trace: trace_key,
     };
-    if shown.as_ref() == Some(&key) {
+    let run = (!tracing_tab).then(|| RunKey {
+        steps: outcomes(&report),
+        checks: report.checks.clone(),
+    });
+    let rebuild = shown.as_ref() != Some(&key);
+    if !rebuild && *drawn == run {
         return;
     }
     *shown = Some(key);
+    *drawn = run;
+    if !rebuild {
+        if let Some(entry) = state.selected().and_then(|index| gallery.get(index)) {
+            let descriptions = descriptions.as_deref().cloned().unwrap_or_default();
+            rewrite_scenario(&mut lines, &entry.scenario, &report, &theme, &descriptions);
+        }
+        return;
+    }
     if state.is_picking() {
         let destination = if state.is_recording() {
             "the recording, here"
@@ -1111,38 +1142,75 @@ pub(super) fn update_details(
         return;
     }
     let Some(entry) = state.selected().and_then(|index| gallery.get(index)) else {
+        redraw(&mut commands, &details, |panel| {
+            label(panel, "Pick a scenario to see its checks and steps", DIM);
+        });
         return;
     };
+    redraw(&mut commands, &details, |panel| {
+        spawn_scenario(panel, entry, &report, &theme, &descriptions);
+    });
+}
+
+fn spawn_scenario(
+    panel: &mut ChildSpawnerCommands<'_>,
+    entry: &GalleryEntry,
+    report: &ScenarioReport,
+    theme: &OverlayTheme,
+    descriptions: &TargetDescriptions,
+) {
     let scenario = &entry.scenario;
-    let lines = check_lines(scenario, &report, &theme);
-    let steps = step_lines(scenario, &report, &theme, &descriptions);
-    for entity in &details {
-        commands
-            .entity(entity)
-            .despawn_children()
-            .with_children(|panel| {
-                label(panel, scenario.name(), TEXT);
-                if !entry.description.is_empty() {
-                    label(panel, entry.description.clone(), DIM);
-                }
-                if lines.is_empty() {
-                    label(panel, "No checks", DIM);
-                }
-                for (line, tint) in &lines {
-                    label(panel, line.clone(), *tint);
-                }
-                if !steps.is_empty() {
-                    label(panel, "Steps (click to play up to one and pause)", DIM);
-                }
-                for (index, (mark, words)) in steps.iter().enumerate() {
-                    panel_button(
-                        panel,
-                        Control::JumpTo(index),
-                        format!("{mark} {words}"),
-                        false,
-                    );
-                }
-            });
+    label(panel, scenario.name(), TEXT);
+    if !entry.description.is_empty() {
+        label(panel, entry.description.clone(), DIM);
+    }
+    let checks = check_lines(scenario, report, theme);
+    if checks.is_empty() {
+        label(panel, "No checks", DIM);
+    }
+    for (index, (words, tint)) in checks.into_iter().enumerate() {
+        let line = label(panel, words, tint);
+        panel
+            .commands()
+            .entity(line)
+            .insert(ScenarioLine::Check(index));
+    }
+    let steps = step_lines(scenario, report, theme, descriptions);
+    if !steps.is_empty() {
+        label(panel, "Steps (click to play up to one and pause)", DIM);
+    }
+    for (index, words) in steps.into_iter().enumerate() {
+        let (_, line) = panel_button(panel, Control::JumpTo(index), words, false);
+        panel
+            .commands()
+            .entity(line)
+            .insert(ScenarioLine::Step(index));
+    }
+}
+
+fn rewrite_scenario(
+    lines: &mut Query<(&ScenarioLine, &mut Text, &mut TextColor)>,
+    scenario: &Scenario,
+    report: &ScenarioReport,
+    theme: &OverlayTheme,
+    descriptions: &TargetDescriptions,
+) {
+    let checks = check_lines(scenario, report, theme);
+    let steps = step_lines(scenario, report, theme, descriptions);
+    for (line, mut text, mut color) in lines {
+        let wanted = match *line {
+            ScenarioLine::Check(index) => checks.get(index).cloned(),
+            ScenarioLine::Step(index) => steps.get(index).map(|words| (words.clone(), TEXT)),
+        };
+        let Some((words, tint)) = wanted else {
+            continue;
+        };
+        if text.0 != words {
+            text.0 = words;
+        }
+        if color.0 != tint {
+            color.0 = tint;
+        }
     }
 }
 
@@ -1232,7 +1300,7 @@ fn spawn_trace_panel(
     label(panel, "Steps (click to look at one)", DIM);
     for (index, (title, outcome)) in titles.iter().enumerate() {
         let (mark, _) = outcome_mark(outcome, theme);
-        let button = panel_button(
+        let (button, _) = panel_button(
             panel,
             Control::InspectStep(index),
             format!("{mark} {title}"),
@@ -1434,7 +1502,7 @@ fn step_lines(
     report: &ScenarioReport,
     theme: &OverlayTheme,
     descriptions: &TargetDescriptions,
-) -> Vec<(String, String)> {
+) -> Vec<String> {
     let flat = flatten(scenario.script());
     let steps: Vec<Step> = flat.iter().map(|flat| flat.step.clone()).collect();
     flat.iter()
@@ -1447,10 +1515,8 @@ fn step_lines(
             let (mark, _) = outcome_mark(outcome, theme);
             let words = describe_step(flat.step, steps.get(..index).unwrap_or(&[]), descriptions);
             let group: Vec<String> = flat.group.iter().map(|name| (*name).to_owned()).collect();
-            (
-                mark,
-                with_group_path(&group, &format!("{}. {words}", index + 1)),
-            )
+            let title = with_group_path(&group, &format!("{}. {words}", index + 1));
+            format!("{mark} {title}")
         })
         .collect()
 }
@@ -1533,8 +1599,9 @@ fn panel_button(
     control: Control,
     text: impl Into<String>,
     on: bool,
-) -> Entity {
-    parent
+) -> (Entity, Entity) {
+    let mut line = Entity::PLACEHOLDER;
+    let button = parent
         .spawn((
             control,
             NotUnderTest,
@@ -1554,9 +1621,10 @@ fn panel_button(
             },
         )
         .with_children(|button| {
-            label(button, text, TEXT);
+            line = label(button, text, TEXT);
         })
-        .id()
+        .id();
+    (button, line)
 }
 
 fn spawn_pick_panel(
