@@ -425,12 +425,7 @@ fn screenshot(handle: &Handle<Image>, scale_factor: f32) -> Screenshot {
 }
 
 fn has_failed(report: &ScenarioReport) -> bool {
-    report
-        .steps
-        .iter()
-        .map(|record| &record.outcome)
-        .chain(report.checks.iter().map(|record| &record.outcome))
-        .any(|outcome| matches!(outcome, Outcome::Fail(_)))
+    !report.failures().is_empty()
 }
 
 fn store_capture(
@@ -1027,5 +1022,18 @@ mod tests {
             "scenario",
             "nothing usable left"
         );
+    }
+
+    #[test]
+    fn a_report_with_only_a_setup_or_run_error_has_failed() {
+        assert!(!has_failed(&ScenarioReport::default()));
+        assert!(has_failed(&ScenarioReport {
+            run_error: Some("boom".into()),
+            ..ScenarioReport::default()
+        }));
+        assert!(has_failed(&ScenarioReport {
+            setup_failure: Some("no save".into()),
+            ..ScenarioReport::default()
+        }));
     }
 }

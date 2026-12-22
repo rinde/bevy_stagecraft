@@ -27,7 +27,7 @@ use bevy::{
     reflect::TypePath,
     scene::{ScenePatch, ScenePlugin, WorldSceneExt, bsn},
 };
-use bevy_stagecraft::{Check, HeadlessPlugins, Scenario, Step};
+use bevy_stagecraft::{Check, HeadlessPlugins, Outcome, Scenario, ScenarioStatus, Step};
 
 #[derive(Component, Reflect, Default, Clone, FromTemplate)]
 #[reflect(Component)]
@@ -151,6 +151,33 @@ fn a_scene_that_never_loads_is_a_setup_failure_naming_its_asset() {
     assert!(failure.contains("inner.bsn"), "{failure}");
     assert!(failure.contains("after 5 frames"), "{failure}");
     assert!(report.finished);
+}
+
+#[test]
+fn an_error_while_scenes_load_is_a_run_error_and_plays_no_step() {
+    let mut app = app(30);
+    // The third update is the player's first, after the two settle frames.
+    app.add_systems(Update, |mut updates: Local<u32>| -> Result {
+        *updates += 1;
+        if *updates == 3 {
+            return Err("gave up".into());
+        }
+        Ok(())
+    });
+    let report = Scenario::new("error while loading")
+        .setup(spawn_outer)
+        .step(Step::check(Check::count::<Outer>().eq(1)))
+        .run_in(&mut app);
+    assert_eq!(report.setup_failure, None, "{report:?}");
+    assert!(report.run_error.is_some(), "{report:?}");
+    assert!(
+        report
+            .steps
+            .iter()
+            .all(|step| step.outcome == Outcome::Skipped),
+        "{report:?}"
+    );
+    assert_eq!(report.status(true), ScenarioStatus::FailedAsExpected);
 }
 
 #[test]
