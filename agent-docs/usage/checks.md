@@ -87,7 +87,8 @@ Check(Tree(of: Name("Toolbar"), matches: r#"
   matching rules (the expected tree is partial: siblings that do not matter are
   left out, their order must hold, and every level from the root down is
   written) are in
-  [`check/tree.rs`](../../crates/bevy_stagecraft/src/check/tree.rs).
+  [`check/tree.rs`](../../crates/bevy_stagecraft/src/check/tree.rs). Quoted
+  text writes a quote, backslash, newline or tab as `\"`, `\\`, `\n` or `\t`.
 - An image or box set inline in text (`InlineImage`, `InlineBox`) is a line of
   its own, `image` or `inline-box`. The label of a widget with one is its text
   alone, with no gap or stray character, and nothing inside an inline box is
