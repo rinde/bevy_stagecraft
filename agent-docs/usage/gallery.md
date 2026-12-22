@@ -77,8 +77,8 @@ every step skipped), resizes the primary window to the scenario's window size an
 with the cursor overlay. The reset hook must only put the app's own state back:
 it must not despawn the gallery's, the overlay's or the Scenarios window's
 entities. Everything the gallery spawns carries `NotUnderTest`, which target
-lookups and `Probe::has_text` skip, so a script that clicks "Reset" never finds
-a gallery button.
+lookups, `Probe::count` and `Probe::has_text` skip, so a script that clicks
+"Reset" never finds a gallery button.
 
 While a scenario plays the script owns the primary window: the real mouse,
 keyboard and touch messages aimed at it are removed before Bevy reads them,

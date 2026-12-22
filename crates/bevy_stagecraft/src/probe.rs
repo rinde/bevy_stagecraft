@@ -31,12 +31,16 @@ impl<'w> Probe<'w> {
         self.world
     }
 
+    /// Entities with `C`, not counting what is under [`NotUnderTest`](crate::NotUnderTest).
     #[must_use]
     pub fn count<C: Component>(&self) -> usize {
         // A component nobody has registered cannot be on any entity.
-        self.world
-            .try_query::<&C>()
-            .map_or(0, |query| query.iter_manual(self.world).count())
+        self.world.try_query::<(Entity, &C)>().map_or(0, |query| {
+            query
+                .iter_manual(self.world)
+                .filter(|(entity, _)| !crate::targets::is_tooling(self.world, *entity))
+                .count()
+        })
     }
 
     #[must_use]
@@ -137,5 +141,22 @@ pub(crate) fn is_within(world: &World, entity: Entity, ancestor: Entity) -> bool
             Some(parent) => current = parent.parent(),
             None => return false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::{prelude::children, ui::widget::Text};
+
+    use super::*;
+    use crate::NotUnderTest;
+
+    #[test]
+    fn count_leaves_out_the_tooling_and_what_is_below_it() {
+        let mut world = World::new();
+        world.spawn(Text::new("app"));
+        world.spawn((NotUnderTest, Text::new("tooling")));
+        world.spawn((NotUnderTest, children![Text::new("below the tooling")]));
+        assert_eq!(Probe::new(&world).count::<Text>(), 1);
     }
 }

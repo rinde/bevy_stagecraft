@@ -138,10 +138,10 @@ fn push_quoted(out: &mut String, text: &str) {
         if matches!(character, '"' | '\\') {
             out.push('\\');
         }
-        if character == '\n' {
-            out.push_str("\\n");
-        } else {
-            out.push(character);
+        match character {
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
         }
     }
     out.push('"');
@@ -455,10 +455,10 @@ pub(super) fn parse(text: &str) -> Result<Tree, String> {
             continue;
         }
         let at = |message: String| format!("line {number}: {message}");
-        if raw.contains('\t') {
+        let indent = raw.len() - raw.trim_start().len();
+        if raw.get(..indent).is_some_and(|blank| blank.contains('\t')) {
             return Err(at("indent with spaces, not tabs".into()));
         }
-        let indent = raw.len() - raw.trim_start().len();
         let line = parse_line(raw.trim()).map_err(at)?;
         let mut popped: Option<usize> = None;
         while stack.last().is_some_and(|(top, _)| *top >= indent) {
@@ -577,8 +577,9 @@ fn read_quoted(text: &str) -> Result<(String, &str), String> {
             '"' => return Ok((label, text.get(at + 1..).unwrap_or_default())),
             '\\' => match characters.next() {
                 Some((_, 'n')) => label.push('\n'),
+                Some((_, 't')) => label.push('\t'),
                 Some((_, escaped @ ('"' | '\\'))) => label.push(escaped),
-                _ => return Err("a label escapes only `\\\"`, `\\\\` and `\\n`".into()),
+                _ => return Err("a label escapes only `\\\"`, `\\\\`, `\\n` and `\\t`".into()),
             },
             other => label.push(other),
         }
@@ -668,7 +669,7 @@ mod tests {
     fn a_label_with_quotes_and_backslashes_survives_writing_and_reading() {
         let line = Line {
             kind: Kind::Text,
-            label: Some("say \"hi\"\\\nnow".into()),
+            label: Some("say \"hi\"\\\n\tnow".into()),
             states: Vec::new(),
             value: None,
             children: Vec::new(),
@@ -696,6 +697,12 @@ mod tests {
             let message = parse(text).unwrap_err();
             assert!(message.contains(expected), "{text:?}: {message}");
         }
+    }
+
+    #[test]
+    fn a_tab_inside_a_quoted_label_is_read() {
+        let Tree(root) = parse("- text \"a\tb\"").unwrap();
+        assert_eq!(root.label.as_deref(), Some("a\tb"));
     }
 
     #[test]

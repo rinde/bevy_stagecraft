@@ -100,6 +100,31 @@ fn a_snapshot_lists_roles_labels_and_states_and_leaves_out_what_is_not_shown() {
 }
 
 #[test]
+fn a_snapshot_of_a_label_with_a_tab_loads_again_and_passes() {
+    let spawn = |world: &mut World| {
+        world.spawn(Camera2d);
+        world.spawn((
+            Name::new(TOOLBAR),
+            Node::default(),
+            children![Text::new("a\tb")],
+        ));
+    };
+    let mut app = App::new();
+    app.add_plugins(HeadlessPlugins::default());
+    app.finish();
+    app.cleanup();
+    spawn(app.world_mut());
+    app.update();
+    let snapshot = tree_snapshot(app.world(), &toolbar()).unwrap();
+    assert!(snapshot.contains("text \"a\\tb\""), "{snapshot}");
+    let report = Scenario::new("tab")
+        .setup(spawn)
+        .steps([Step::check(Check::tree(toolbar(), snapshot))])
+        .run_headless();
+    assert_eq!(report.steps[0].outcome, Outcome::Pass);
+}
+
+#[test]
 fn a_matching_tree_passes() {
     let app = toolbar_app();
     let snapshot = tree_snapshot(app.world(), &toolbar()).unwrap();

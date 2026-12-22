@@ -368,8 +368,8 @@ impl WorldSnapshot {
             let states: Vec<String> = states.iter().map(|state| format!("{state:?}")).collect();
             out.insert(format!("widget {label:?}"), (states.join(", "), None));
         }
-        for (index, fact) in self.facts.iter().enumerate() {
-            out.insert(format!("fact {index:03}"), (fact.to_string(), None));
+        for fact in &self.facts {
+            out.insert(format!("fact {fact}"), ("holds".to_owned(), None));
         }
         out
     }
@@ -594,6 +594,8 @@ pub(super) fn holds(world: &World, check: &Check) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, reason = "tests may panic")]
+
     use super::*;
 
     #[test]
@@ -807,6 +809,22 @@ mod tests {
         let changes = after.changes_from(&before);
         assert_eq!(changes.len(), 1);
         assert!(changes.iter().all(|change| change.type_path.is_none()));
+    }
+
+    #[test]
+    fn a_new_first_fact_is_the_only_fact_change() {
+        let facts = |texts: &[&str]| WorldSnapshot {
+            facts: texts
+                .iter()
+                .map(|text| AppCheckValue::from_ron(text).expect("RON"))
+                .collect(),
+            ..WorldSnapshot::default()
+        };
+        let before = facts(&["Saved", "Scored(1)"]);
+        let after = facts(&["Started", "Saved", "Scored(1)"]);
+        let changes = after.changes_from(&before);
+        let keys: Vec<&str> = changes.iter().map(|change| change.key.as_str()).collect();
+        assert_eq!(keys, ["fact Started"]);
     }
 
     #[test]
