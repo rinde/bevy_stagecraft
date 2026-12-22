@@ -51,7 +51,7 @@ use crate::{
     overlay::{CursorOverlayPlugin, OverlayRoot, TargetDescriptions, current_step_text},
     player::{
         Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, ScenarioSystems,
-        catch_panics, sync_error_handler, with_panics,
+        catch_panics, fail_with_panics, sync_error_handler, with_panics,
     },
     scenario::Scenario,
     trace::ScenarioTrace,
@@ -802,14 +802,14 @@ impl Recorder {
             (setup, settled)
         });
         // A panic can keep the app from settling; report the panic then.
-        if panics.is_none() {
+        if panics.is_empty() {
             settled?;
         }
         if let Some(mut player) = app.world_mut().get_resource_mut::<ScenarioPlayer>() {
             if capture {
                 player.enable_trace(self.noise.clone());
             }
-            player.start_after_setup(scenario.clone(), with_panics(setup, panics));
+            player.start_after_setup(scenario.clone(), with_panics(setup, &panics));
         }
         // A panic in the first update should be caught too.
         sync_error_handler(app.world_mut());
@@ -826,12 +826,18 @@ impl Recorder {
             app.update();
         }
         sync_error_handler(app.world_mut());
-        Self::drain(&mut app, &name)?;
-        let report = app
+        // The app keeps updating until the pictures are back, and may still panic.
+        let (drained, panics) = catch_panics(&mut app, |app| Self::drain(app, &name));
+        // A panic can keep a picture from arriving; report the panic then.
+        if panics.is_empty() {
+            drained?;
+        }
+        let mut report = app
             .world()
             .get_resource::<ScenarioReport>()
             .cloned()
             .unwrap_or_default();
+        fail_with_panics(&mut report, &panics);
         let pictures = app
             .world_mut()
             .get_resource_mut::<Captures>()

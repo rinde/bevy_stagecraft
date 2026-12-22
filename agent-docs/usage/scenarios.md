@@ -153,9 +153,11 @@ A panic in a system, command or observer (Bevy 0.20 sends it to the world's
 `FallbackErrorHandler`) fails the step during which it happened, naming the
 system and the message. The rest of the steps are skipped and the runner goes on
 with the next scenario. A panic before the first step, such as in a `Startup`
-system or the first layout, is a setup failure and no step plays. A panic
-directly inside a setup or view closure is not caught, and the gallery does not
-yet catch one before the first step. How the player catches it, and the one-thread limit, is
+system or the first layout, is a setup failure and no step plays. In a
+recording, one after the last step, while its pictures arrive, fails that step.
+A panic directly inside a setup or view closure is not caught, and the gallery
+does not yet catch one before the first step. How the player
+catches it, and the one-thread limit, is
 in [`player/catch.rs`](../../crates/bevy_stagecraft/src/player/catch.rs).
 
 ## Several pointer moves in one frame

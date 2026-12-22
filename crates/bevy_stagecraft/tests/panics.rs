@@ -18,7 +18,7 @@ use bevy::{
     ui_widgets::{Activate, Button},
 };
 use bevy_stagecraft::{
-    Outcome, Registry, Scenario, ScenarioReport, Step, Target, files::run_ron_files,
+    Outcome, Registry, Scenario, ScenarioPlayer, ScenarioReport, Step, Target, files::run_ron_files,
 };
 use common::UiSetup;
 
@@ -67,6 +67,9 @@ fn explode_in_update() {
 fn explode_in_update_too() {
     panic!("the other one too");
 }
+
+#[derive(Resource)]
+struct Armed;
 
 fn run_with<M>(
     schedule: impl ScheduleLabel,
@@ -199,6 +202,51 @@ fn a_panic_before_the_start_is_reported_beside_the_setups_own_failure() {
 
     assert_setup_failure(&report, "startup blew up");
     assert_setup_failure(&report, "there is no save `gone`");
+}
+
+#[test]
+fn a_panic_that_starts_after_a_setup_failure_is_named_too() {
+    let scenario = Scenario::new("no save").app_setup(UiSetup::MissingSave("gone".into()));
+    let mut app = scenario.headless_app();
+    // The third update is the player's first, after the two settle frames.
+    app.add_systems(
+        Update,
+        explode_in_update.run_if(|mut updates: Local<u32>| {
+            *updates += 1;
+            *updates >= 3
+        }),
+    );
+
+    let report = scenario.run_in(&mut app);
+
+    assert_setup_failure(&report, "there is no save `gone`");
+    assert_setup_failure(&report, "update blew up");
+}
+
+#[test]
+fn a_run_left_active_on_the_app_does_not_take_the_panics_of_the_next() {
+    let scenario = calm().setup(|world| {
+        world.insert_resource(Armed);
+    });
+    let mut app = scenario.headless_app();
+    // Gives the app its player.
+    assert!(calm().run_in(&mut app).passed());
+    app.add_systems(
+        Update,
+        explode_in_update.run_if(|armed: Option<Res<Armed>>, mut fired: Local<bool>| {
+            let fire = armed.is_some() && !*fired;
+            *fired |= fire;
+            fire
+        }),
+    );
+    app.world_mut()
+        .resource_mut::<ScenarioPlayer>()
+        .start(Scenario::new("left behind").steps([Step::wait(100)]));
+    app.update();
+
+    let report = scenario.run_in(&mut app);
+
+    assert_setup_failure(&report, "update blew up");
 }
 
 #[test]

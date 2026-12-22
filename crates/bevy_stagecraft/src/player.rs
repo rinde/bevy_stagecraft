@@ -376,12 +376,12 @@ pub(crate) fn sync_error_handler(world: &mut World) {
     world.insert_resource(player);
 }
 
-/// For the frames before [`ScenarioPlayer::start_after_setup`], which must not be active:
-/// returns what `frames` returns and the app's panics meanwhile.
+/// For frames outside a run, so the player must not be active: returns what `frames` returns and
+/// the app's panics meanwhile.
 pub(crate) fn catch_panics<T>(
     app: &mut App,
     frames: impl FnOnce(&mut App) -> T,
-) -> (T, Option<String>) {
+) -> (T, Vec<String>) {
     let previous = catch::install(app.world_mut());
     let value = frames(app);
     let mut caught = catch::take();
@@ -389,18 +389,56 @@ pub(crate) fn catch_panics<T>(
     // A system that panics every frame says the same each time.
     let mut seen = BTreeSet::new();
     caught.retain(|message| seen.insert(message.clone()));
-    let panics = (!caught.is_empty()).then(|| caught.join("; "));
-    (value, panics)
+    (value, caught)
 }
 
-pub(crate) fn with_panics(
-    setup: Result<bool, String>,
-    panics: Option<String>,
-) -> Result<bool, String> {
-    match (setup, panics) {
-        (setup, None) => setup,
-        (Ok(_), Some(panics)) => Err(panics),
-        (Err(failure), Some(panics)) => Err(format!("{failure}; {panics}")),
+fn add_panics(message: &mut String, panics: &[String]) {
+    for panic in panics {
+        if !message.contains(panic.as_str()) {
+            if !message.is_empty() {
+                message.push_str("; ");
+            }
+            message.push_str(panic);
+        }
+    }
+}
+
+pub(crate) fn with_panics(setup: Result<bool, String>, panics: &[String]) -> Result<bool, String> {
+    if panics.is_empty() {
+        return setup;
+    }
+    let mut message = setup.err().unwrap_or_default();
+    add_panics(&mut message, panics);
+    Err(message)
+}
+
+fn last_started_step(report: &ScenarioReport) -> Option<usize> {
+    report
+        .steps
+        .iter()
+        .rposition(|record| record.outcome != Outcome::Skipped)
+}
+
+fn step_failure(report: &ScenarioReport, index: usize, panics: &[String]) -> String {
+    let mut message = match report.steps.get(index).map(|record| &record.outcome) {
+        Some(Outcome::Fail(earlier)) => earlier.clone(),
+        _ => String::new(),
+    };
+    add_panics(&mut message, panics);
+    message
+}
+
+/// Fails the step last started, or the setup if none was.
+pub(crate) fn fail_with_panics(report: &mut ScenarioReport, panics: &[String]) {
+    if panics.is_empty() {
+        return;
+    }
+    if let Some(index) = last_started_step(report) {
+        let message = step_failure(report, index, panics);
+        fail_step(report, index, message);
+    } else {
+        add_panics(report.setup_failure.get_or_insert_default(), panics);
+        report.finished = true;
     }
 }
 
@@ -413,25 +451,17 @@ fn fail_caught_errors(world: &mut World) {
         return;
     };
     if let Some(mut report) = world.get_resource_mut::<ScenarioReport>() {
-        let message = caught.join("; ");
-        let index = report
-            .steps
-            .iter()
-            .rposition(|record| record.outcome != Outcome::Skipped);
-        if let Some(index) = index {
-            let message = match report.steps.get(index).map(|record| &record.outcome) {
-                Some(Outcome::Fail(earlier)) => format!("{earlier}; {message}"),
-                _ => message,
-            };
-            if let Some(run) = player.running.as_mut() {
+        match (last_started_step(&report), player.running.as_mut()) {
+            (Some(index), Some(run)) => {
+                let message = step_failure(&report, index, &caught);
                 run.abort(&mut report, index, message);
-            } else {
-                fail_step(&mut report, index, message);
             }
-        } else {
-            report.setup_failure.get_or_insert(message);
-            report.finished = true;
-            player.running = None;
+            (index, _) => {
+                fail_with_panics(&mut report, &caught);
+                if index.is_none() {
+                    player.running = None;
+                }
+            }
         }
     }
     world.insert_resource(player);
@@ -1424,7 +1454,7 @@ impl Scenario {
             if let Some(filter) = filter {
                 player.enable_trace(filter);
             }
-            player.start_after_setup(self.clone(), with_panics(setup, panics));
+            player.start_after_setup(self.clone(), with_panics(setup, &panics));
         }
         // A panic in the first update should be caught too.
         sync_error_handler(app.world_mut());
