@@ -25,6 +25,10 @@ In code: `Scenario::tags([..])`, `skip(reason)`, `fixme(reason)`,
 * A `should_fail` scenario passes only if it fails (`ok (failed as expected)`).
   When it passes, the test fails saying the bug is fixed and `should_fail`
   should go, so a fixed bug does not go unnoticed.
+* Only a failed step or check of a finished run is the expected failure. A
+  `should_fail` scenario still **fails** when its setup fails, when a variant
+  refuses it, or when the run does not finish. Every runner decides this with
+  `ScenarioReport::status(should_fail)`, which returns a `ScenarioStatus`.
 * `run_ron_tests` filters by tag through `RIN_SCENARIO_TAGS`:
   `RIN_SCENARIO_TAGS=bridge,-slow cargo test` plays the scenarios tagged
   `bridge` except those tagged `slow`. A scenario outside the filter is not
@@ -35,6 +39,6 @@ In code: `Scenario::tags([..])`, `skip(reason)`, `fixme(reason)`,
   with that tag (a run of the whole catalogue plays only those too;
   `GalleryPlugin::with_tag("bridge")` starts filtered).
 * The recorder's `index.html` shows tags on the cards, lists skipped and fixme
-  scenarios last, dimmed, with their reason, and flips `should_fail`
+  scenarios last, dimmed, with their reason, and judges `should_fail`
   scenarios as above. `Recorder::with_tag_filter(TagFilter)` limits what is
   recorded.
