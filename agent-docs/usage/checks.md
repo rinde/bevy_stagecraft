@@ -149,11 +149,13 @@ suggests close matches (`no widget shows "Pasue"; did you mean "Pause"?`).
 An ambiguous target is a mistake in the script, not a state of the app, so a
 check over one fails even inside `Not(..)` or `Any(..)` and does not wait
 inside `Within(..)`; a target that matches nothing is a state, so
-`Not(Exists(Text("Quit")))` holds while nothing shows "Quit". "Hierarchy
-order" is depth first, roots by `Entity` and children by their index: stable
-from run to run, but not the order on screen. A `Name`, `Component` or `Role`
-that matches an entity outside the UI (a named camera, say) is reported as not
-a UI node. A UI node is an entity with a `Node`, or with both a `ComputedNode`
+`Not(Exists(Text("Quit")))` holds while nothing shows "Quit". `Hovered` also
+fails inside `Not(..)` for a target that can never be hovered: an unknown
+component, an entity that is not a UI node, a position, or a `World(..)` with
+no active camera. "Hierarchy order" is depth first, roots by `Entity` and
+children by their index: stable from run to run, but not the order on screen. A
+`Name`, `Component` or `Role` that matches an entity outside the UI (a named
+camera, say) is reported as not a UI node. A UI node is an entity with a `Node`, or with both a `ComputedNode`
 and a `UiGlobalTransform`: `bevy_ui_widgets`' `ScrollbarThumb` has no `Node`
 (its `Scrollbar` places it after the layout), and a step such as
 `Drag(from: Name("ScrollThumb"), ..)` still finds it.
