@@ -31,6 +31,10 @@ change a window under a step in logical pixels. At run time the world
 supplies the values and the same lookups read them. Anything a load check can
 catch must not wait until a run.
 
+The rules on a script's shape need no registry (`check_structure` in
+`script`), so the player applies them too when it begins a scenario, and a
+Rust-built one fails with the message its file would.
+
 ## One frame at a time
 
 The player (`player`) advances a scenario one frame per `App::update`. It
@@ -63,12 +67,19 @@ that is not catching, goes to Bevy's default. A `Last` system turns what was
 kept into a failed step: the step last started, which aborts the script like
 any failed step. `run_in` syncs the handler around its own loop too.
 
+Frames outside a run use `player::catch_panics`. In `run_in` and the recorder,
+what it catches before the player starts (the setup and settling) joins the
+setup result given to `start_after_setup`, since starting replaces the report.
+The recorder also catches while the last pictures arrive, and adds that to the
+finished report with `player::fail_with_panics`.
+
 ## How a check ends
 
 `Check::poll` gives `Option<Outcome>`: `None` while a `Within` still waits.
 Underneath, one frame yields a `Verdict`: holds, fails, pending, broken or
 unavailable. Broken is a check that cannot run at all (an ambiguous target)
-and fails even inside `Not` or `Any`. Unavailable is a check that cannot run
+or must not be retried or inverted (a screenshot without a baseline), and fails
+even inside `Within`, `Not` or `Any`. Unavailable is a check that cannot run
 here (a screenshot without a renderer): wrappers pass it through and it ends
 as `Outcome::Skipped`. `ScenarioReport::passed` fails on a failed check only,
 while a skipped step still fails the scenario.

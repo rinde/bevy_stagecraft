@@ -22,15 +22,17 @@ use bevy::{
         ComputedNode, ComputedUiTargetCamera, OverflowAxis, ScrollPosition, UiGlobalTransform, px,
     },
     ui_widgets::{Activate, Button},
-    window::{CursorMoved, PrimaryWindow, WindowEvent, WindowResolution},
+    window::{
+        CursorMoved, ExitSystems, PrimaryWindow, WindowEvent, WindowResolution, exit_on_all_closed,
+    },
 };
 use bevy_stagecraft::gallery::GalleryPhase;
 use bevy_stagecraft::{
     AppSetup, Check, Gallery, GalleryAction, GalleryEntry, GalleryPlugin, GalleryRunReport,
     GalleryState, GalleryTab, HeadlessPlugins, Measure, NoiseFilter, NoisePreset, Outcome, Probe,
-    RECORDING_WINDOW_SIZE, ReflectAppSetup, Registry, Scenario, ScenarioPlayer, ScenarioResult,
-    ScenariosCamera, ScenariosWindow, Script, SessionHooks, Speed, Step, Target, TraceWorld,
-    Variant, WidgetRole,
+    RECORDING_WINDOW_SIZE, ReflectAppSetup, Registry, Scenario, ScenarioOutcome, ScenarioPlayer,
+    ScenarioResult, ScenariosCamera, ScenariosWindow, Script, SessionHooks, SessionRecorder, Speed,
+    Step, Target, TraceWorld, Variant, WidgetRole,
     overlay::{
         OverlayCheckpointFlash, OverlayFinger, OverlayPickOutline, OverlayRoot, OverlayTouchMark,
         PickHighlight,
@@ -779,10 +781,7 @@ fn closing_the_scenarios_window_ends_the_app() {
     let second = scenarios_window(&mut app);
     app.world_mut().despawn(second);
     app.update();
-    assert!(
-        app.should_exit().is_some(),
-        "the app exits with the gallery"
-    );
+    assert_eq!(app.should_exit(), Some(AppExit::Success));
 }
 
 #[test]
@@ -791,7 +790,7 @@ fn closing_the_app_window_ends_the_app() {
     let first = primary(&mut app);
     app.world_mut().despawn(first);
     app.update();
-    assert!(app.should_exit().is_some(), "the app exits with its window");
+    assert_eq!(app.should_exit(), Some(AppExit::Success));
 }
 
 #[test]
@@ -1271,6 +1270,47 @@ fn recording_can_be_started_and_stopped_without_the_buttons_and_reports_where_it
 }
 
 #[test]
+fn a_recording_that_cannot_be_written_is_saved_by_retry_save() {
+    let dir = fresh_dir("gallery-record-retry");
+    let mut app = recording_app(&dir);
+    let retry_shown = |app: &mut App| {
+        let button = button_entity(app, "Retry save");
+        app.world().get::<Node>(button).expect("a button").display != Display::None
+    };
+    app.update();
+    assert!(!retry_shown(&mut app), "nothing to retry yet");
+
+    ask(&mut app, GalleryAction::Record);
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::write(&dir, "in the way").expect("a file where the directory was");
+    ask(&mut app, GalleryAction::StopRecording);
+    ask(&mut app, GalleryAction::RetrySave);
+    app.update();
+    let unsaved = app.world().resource::<SessionRecorder>().unsaved();
+    assert_eq!(unsaved.len(), 1);
+    let path = unsaved.first().expect("kept").path.clone();
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.suggestions().is_none());
+    assert!(state.status().contains("Retry save"), "{}", state.status());
+    assert!(retry_shown(&mut app));
+
+    std::fs::remove_file(&dir).expect("out of the way");
+    let second = scenarios_window(&mut app);
+    let retry = center_of_button_with(&mut app, "Retry save");
+    real_move(&mut app, second, retry);
+    app.update();
+    app.update();
+    real_click(&mut app, second);
+    app.update();
+    assert_eq!(app.world().resource::<SessionRecorder>().unsaved(), []);
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.suggestions().is_some(), "the checklist appears");
+    assert!(state.status().starts_with("Saved"), "{}", state.status());
+    assert!(path.exists());
+    assert!(!retry_shown(&mut app));
+}
+
+#[test]
 fn a_failing_capture_leaves_the_gallery_as_it_was() {
     let dir = fresh_dir("gallery-record-fails");
     let mut app = recording_app(&dir);
@@ -1738,6 +1778,52 @@ fn running_everything_counts_a_failed_setup_as_a_failure() {
 }
 
 #[test]
+fn a_should_fail_scenario_passes_in_the_gallery_only_by_a_failed_step_or_check() {
+    let broken = Scenario::new("broken")
+        .app_setup(GallerySetup::Lost)
+        .window_size(640, 480);
+    let refused = Scenario::new("refused")
+        .setup(spawn_app)
+        .step(Step::move_to(Target::screen(Vec2::splat(10.0))));
+    let bug = never_satisfied();
+    let fixed = adds(2);
+    let scenarios = [broken, refused, bug, fixed].map(|scenario| scenario.should_fail("issue 7"));
+    let gallery = Gallery::new()
+        .group("All", scenarios)
+        .variants([Variant::new("narrow").window_size(800, 600)]);
+    let mut app = app_with(
+        GalleryPlugin::new(gallery)
+            .with_reset(reset_app)
+            .with_run_all(),
+    );
+    run_until(&mut app, 2_000, |world| {
+        world.contains_resource::<GalleryRunReport>()
+    });
+    let report = app.world().resource::<GalleryRunReport>();
+    let failed: Vec<bool> = report
+        .outcomes
+        .iter()
+        .map(ScenarioOutcome::failed)
+        .collect();
+    assert_eq!(failed, [true, true, false, true], "{}", report.summary());
+    let summary = report.summary();
+    assert!(summary.contains("the save is gone"), "{summary}");
+    assert!(summary.contains("Screen"), "{summary}");
+    assert!(summary.contains("remove should_fail"), "{summary}");
+    let state = app.world().resource::<GalleryState>();
+    let results: Vec<_> = (0..4).map(|index| state.result(index)).collect();
+    assert_eq!(
+        results,
+        [
+            Some(ScenarioResult::Failed),
+            Some(ScenarioResult::Failed),
+            Some(ScenarioResult::Passed),
+            Some(ScenarioResult::Failed),
+        ]
+    );
+}
+
+#[test]
 fn the_controls_do_nothing_while_everything_runs() {
     let mut app = app_with(
         GalleryPlugin::new(gallery())
@@ -1911,6 +1997,62 @@ fn a_real_click_on_a_step_row_jumps_to_it_across_a_step_boundary_during_playback
     });
     let status = app.world().resource::<GalleryState>().status().to_owned();
     assert!(status.contains("Paused before step 4"), "{status}");
+}
+
+#[test]
+fn a_click_held_across_the_end_of_a_run_jumps_because_the_row_survives() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 2);
+    let second = scenarios_window(&mut app);
+    let row = step_row(&mut app, 4);
+    let words = text_of(&app, row.0);
+    let center = center_of_button_with(&mut app, &words);
+    real_move(&mut app, second, center);
+    app.update();
+    app.update();
+    real_button(&mut app, second, ButtonState::Pressed);
+    assert!(!finished(app.world()), "pressed during the run");
+    run_until(&mut app, 500, finished);
+    app.update();
+    app.update();
+    assert_eq!(step_row(&mut app, 4), row);
+    real_button(&mut app, second, ButtonState::Released);
+    run_until(&mut app, 500, |world| {
+        let state = world.resource::<GalleryState>();
+        state.jumping_to().is_none() && !state.is_playing()
+    });
+    let status = app.world().resource::<GalleryState>().status().to_owned();
+    assert!(status.contains("Paused before step 4"), "{status}");
+}
+
+/// The text and color of each check line for `check`, leaving out its step row.
+fn check_lines_shown(app: &mut App, check: &str) -> Vec<(Entity, String, Color)> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Text, &TextColor)>()
+        .iter(world)
+        .filter(|(_, text, _)| text.0.ends_with(check) && !text.0.contains("Check:"))
+        .map(|(entity, text, color)| (entity, text.0.clone(), color.0))
+        .collect()
+}
+
+#[test]
+fn the_check_lines_change_mark_and_color_in_place_as_the_run_reaches_them() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    app.update();
+    let check = Check::resource::<Count>(".0").eq(2_u32).to_string();
+    let before = check_lines_shown(&mut app, &check);
+    assert_eq!(before.len(), 2, "the step check and the expect: {before:?}");
+    run_until(&mut app, 500, finished);
+    app.update();
+    assert!(app.world().resource::<ScenarioReport>().passed());
+    for (line, words, color) in before {
+        assert_ne!(text_of(&app, line), words, "the mark changed");
+        let now = app.world().get::<TextColor>(line).expect("still there").0;
+        assert_ne!(now, color, "and so did the color");
+    }
 }
 
 fn texts(app: &mut App) -> Vec<String> {
@@ -2494,6 +2636,126 @@ fn the_tag_filter_limits_a_run_to_the_entries_carrying_the_tag() {
     assert_eq!(skipped, ["add 3", "add 4"], "{}", report.summary());
 }
 
+/// The exit and the status line of a run-all that is expected to end by itself.
+fn run_to_exit(plugin: GalleryPlugin) -> (AppExit, String) {
+    let mut app = app_with(plugin.with_reset(reset_app).with_run_all());
+    for _ in 0..2_000 {
+        if let Some(exit) = exit_asked(&app) {
+            let status = app.world().resource::<GalleryState>().status().to_owned();
+            return (exit, status);
+        }
+        app.update();
+    }
+    panic!("the run never ended");
+}
+
+#[test]
+fn running_an_empty_gallery_exits_with_an_error() {
+    let (exit, status) = run_to_exit(GalleryPlugin::new(Gallery::new()));
+    assert_eq!(exit, AppExit::error());
+    assert_eq!(status, "The gallery has no scenarios to run");
+}
+
+fn missing_directory() -> Gallery {
+    let dir = std::env::temp_dir().join(format!("rin-gallery-missing-{}", std::process::id()));
+    Gallery::new().directory("Missing", dir, &Registry::default())
+}
+
+#[test]
+fn running_a_directory_that_cannot_be_read_exits_with_an_error() {
+    let (exit, status) = run_to_exit(GalleryPlugin::new(missing_directory()));
+    assert_eq!(exit, AppExit::error());
+    assert_eq!(status, "The gallery has no scenarios to run");
+}
+
+#[test]
+fn a_directory_that_cannot_be_read_does_not_fail_a_run_with_other_scenarios() {
+    let gallery = missing_directory().group("All", [adds(2)]);
+    let (exit, _) = run_to_exit(GalleryPlugin::new(gallery));
+    assert_eq!(exit, AppExit::Success);
+}
+
+#[test]
+fn a_filter_and_a_tag_with_nothing_in_common_fail_the_run() {
+    let gallery = Gallery::new().group("All", [adds(2).tags(["bridge"]), adds(3)]);
+    let (exit, status) = run_to_exit(
+        GalleryPlugin::new(gallery)
+            .with_tag("bridge")
+            .with_filter("add 3"),
+    );
+    assert_eq!(exit, AppExit::error());
+    assert_eq!(
+        status,
+        "No scenario matches the filter \"add 3\" and the tag \"bridge\""
+    );
+}
+
+#[test]
+fn a_run_with_every_scenario_skipped_on_purpose_succeeds() {
+    let gallery = Gallery::new().group("All", [adds(2).skip("flaky"), adds(3).fixme("later")]);
+    let (exit, _) = run_to_exit(GalleryPlugin::new(gallery));
+    assert_eq!(exit, AppExit::Success);
+
+    let gallery = Gallery::new()
+        .group("All", [adds(2).variants(["absent"])])
+        .variants(default_and_large());
+    let (exit, _) = run_to_exit(GalleryPlugin::new(gallery));
+    assert_eq!(exit, AppExit::Success);
+}
+
+fn running_all_app() -> App {
+    let mut app = app_with(
+        GalleryPlugin::new(gallery())
+            .with_reset(reset_app)
+            .with_run_all(),
+    );
+    app.update();
+    assert!(
+        app.world().resource::<GalleryState>().is_running_all(),
+        "the run is still going"
+    );
+    assert!(app.should_exit().is_none(), "nothing has ended the app");
+    app
+}
+
+#[test]
+fn closing_the_scenarios_window_during_a_run_fails_it() {
+    let mut app = running_all_app();
+    let second = scenarios_window(&mut app);
+    app.world_mut().despawn(second);
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::error()));
+}
+
+#[test]
+fn closing_the_app_window_during_a_run_fails_it() {
+    let mut app = running_all_app();
+    let first = primary(&mut app);
+    app.world_mut().despawn(first);
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::error()));
+}
+
+#[test]
+fn closing_both_windows_at_once_during_a_run_fails_it() {
+    let mut app = running_all_app();
+    let close_both = |mut commands: Commands, windows: Query<Entity, With<Window>>| {
+        for window in &windows {
+            commands.entity(window).despawn();
+        }
+    };
+    // What `DefaultPlugins` adds, and `HeadlessPlugins` leaves out.
+    app.add_systems(
+        Last,
+        (
+            close_both.before(ExitSystems),
+            exit_on_all_closed.in_set(ExitSystems),
+        ),
+    );
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::error()));
+}
+
 fn type_text(app: &mut App, window: Entity, text: &str) {
     for character in text.chars() {
         let input = KeyboardInput {
@@ -2626,11 +2888,96 @@ fn a_click_elsewhere_in_the_scenarios_window_takes_the_focus_from_the_filter_fie
 
 #[test]
 fn choosing_a_tag_in_the_gallery_filters_the_catalogue_and_none_clears_it() {
-    let mut app = variant_app([adds(2).tags(["bridge"])], default_and_large());
-    ask(&mut app, GalleryAction::SelectTag(Some(0)));
-    assert_eq!(app.world().resource::<GalleryState>().tag(), Some(0));
+    let mut app = variant_app([adds(2).tags(["bridge"]), adds(3)], default_and_large());
+    ask(&mut app, GalleryAction::SelectTag(Some("bridge".into())));
+    assert_eq!(app.world().resource::<GalleryState>().tag(), Some("bridge"));
+    assert!(entry_shown(&mut app, "add 2"));
+    assert!(!entry_shown(&mut app, "add 3"));
     ask(&mut app, GalleryAction::SelectTag(None));
     assert_eq!(app.world().resource::<GalleryState>().tag(), None);
+    assert!(entry_shown(&mut app, "add 2"));
+    assert!(entry_shown(&mut app, "add 3"));
+}
+
+fn write_tagged(dir: &std::path::Path, name: &str, tags: &[&str]) {
+    let ron = Scenario::new(name)
+        .tags(tags.iter().copied())
+        .steps([Step::wait(2)])
+        .to_ron()
+        .expect("a scenario exports");
+    std::fs::write(dir.join(format!("{name}.ron")), ron).expect("written");
+}
+
+fn any_text_starts_with(app: &mut App, start: &str) -> bool {
+    let world = app.world_mut();
+    let mut texts = world.query::<&Text>();
+    texts.iter(world).any(|text| text.0.starts_with(start))
+}
+
+fn click_button(app: &mut App, label: &str) {
+    let second = scenarios_window(app);
+    settle(app);
+    let at = center_of_button_with(app, label);
+    real_move(app, second, at);
+    app.update();
+    app.update();
+    real_click(app, second);
+    app.update();
+    app.update();
+}
+
+#[test]
+fn a_reload_that_adds_an_earlier_tag_keeps_the_filter_and_gives_the_tag_a_button() {
+    let dir = scenario_dir("tag-added");
+    write_tagged(&dir, "plain", &[]);
+    write_tagged(&dir, "sluggish", &["slow"]);
+    let mut app = watching_app(&dir);
+    ask(&mut app, GalleryAction::SelectTag(Some("slow".into())));
+
+    write_tagged(&dir, "zebra", &["alpha"]);
+    let_the_gallery_look(&mut app);
+    app.update();
+    assert_eq!(app.world().resource::<GalleryState>().tag(), Some("slow"));
+    assert!(entry_shown(&mut app, "sluggish"));
+    assert!(!entry_shown(&mut app, "zebra"));
+    assert!(!entry_shown(&mut app, "plain"));
+
+    click_button(&mut app, "alpha");
+    assert_eq!(app.world().resource::<GalleryState>().tag(), Some("alpha"));
+    assert!(entry_shown(&mut app, "zebra"));
+    assert!(!entry_shown(&mut app, "sluggish"));
+}
+
+#[test]
+fn a_reload_that_removes_the_chosen_tag_says_so_and_shows_every_entry() {
+    let notice = "No scenario is tagged #slow, showing all.";
+    let dir = scenario_dir("tag-removed");
+    write_tagged(&dir, "plain", &[]);
+    write_tagged(&dir, "sluggish", &["slow"]);
+    let mut app = watching_app(&dir);
+    ask(&mut app, GalleryAction::Select(1));
+    ask(&mut app, GalleryAction::SelectTag(Some("slow".into())));
+    assert!(!any_text_starts_with(&mut app, notice));
+
+    // The selected file restarts on reload, which must not lose the notice.
+    write_tagged(&dir, "sluggish", &[]);
+    let_the_gallery_look(&mut app);
+    settle(&mut app);
+    assert!(any_text_starts_with(&mut app, notice));
+    assert!(entry_shown(&mut app, "plain"));
+    assert!(entry_shown(&mut app, "sluggish"));
+
+    write_tagged(&dir, "sluggish", &["slow"]);
+    let_the_gallery_look(&mut app);
+    settle(&mut app);
+    assert!(!any_text_starts_with(&mut app, notice));
+    assert!(!entry_shown(&mut app, "plain"), "the tag applies again");
+
+    write_tagged(&dir, "sluggish", &[]);
+    let_the_gallery_look(&mut app);
+    click_button(&mut app, "all");
+    assert_eq!(app.world().resource::<GalleryState>().tag(), None);
+    assert!(!any_text_starts_with(&mut app, notice));
 }
 
 #[test]

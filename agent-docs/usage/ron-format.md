@@ -104,7 +104,8 @@ let scenario = Scenario::from_ron_with(include_str!("x.ron"), &registry)?
 
 `scenario.to_ron()` / `export_ron(&script)` write pretty RON. A test target
 with `harness = false` calling `run_ron_tests(dir, &registry, run)` turns
-every `.ron` file in a directory into one test named after the file.
+every `.ron` file in a directory into one test named after the file. It takes
+`cargo test`'s name filters, `--skip` and `--exact`, and ignores other flags.
 `run_ron_tests_with_variants` plays every file once per variant; see [variants.md](variants.md).
 
 ## Named groups of steps

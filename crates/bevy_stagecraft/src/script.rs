@@ -36,7 +36,6 @@ use crate::{
         AppType, Extension, SeveralAppTypes, app_type, bad_app_value, no_app_type, several_message,
     },
     scenario::{Scenario, Step, with_group_path},
-    targets::Target,
 };
 
 /// The script format this crate writes. Files older than [`OLDEST_FORMAT_VERSION`] or newer
@@ -139,6 +138,22 @@ impl Script {
     pub fn to_ron(&self) -> Result<String, ExportError> {
         export_ron(self)
     }
+}
+
+#[cfg(test)]
+pub(crate) fn assert_round_trips(script: &Script) -> Script {
+    let text = script.to_ron();
+    let read = text.as_ref().map(|text| Script::from_ron(text));
+    assert!(
+        matches!(&read, Ok(Ok(read)) if read == script),
+        "wrote {script:?}\nas {text:?}\nand read {read:?}"
+    );
+    let read = read
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_else(|| script.clone());
+    assert_eq!(read.to_ron(), text, "export is stable");
+    read
 }
 
 pub(crate) fn ron_options() -> Options {
@@ -375,6 +390,7 @@ pub(crate) fn build_scenario(
             message,
         })?;
     }
+    check_structure(&script.steps, &script.expect)?;
     let types = registry.types.read();
     if let Some(setup) = &mut script.setup {
         setup
@@ -385,18 +401,9 @@ pub(crate) fn build_scenario(
         view.type_against(&types)
             .map_err(|problem| load_error(problem, "the view", false))?;
     }
-    let mut captured = Vec::new();
-    resolve_steps(
-        &mut script.steps,
-        &types,
-        &mut 0,
-        &mut Vec::new(),
-        &mut captured,
-    )?;
+    resolve_steps(&mut script.steps, &types, &mut 0, &mut Vec::new())?;
     for check in &mut script.expect {
         resolve_check(&types, check, "the expect list")?;
-        // The expect list runs last, so it sees every capture.
-        known_captures(check, &captured, "the expect list", "the script")?;
     }
     drop(types);
     Ok(Scenario::assemble(script))
@@ -412,14 +419,24 @@ pub(crate) fn check_scale_factor(scale_factor: f32) -> Result<(), String> {
     }
 }
 
+/// The rules that need no type registry, so the player applies them to Rust-built scenarios too.
+pub(crate) fn check_structure(steps: &[Step], expects: &[Check]) -> Result<(), LoadError> {
+    let mut captured = Vec::new();
+    check_steps(steps, &mut 0, &mut Vec::new(), &mut captured)?;
+    // The expect list runs last, so it sees every capture.
+    for check in expects {
+        check_shape(check, &captured, "the expect list", "the script")?;
+    }
+    Ok(())
+}
+
 /// `index` counts steps that are not groups, as the report does; `captured` collects the names
 /// `Capture` steps give, which a check may use only after one.
-fn resolve_steps(
-    steps: &mut [Step],
-    types: &TypeRegistry,
+fn check_steps<'a>(
+    steps: &'a [Step],
     index: &mut usize,
     path: &mut Vec<String>,
-    captured: &mut Vec<String>,
+    captured: &mut Vec<&'a str>,
 ) -> Result<(), LoadError> {
     for step in steps {
         if let Step::Group { name, steps } = step {
@@ -430,25 +447,17 @@ fn resolve_steps(
                 });
             }
             path.push(name.clone());
-            resolve_steps(steps, types, index, path, captured)?;
+            check_steps(steps, index, path, captured)?;
             path.pop();
             continue;
         }
         let used_by = with_group_path(path, &format!("step {index}"));
         *index += 1;
         check_wrapper(step, &used_by)?;
-        for target in step_targets(step) {
-            target
-                .type_against(types)
-                .map_err(|problem| load_error(problem, &used_by, false))?;
-        }
         match step {
-            Step::Check(check) => {
-                resolve_check(types, check, &used_by)?;
-                known_captures(check, captured, &used_by, "this step")?;
-            }
-            Step::Capture { name, value } => {
-                if captured.contains(name) {
+            Step::Check(check) => check_shape(check, captured, &used_by, "this step")?,
+            Step::Capture { name, .. } => {
+                if captured.contains(&name.as_str()) {
                     return Err(LoadError::Invalid {
                         used_by,
                         message: format!(
@@ -456,11 +465,55 @@ fn resolve_steps(
                         ),
                     });
                 }
-                value
-                    .problem(types)
-                    .map_err(|problem| load_error(problem, &used_by, false))?;
-                captured.push(name.clone());
+                captured.push(name);
             }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn check_shape(
+    check: &Check,
+    captured: &[&str],
+    used_by: &str,
+    before: &str,
+) -> Result<(), LoadError> {
+    for part in check.parts() {
+        part.shape_problem()
+            .map_err(|message| LoadError::BadCheck {
+                used_by: used_by.to_owned(),
+                message,
+            })?;
+    }
+    known_captures(check, captured, used_by, before)
+}
+
+fn resolve_steps(
+    steps: &mut [Step],
+    types: &TypeRegistry,
+    index: &mut usize,
+    path: &mut Vec<String>,
+) -> Result<(), LoadError> {
+    for step in steps {
+        if let Step::Group { name, steps } = step {
+            path.push(name.clone());
+            resolve_steps(steps, types, index, path)?;
+            path.pop();
+            continue;
+        }
+        let used_by = with_group_path(path, &format!("step {index}"));
+        *index += 1;
+        for target in step.targets_mut() {
+            target
+                .type_against(types)
+                .map_err(|problem| load_error(problem, &used_by, false))?;
+        }
+        match step {
+            Step::Check(check) => resolve_check(types, check, &used_by)?,
+            Step::Capture { value, .. } => value
+                .problem(types)
+                .map_err(|problem| load_error(problem, &used_by, false))?,
             _ => {}
         }
     }
@@ -469,12 +522,12 @@ fn resolve_steps(
 
 fn known_captures(
     check: &Check,
-    captured: &[String],
+    captured: &[&str],
     used_by: &str,
     before: &str,
 ) -> Result<(), LoadError> {
     for name in check.captured_names() {
-        if !captured.iter().any(|known| known == name) {
+        if !captured.contains(&name) {
             return Err(LoadError::BadCheck {
                 used_by: used_by.to_owned(),
                 message: format!(
@@ -542,23 +595,6 @@ fn load_error(problem: Problem, used_by: &str, in_check: bool) -> LoadError {
         },
         Problem::Other(message) if in_check => LoadError::BadCheck { used_by, message },
         Problem::Other(message) => LoadError::Invalid { used_by, message },
-    }
-}
-
-fn step_targets(step: &mut Step) -> Vec<&mut Target> {
-    match step {
-        Step::MoveTo(target)
-        | Step::Glide { target, .. }
-        | Step::Type {
-            into: Some(target), ..
-        }
-        | Step::TouchDown { at: target, .. }
-        | Step::TouchMove { to: target, .. }
-        | Step::TouchTap(target) => vec![target],
-        Step::Drag { from, to, .. } | Step::TouchDrag { from, to, .. } => vec![from, to],
-        Step::Capture { value, .. } => value.target_mut().into_iter().collect(),
-        Step::Timeout(_, inner) | Step::Force(inner) => step_targets(inner),
-        _ => Vec::new(),
     }
 }
 

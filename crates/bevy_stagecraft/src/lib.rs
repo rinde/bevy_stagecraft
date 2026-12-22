@@ -21,6 +21,8 @@ pub mod player;
 pub mod probe;
 #[cfg(feature = "record")]
 pub mod recorder;
+#[cfg(test)]
+mod round_trip;
 pub mod save;
 pub mod scenario;
 pub mod script;
@@ -68,13 +70,13 @@ pub use overlay::{
 };
 pub use player::{
     CheckKind, CheckRecord, Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport,
-    ScenarioSystems, StepRecord,
+    ScenarioStatus, ScenarioSystems, StepRecord,
 };
 pub use probe::Probe;
 #[cfg(feature = "record")]
 pub use recorder::{
     Capture, CaptureMeta, Captures, Checked, RecordError, Recorder, RecorderPlugins,
-    RecorderSystems, RecorderTarget, Recording, ScenarioRecording,
+    RecorderSystems, RecorderTarget, Recording, RecordingOutcome, ScenarioError, ScenarioRecording,
 };
 pub use save::{SCENE_SUFFIX, SaveError, SavedSetup, save_setup};
 pub use scenario::{

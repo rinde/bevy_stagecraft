@@ -6,8 +6,8 @@ use crate::{
     capture::{FilmstripCell, Frame, Mark, encode_gif, filmstrip},
     check::{ScreenshotRecord, ScreenshotResult, suggest::SnapshotChange},
     overlay::TargetDescriptions,
-    player::{CheckKind, Outcome, StepRecord},
-    recorder::{Capture, RecordError, ScenarioRecording, create_dir, write_file},
+    player::{CheckKind, Outcome, ScenarioReport, ScenarioStatus, StepRecord},
+    recorder::{Capture, RecordError, RecordingOutcome, ScenarioRecording, create_dir, write_file},
     trace::{ScenarioTrace, StepView, TracePoint, step_title},
 };
 
@@ -80,8 +80,10 @@ pub(crate) fn write_scenario(
     if !gif_frames.is_empty() {
         write_file(&folder.join(GIF_FILE), &encode_gif(&gif_frames)?)?;
     }
-    copy_snapshots(folder, &recording.report.screenshots)?;
-    if let Some(trace) = &recording.trace {
+    if let Some(report) = recording.report() {
+        copy_snapshots(folder, &report.screenshots)?;
+    }
+    if let Some(trace) = recording.trace() {
         let frames: Vec<u32> = pictures.iter().map(|picture| picture.meta.frame).collect();
         write_file(
             &folder.join(TRACE_FILE),
@@ -183,16 +185,13 @@ fn escape(text: &str) -> String {
     out
 }
 
-fn card(out: &mut String, scenario: &ScenarioRecording) {
-    let (class, verdict) = match &scenario.disabled {
-        Some(Disabled::Fixme(_)) => ("fixme", "FIXME"),
-        Some(Disabled::Skip(_)) => ("skipped", "SKIPPED"),
-        None if scenario.skipped() => ("skipped", "SKIPPED"),
-        None if scenario.failed_as_expected() => ("pass", "failed as expected"),
-        None if scenario.passed() => ("pass", "passed"),
-        None => ("fail", "FAILED"),
-    };
-    let slug = escape(&scenario.slug);
+fn card_header(
+    out: &mut String,
+    scenario: &ScenarioRecording,
+    slug: &str,
+    class: &str,
+    verdict: &str,
+) {
     let _ = write!(
         out,
         "<article class=\"card {class}\" id=\"{slug}\"><h3>{name} <small>{verdict}</small></h3>",
@@ -210,19 +209,53 @@ fn card(out: &mut String, scenario: &ScenarioRecording) {
                 .join(" ")
         );
     }
-    if let Some(disabled) = &scenario.disabled {
-        let _ = write!(out, "<p>{}</p></article>", escape(&disabled.describe()));
-        return;
-    }
-    if scenario.skipped() {
-        out.push_str("<p>does not run in this variant</p></article>");
-        return;
-    }
+}
+
+fn card(out: &mut String, scenario: &ScenarioRecording) {
+    let (class, verdict) = match &scenario.outcome {
+        RecordingOutcome::Disabled(Disabled::Fixme(_)) => ("fixme", "FIXME"),
+        RecordingOutcome::Disabled(Disabled::Skip(_)) | RecordingOutcome::Skipped => {
+            ("skipped", "SKIPPED")
+        }
+        RecordingOutcome::Errored(_) => ("fail", "ERRORED"),
+        RecordingOutcome::Played { .. } if scenario.failed_as_expected() => {
+            ("pass", "failed as expected")
+        }
+        RecordingOutcome::Played { .. } if scenario.passed() => ("pass", "passed"),
+        RecordingOutcome::Played { .. } => ("fail", "FAILED"),
+    };
+    let slug = escape(&scenario.slug);
+    card_header(out, scenario, &slug, class, verdict);
+    let (report, pictures, trace) = match &scenario.outcome {
+        RecordingOutcome::Played {
+            report,
+            pictures,
+            trace,
+        } => (report, pictures, trace),
+        RecordingOutcome::Disabled(disabled) => {
+            let _ = write!(out, "<p>{}</p></article>", escape(&disabled.describe()));
+            return;
+        }
+        RecordingOutcome::Skipped => {
+            out.push_str("<p>does not run in this variant</p></article>");
+            return;
+        }
+        RecordingOutcome::Errored(error) => {
+            let _ = write!(
+                out,
+                "<ul><li class=\"fail\">{}</li></ul></article>",
+                escape(&error.to_string())
+            );
+            return;
+        }
+    };
     if let Some(reason) = &scenario.should_fail {
-        let note = if scenario.failed_as_expected() {
-            "failed as expected"
-        } else {
-            "passed, so the bug is fixed: remove should_fail"
+        let note = match scenario.status() {
+            ScenarioStatus::FailedAsExpected => "failed as expected",
+            ScenarioStatus::PassedUnexpectedly => "passed, so the bug is fixed: remove should_fail",
+            ScenarioStatus::Passed | ScenarioStatus::Failed => {
+                "not tested: the setup or the run failed"
+            }
         };
         let _ = write!(out, "<p>should fail: {} ({note})</p>", escape(reason));
     }
@@ -233,7 +266,7 @@ fn card(out: &mut String, scenario: &ScenarioRecording) {
         name = escape(&scenario.name),
     );
     out.push_str("<ul>");
-    for check in &scenario.report.checks {
+    for check in &report.checks {
         let (mark, class) = match check.outcome {
             Outcome::Pass => ("\u{2714}", "pass"),
             Outcome::Fail(_) => ("\u{2718}", "fail"),
@@ -249,15 +282,15 @@ fn card(out: &mut String, scenario: &ScenarioRecording) {
             escape(&check.name)
         );
     }
-    for failure in scenario.report.failures() {
+    for failure in report.failures() {
         let _ = write!(out, "<li class=\"fail\">{}</li>", escape(&failure));
     }
-    snapshot_links(out, &slug, &scenario.report.screenshots);
+    snapshot_links(out, &slug, &report.screenshots);
     out.push_str("</ul>");
-    if !scenario.passed() && scenario.trace.is_some() {
-        card_steps(out, scenario, &slug);
+    if !scenario.passed() && trace.is_some() {
+        card_steps(out, &report.steps, &slug);
     }
-    let trace_link = if scenario.trace.is_some() {
+    let trace_link = if trace.is_some() {
         format!(" \u{b7} <a href=\"{slug}/{TRACE_FILE}\">trace</a>")
     } else {
         String::new()
@@ -265,8 +298,7 @@ fn card(out: &mut String, scenario: &ScenarioRecording) {
     let _ = write!(
         out,
         "<p><a href=\"{slug}/{FILMSTRIP_FILE}\">filmstrip</a>{trace_link} \u{b7} \
-         <a href=\"{slug}/\">{} pictures</a></p></article>",
-        scenario.pictures
+         <a href=\"{slug}/\">{pictures} pictures</a></p></article>"
     );
 }
 
@@ -282,14 +314,14 @@ const fn outcome_mark(outcome: &Outcome) -> (&'static str, &'static str) {
     }
 }
 
-fn card_steps(out: &mut String, scenario: &ScenarioRecording, slug: &str) {
+fn card_steps(out: &mut String, steps: &[StepRecord], slug: &str) {
     out.push_str("<ol class=\"steps\">");
-    for (index, record) in scenario.report.steps.iter().enumerate() {
+    for (index, record) in steps.iter().enumerate() {
         let (mark, class) = outcome_mark(&record.outcome);
         let _ = write!(
             out,
             "<li class=\"{class}\"><a href=\"{slug}/{TRACE_FILE}#step-{index}\">{mark} {}</a></li>",
-            escape(&title(index, &scenario.report.steps))
+            escape(&title(index, steps))
         );
     }
     out.push_str("</ol>");
@@ -319,21 +351,23 @@ pub fn trace_html(recording: &ScenarioRecording, trace: &ScenarioTrace, frames: 
         escape(&recording.name),
         escape(&recording.slug)
     );
-    if let Some(failure) = &recording.report.setup_failure {
+    let unplayed = ScenarioReport::default();
+    let report = recording.report().unwrap_or(&unplayed);
+    if let Some(failure) = &report.setup_failure {
         let _ = write!(
             out,
             "<p class=\"fail\">The setup failed: {}</p>",
             escape(failure)
         );
     }
-    let steps = &recording.report.steps;
+    let steps = &report.steps;
     let descriptions = TargetDescriptions::default();
     for index in 0..steps.len() {
         if let Some(view) = StepView::new(index, steps, trace, &descriptions, trace.filter()) {
             step_section(&mut out, &view, frames);
         }
     }
-    end_section(&mut out, recording, trace);
+    end_section(&mut out, report, trace);
     out.push_str("</body></html>\n");
     out
 }
@@ -476,19 +510,18 @@ fn point(out: &mut String, title: &str, point: &TracePoint) {
     );
 }
 
-fn end_section(out: &mut String, recording: &ScenarioRecording, trace: &ScenarioTrace) {
-    let failed =
-        recording.report.checks.iter().any(|check| {
-            check.kind == CheckKind::Expect && matches!(check.outcome, Outcome::Fail(_))
-        });
+fn end_section(out: &mut String, report: &ScenarioReport, trace: &ScenarioTrace) {
+    let failed = report
+        .checks
+        .iter()
+        .any(|check| check.kind == CheckKind::Expect && matches!(check.outcome, Outcome::Fail(_)));
     let class = if failed { "fail" } else { "pass" };
     let _ = write!(
         out,
         "<details id=\"end\" class=\"{class}\"{}><summary>End of the run</summary><ul>",
         if failed { " open" } else { "" }
     );
-    for check in recording
-        .report
+    for check in report
         .checks
         .iter()
         .filter(|check| check.kind == CheckKind::Expect)
@@ -525,10 +558,12 @@ pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
     }
     // Stable sorts keep the catalogue's order among equals.
     for (_, members) in &mut groups {
-        members.sort_by_key(|scenario| match (&scenario.disabled, scenario.skipped()) {
-            (Some(Disabled::Fixme(_)), _) => 3,
-            (Some(Disabled::Skip(_)), _) | (None, true) => 2,
-            (None, false) => u8::from(!scenario.failed()),
+        members.sort_by_key(|scenario| match scenario.outcome {
+            RecordingOutcome::Disabled(Disabled::Fixme(_)) => 3,
+            RecordingOutcome::Disabled(Disabled::Skip(_)) | RecordingOutcome::Skipped => 2,
+            RecordingOutcome::Played { .. } | RecordingOutcome::Errored(_) => {
+                u8::from(!scenario.failed())
+            }
         });
     }
     groups.sort_by_key(|(_, members)| !members.iter().any(|scenario| scenario.failed()));
@@ -555,7 +590,12 @@ pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
     );
     let fixme = scenarios
         .iter()
-        .filter(|scenario| matches!(scenario.disabled, Some(Disabled::Fixme(_))))
+        .filter(|scenario| {
+            matches!(
+                scenario.outcome,
+                RecordingOutcome::Disabled(Disabled::Fixme(_))
+            )
+        })
         .count();
     let skipped = scenarios
         .iter()
@@ -591,7 +631,7 @@ pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Step, player::ScenarioReport};
+    use crate::{ScenarioError, Step};
     use bevy::prelude::{Reflect, ReflectResource, Resource};
 
     fn percent_decode(text: &str) -> String {
@@ -680,43 +720,37 @@ mod tests {
             });
         }
         ScenarioRecording {
-            name: name.into(),
-            group: group.into(),
-            slug: name.into(),
-            report,
-            skipped: false,
-            tags: Vec::new(),
-            disabled: None,
-            should_fail: None,
-            pictures: 3,
-            trace: None,
+            outcome: RecordingOutcome::Played {
+                report: Box::new(report),
+                pictures: 3,
+                trace: None,
+            },
+            ..unplayed(name, group, RecordingOutcome::Skipped)
         }
     }
 
-    fn skipped_recording(name: &str, group: &str) -> ScenarioRecording {
+    fn unplayed(name: &str, group: &str, outcome: RecordingOutcome) -> ScenarioRecording {
         ScenarioRecording {
             name: name.into(),
             group: group.into(),
             slug: name.into(),
-            report: ScenarioReport::default(),
-            skipped: true,
             tags: Vec::new(),
-            disabled: None,
             should_fail: None,
-            pictures: 0,
-            trace: None,
+            outcome,
         }
+    }
+
+    fn skipped_recording(name: &str, group: &str) -> ScenarioRecording {
+        unplayed(name, group, RecordingOutcome::Skipped)
     }
 
     #[test]
     fn the_index_lists_fixme_and_skip_scenarios_dimmed_with_their_reason_and_tags() {
         let mut fixme = skipped_recording("later", "A");
-        fixme.skipped = false;
-        fixme.disabled = Some(Disabled::Fixme("not built <yet>".into()));
+        fixme.outcome = RecordingOutcome::Disabled(Disabled::Fixme("not built <yet>".into()));
         fixme.tags = vec!["bridge".into()];
         let mut skip = skipped_recording("never", "A");
-        skip.skipped = false;
-        skip.disabled = Some(Disabled::Skip("flaky".into()));
+        skip.outcome = RecordingOutcome::Disabled(Disabled::Skip("flaky".into()));
         let html = index_html(&[fixme, skip, recording("good", "A", true)]);
         assert!(html.contains("FIXME"), "{html}");
         assert!(html.contains("fixme: not built &lt;yet&gt;"), "{html}");
@@ -731,6 +765,104 @@ mod tests {
     }
 
     #[test]
+    fn the_index_has_a_card_for_every_outcome() {
+        let mut known = recording("known", "A", false);
+        known.should_fail = Some("issue 7".into());
+        let mut fixed = recording("fixed", "A", true);
+        fixed.should_fail = Some("issue 8".into());
+        let errored = |name, error| unplayed(name, "A", RecordingOutcome::Errored(error));
+        let cases = [
+            (recording("good", "A", true), "pass", "passed", "3 pictures"),
+            (recording("bad", "A", false), "fail", "FAILED", "broken"),
+            (known, "pass", "failed as expected", "issue 7"),
+            (fixed, "fail", "FAILED", "remove should_fail"),
+            (
+                skipped_recording("elsewhere", "A"),
+                "skipped",
+                "SKIPPED",
+                "does not run in this variant",
+            ),
+            (
+                unplayed(
+                    "off",
+                    "A",
+                    RecordingOutcome::Disabled(Disabled::Skip("flaky".into())),
+                ),
+                "skipped",
+                "SKIPPED",
+                "skip: flaky",
+            ),
+            (
+                unplayed(
+                    "later",
+                    "A",
+                    RecordingOutcome::Disabled(Disabled::Fixme("soon".into())),
+                ),
+                "fixme",
+                "FIXME",
+                "fixme: soon",
+            ),
+            (
+                errored("unsettled", ScenarioError::NeverSettled),
+                "fail",
+                "ERRORED",
+                "the app never settled",
+            ),
+            (
+                errored("endless", ScenarioError::NeverFinished),
+                "fail",
+                "ERRORED",
+                "the scenario never finished",
+            ),
+            (
+                errored("blind", ScenarioError::NoPictures { missing: 2 }),
+                "fail",
+                "ERRORED",
+                "2 picture(s) never came back",
+            ),
+        ];
+        for (scenario, class, verdict, text) in cases {
+            let mut card_html = String::new();
+            card(&mut card_html, &scenario);
+            let name = &scenario.name;
+            let header =
+                format!("class=\"card {class}\" id=\"{name}\"><h3>{name} <small>{verdict}</small>");
+            assert!(card_html.contains(&header), "{card_html}");
+            assert!(card_html.contains(text), "{card_html}");
+            assert_eq!(scenario.failed(), class == "fail", "{card_html}");
+            assert_eq!(scenario.failures().is_empty(), class != "fail", "{name}");
+        }
+    }
+
+    #[test]
+    fn an_errored_scenario_fails_and_links_to_no_files() {
+        let mut broken = unplayed(
+            "stuck",
+            "B",
+            RecordingOutcome::Errored(ScenarioError::NeverSettled),
+        );
+        broken.should_fail = Some("issue 9".into());
+        assert!(broken.failed(), "should_fail does not expect a hang");
+        assert!(!broken.failed_as_expected());
+        let html = index_html(&[recording("good", "A", true), broken]);
+        assert!(html.contains("1 failed"), "{html}");
+        assert!(html.find("stuck") < html.find("good"), "{html}");
+        assert!(!html.contains("stuck/"), "{html}");
+    }
+
+    #[test]
+    fn a_disabled_should_fail_scenario_passes_without_having_failed_as_expected() {
+        let mut disabled = unplayed(
+            "off",
+            "A",
+            RecordingOutcome::Disabled(Disabled::Skip("flaky".into())),
+        );
+        disabled.should_fail = Some("issue 7".into());
+        assert!(disabled.passed());
+        assert!(!disabled.failed_as_expected());
+    }
+
+    #[test]
     fn the_index_flips_a_should_fail_scenario() {
         let mut known = recording("known", "A", false);
         known.should_fail = Some("issue 7".into());
@@ -742,6 +874,20 @@ mod tests {
         assert!(html.contains("failed as expected"), "{html}");
         assert!(html.contains("remove should_fail"), "{html}");
         assert!(html.contains("1 failed"), "{html}");
+    }
+
+    #[test]
+    fn the_index_does_not_call_a_broken_should_fail_scenario_fixed_or_expected() {
+        let mut broken = recording("broken", "A", true);
+        if let RecordingOutcome::Played { report, .. } = &mut broken.outcome {
+            report.setup_failure = Some("no save".into());
+        }
+        broken.should_fail = Some("issue 7".into());
+        assert!(broken.failed());
+        let html = index_html(&[broken]);
+        assert!(html.contains("not tested"), "{html}");
+        assert!(!html.contains("failed as expected"), "{html}");
+        assert!(!html.contains("remove should_fail"), "{html}");
     }
 
     #[test]
@@ -788,23 +934,23 @@ mod tests {
             .steps([Step::wait(2), Step::check(crate::Check::shows("Missing"))]);
         let (report, trace) = scenario.run_headless_traced();
         ScenarioRecording {
-            name: "shows it".into(),
-            group: "A".into(),
             slug: "shows-it".into(),
-            report,
-            skipped: false,
-            tags: Vec::new(),
-            disabled: None,
-            should_fail: None,
-            pictures: 0,
-            trace: Some(trace),
+            ..unplayed(
+                "shows it",
+                "A",
+                RecordingOutcome::Played {
+                    report: Box::new(report),
+                    pictures: 0,
+                    trace: Some(trace),
+                },
+            )
         }
     }
 
     #[test]
     fn a_trace_page_has_a_section_per_step_and_marks_the_failed_one() {
         let recording = traced_failure();
-        let Some(trace) = &recording.trace else {
+        let Some(trace) = recording.trace() else {
             return;
         };
         let html = trace_html(&recording, trace, &[]);
@@ -836,18 +982,15 @@ mod tests {
         app.cleanup();
         let (report, trace) = scenario.run_in_traced(&mut app, crate::NoiseFilter::default());
         assert!(report.passed(), "{:?}", report.failures());
-        let recording = ScenarioRecording {
-            name: "captures".into(),
-            group: "A".into(),
-            slug: "captures".into(),
-            report,
-            skipped: false,
-            tags: Vec::new(),
-            disabled: None,
-            should_fail: None,
-            pictures: 0,
-            trace: Some(trace.clone()),
-        };
+        let recording = unplayed(
+            "captures",
+            "A",
+            RecordingOutcome::Played {
+                report: Box::new(report),
+                pictures: 0,
+                trace: Some(trace.clone()),
+            },
+        );
         let html = trace_html(&recording, &trace, &[]);
         assert!(html.contains("<h4>Captured</h4>"), "{html}");
         assert!(

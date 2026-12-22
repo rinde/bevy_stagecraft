@@ -239,6 +239,44 @@ fn an_ambiguous_target_fails_a_check_even_inside_not_or_any() {
 }
 
 #[test]
+fn a_hovered_target_that_can_never_be_looked_up_fails_even_inside_not() {
+    let cases = [
+        (Target::Component("PauseButon".into()), true, "`PauseButon`"),
+        (Target::name("lens"), true, "which is not a UI node"),
+        (
+            Target::world(Vec3::ZERO),
+            false,
+            "there is no active camera",
+        ),
+    ];
+    for (target, camera, why) in cases {
+        let scenario = Scenario::new("never")
+            .setup(move |world: &mut World| {
+                world.spawn(Name::new("lens"));
+                if camera {
+                    world.spawn(Camera2d);
+                }
+            })
+            .step(Step::check(!Check::hovered(target.clone())));
+        let report = scenario.run_in(&mut app());
+        let failures = report.failures();
+        assert!(
+            failures.iter().any(|line| line.contains(why)),
+            "{target:?}: {failures:?}"
+        );
+    }
+}
+
+#[test]
+fn not_hovered_over_a_target_that_is_only_missing_still_holds() {
+    let scenario = Scenario::new("absent")
+        .setup(spawn)
+        .step(Step::check(!Check::hovered(Target::text("Quit"))));
+    let (report, _) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+}
+
+#[test]
 fn a_target_that_names_an_entity_outside_the_ui_says_it_is_not_a_ui_node() {
     let (report, _) = run(&Scenario::new("camera")
         .setup(|world: &mut World| {
@@ -335,7 +373,7 @@ fn every_locator() -> Scenario {
 }
 
 #[test]
-fn every_locator_round_trips_through_ron_and_plays_from_a_file() {
+fn every_locator_is_spelled_out_in_ron_and_plays_from_a_file() {
     let ron = every_locator().to_ron().unwrap();
     for written in [
         "MoveTo(Component(\"PauseButton\"))",
@@ -359,8 +397,6 @@ fn every_locator_round_trips_through_ron_and_plays_from_a_file() {
         ]
     );
     let loaded = Scenario::from_ron_with(&ron, &Registry::default()).unwrap();
-    assert_eq!(loaded.to_script(), every_locator().to_script());
-    assert_eq!(loaded.to_ron().unwrap(), ron, "export is stable");
 
     let (report, clicks) = run(&loaded.setup(spawn));
     assert!(report.passed(), "{:?}", report.failures());

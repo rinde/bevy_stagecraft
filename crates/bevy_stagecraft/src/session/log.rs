@@ -188,12 +188,12 @@ impl Emitter {
     fn check(&mut self, frame: u32, check: &Check) {
         self.flush(None);
         self.wait_until(frame);
-        self.emit(Step::Check(check.clone()), 0);
+        self.emit(Step::Check(check.clone()));
     }
 
-    fn emit(&mut self, step: Step, cost: u32) {
+    fn emit(&mut self, step: Step) {
+        self.clock = self.clock.saturating_add(step.frames());
         self.steps.push(step);
-        self.clock = self.clock.saturating_add(cost);
     }
 
     fn wait_until(&mut self, recorded: u32) {
@@ -232,7 +232,7 @@ impl Emitter {
         let mut left = frames;
         while left > 0 {
             let chunk = frames_u16(left);
-            self.emit(Step::Wait(chunk), u32::from(chunk));
+            self.emit(Step::Wait(chunk));
             left = left.saturating_sub(u32::from(chunk));
         }
     }
@@ -246,20 +246,17 @@ impl Emitter {
         frames: u32,
     ) {
         if u16::try_from(frames).is_ok() {
-            self.emit(
-                Step::Drag {
-                    from: from.clone(),
-                    to: to.clone(),
-                    frames: frames_u16(frames),
-                },
-                frames.saturating_add(2),
-            );
+            self.emit(Step::Drag {
+                from: from.clone(),
+                to: to.clone(),
+                frames: frames_u16(frames),
+            });
         } else {
-            self.emit(Step::MoveTo(from.clone()), 1);
+            self.emit(Step::MoveTo(from.clone()));
             self.pointer = Some(start);
-            self.emit(Step::Press(button), 1);
+            self.emit(Step::Press(button));
             self.emit_glide(to.clone(), end, frames);
-            self.emit(Step::Release(button), 1);
+            self.emit(Step::Release(button));
         }
     }
 
@@ -283,13 +280,10 @@ impl Emitter {
             } else {
                 target.clone()
             };
-            self.emit(
-                Step::Glide {
-                    target: leg_target,
-                    frames: chunk,
-                },
-                u32::from(chunk),
-            );
+            self.emit(Step::Glide {
+                target: leg_target,
+                frames: chunk,
+            });
         }
     }
 
@@ -325,7 +319,7 @@ impl Emitter {
                 Some(end) if stays => end.clone(),
                 _ => Target::screen(first_position),
             };
-            self.emit(Step::MoveTo(target), 1);
+            self.emit(Step::MoveTo(target));
             self.pointer = Some(first_position);
             path.push((first_frame, first_position));
             run.get(1..).unwrap_or_default()
@@ -362,7 +356,7 @@ impl Emitter {
             .is_some_and(|pointer| pointer.distance(position) < SAME_PLACE);
         if !there {
             self.wait_before(frame.saturating_sub(1), names_widget(target));
-            self.emit(Step::MoveTo(target.clone()), 1);
+            self.emit(Step::MoveTo(target.clone()));
             self.pointer = Some(position);
         }
     }
@@ -394,7 +388,7 @@ impl Emitter {
         });
         let Some((release_at, release)) = release else {
             self.wait_until(frame);
-            self.emit(Step::Press(button), 1);
+            self.emit(Step::Press(button));
             return at + 1;
         };
         let RecordedKind::Button {
@@ -416,7 +410,7 @@ impl Emitter {
         if moves.len() != between.len() {
             // Something else happened while the button was down: keep the press and play the rest in order.
             self.wait_until(frame);
-            self.emit(Step::Press(button), 1);
+            self.emit(Step::Press(button));
             return at + 1;
         }
         let held = release.frame.saturating_sub(frame);
@@ -430,11 +424,11 @@ impl Emitter {
         if travelled <= self.options.drag_distance {
             self.wait_until(frame);
             if held <= self.options.hold_frames {
-                self.emit(Step::Click(button), 1);
+                self.emit(Step::Click(button));
             } else {
-                self.emit(Step::Press(button), 1);
+                self.emit(Step::Press(button));
                 self.wait_until(release.frame);
-                self.emit(Step::Release(button), 1);
+                self.emit(Step::Release(button));
             }
         } else if button == MouseButton::Left
             && simplify(&path, self.options.path_tolerance).len() <= 2
@@ -450,7 +444,7 @@ impl Emitter {
             self.pointer = Some(*release_position);
         } else {
             self.wait_until(frame);
-            self.emit(Step::Press(button), 1);
+            self.emit(Step::Press(button));
             self.run.extend(moves);
             if self
                 .run
@@ -461,7 +455,7 @@ impl Emitter {
             }
             self.flush(Some(release_target.clone()));
             self.wait_until(release.frame);
-            self.emit(Step::Release(button), 1);
+            self.emit(Step::Release(button));
         }
         release_at + 1
     }
@@ -473,14 +467,14 @@ impl Emitter {
             .is_some_and(|(_, last)| last.distance(position) < SAME_PLACE);
         self.flush(lands_here.then(|| target.clone()));
         self.wait_until(frame);
-        self.emit(Step::Release(button), 1);
+        self.emit(Step::Release(button));
     }
 
     fn wheel(&mut self, frame: u32, position: Vec2, x: f32, y: f32) {
         self.flush(None);
         self.ensure_pointer(frame, position, &Target::screen(position));
         self.wait_until(frame);
-        self.emit(Step::Wheel { x, y }, 1);
+        self.emit(Step::Wheel { x, y });
     }
 
     /// Touch never moves the script's mouse pointer.
@@ -504,18 +498,15 @@ impl Emitter {
             TouchPhase::Started => return self.finger_down(events, at, finger, *position, target),
             TouchPhase::Moved => {
                 self.wait_until(frame);
-                self.emit(
-                    Step::touch_move(Target::screen(*position)).with_finger(finger),
-                    1,
-                );
+                self.emit(Step::touch_move_with(Target::screen(*position), finger));
             }
             TouchPhase::Ended => {
                 self.wait_until(frame);
-                self.emit(Step::touch_up().with_finger(finger), 1);
+                self.emit(Step::touch_up_with(finger));
             }
             TouchPhase::Canceled => {
                 self.wait_until(frame);
-                self.emit(Step::touch_cancel().with_finger(finger), 1);
+                self.emit(Step::touch_cancel_with(finger));
             }
         }
         at + 1
@@ -578,7 +569,7 @@ impl Emitter {
         });
         let Some(gesture) = gesture else {
             self.wait_until(frame);
-            self.emit(Step::touch_down(target.clone()).with_finger(finger), 1);
+            self.emit(Step::touch_down_with(target.clone(), finger));
             return at + 1;
         };
         self.wait_until(frame);
@@ -593,11 +584,11 @@ impl Emitter {
         let lifted = gesture.phase == TouchPhase::Ended;
         if finger == 0 && lifted && travelled <= self.options.drag_distance {
             if held <= self.options.hold_frames {
-                self.emit(Step::touch_tap(target.clone()), 2);
+                self.emit(Step::touch_tap(target.clone()));
             } else {
-                self.emit(Step::touch_down(target.clone()), 1);
+                self.emit(Step::touch_down(target.clone()));
                 self.wait_until(gesture.end_frame);
-                self.emit(Step::touch_up(), 1);
+                self.emit(Step::touch_up());
             }
         } else if finger == 0
             && lifted
@@ -606,16 +597,13 @@ impl Emitter {
             && u16::try_from(held - TOUCH_DRAG_OVERHEAD).is_ok()
         {
             let frames = held - TOUCH_DRAG_OVERHEAD;
-            self.emit(
-                Step::touch_drag(
-                    target.clone(),
-                    gesture.end_target.clone(),
-                    frames_u16(frames),
-                ),
-                frames + TOUCH_DRAG_OVERHEAD,
-            );
+            self.emit(Step::touch_drag(
+                target.clone(),
+                gesture.end_target.clone(),
+                frames_u16(frames),
+            ));
         } else {
-            self.emit(Step::touch_down(target.clone()).with_finger(finger), 1);
+            self.emit(Step::touch_down_with(target.clone(), finger));
             self.touch_path(finger, &gesture, &path, frame);
         }
         gesture.end_at + 1
@@ -635,19 +623,16 @@ impl Emitter {
                 continue;
             }
             self.wait_until(frame);
-            self.emit(
-                Step::touch_move(Target::screen(position)).with_finger(finger),
-                1,
-            );
+            self.emit(Step::touch_move_with(Target::screen(position), finger));
             there = Some(position);
         }
         self.wait_until(gesture.end_frame);
         let end = if gesture.phase == TouchPhase::Ended {
-            Step::touch_up()
+            Step::touch_up_with(finger)
         } else {
-            Step::touch_cancel()
+            Step::touch_cancel_with(finger)
         };
-        self.emit(end.with_finger(finger), 1);
+        self.emit(end);
     }
 
     fn key(
@@ -663,7 +648,7 @@ impl Emitter {
         self.flush(None);
         if let Some(typing) = self.typing_at(events, at) {
             self.wait_until(event.frame);
-            self.emit(Step::type_text(typing.text), typing.frames);
+            self.emit(Step::type_text(typing.text));
             // Playback types a character a frame, however slowly the person did; the rest of the log is
             // measured from where they stopped.
             let wanted = typing.end_frame.saturating_sub(self.cut);
@@ -682,13 +667,10 @@ impl Emitter {
             }
         }
         if state == ButtonState::Released {
-            self.emit(
-                Step::KeyUp {
-                    key,
-                    modifiers: Modifiers::NONE,
-                },
-                1,
-            );
+            self.emit(Step::KeyUp {
+                key,
+                modifiers: Modifiers::NONE,
+            });
             return at + 1;
         }
         let release = events.iter().enumerate().skip(at + 1).find(|(_, other)| {
@@ -702,18 +684,15 @@ impl Emitter {
             && release_at == at + 1
             && release.frame.saturating_sub(event.frame) <= self.options.hold_frames
         {
-            self.emit(Step::tap(key), 1);
+            self.emit(Step::tap(key));
             // The tap swallows the release, so the key is up again.
             self.held.retain(|held| *held != key);
             return release_at + 1;
         }
-        self.emit(
-            Step::Key {
-                key,
-                modifiers: Modifiers::NONE,
-            },
-            1,
-        );
+        self.emit(Step::Key {
+            key,
+            modifiers: Modifiers::NONE,
+        });
         at + 1
     }
 
@@ -725,11 +704,10 @@ impl Emitter {
         });
         let mut last_frame = events.get(at)?.frame;
         let mut text = String::new();
-        let mut typed = 0_u32;
         let mut pending: Vec<(KeyCode, u32)> = Vec::new();
         let mut shifts = 0_u32;
         // Kept as numbers so the text is copied once, not at every boundary (quadratic otherwise).
-        let mut found: Option<(usize, u32, usize, u32)> = None;
+        let mut found: Option<(usize, usize, u32)> = None;
         for (index, event) in events.iter().enumerate().skip(at) {
             if event.frame.saturating_sub(last_frame) > self.options.idle_frames {
                 break;
@@ -756,9 +734,6 @@ impl Emitter {
                     }
                     pending.push((*key, event.frame));
                     text.push_str(produced);
-                    typed = typed.saturating_add(
-                        u32::try_from(produced.chars().count()).unwrap_or(u32::MAX),
-                    );
                 }
                 ButtonState::Released if is_shift => {
                     let Some(left) = shifts.checked_sub(1) else {
@@ -777,15 +752,14 @@ impl Emitter {
                     }
                 }
             }
-            if pending.is_empty() && shifts == 0 && typed > 0 {
-                found = Some((text.len(), typed, index + 1, event.frame));
+            if pending.is_empty() && shifts == 0 && !text.is_empty() {
+                found = Some((text.len(), index + 1, event.frame));
             }
         }
-        let (length, frames, next, end_frame) = found?;
+        let (length, next, end_frame) = found?;
         text.truncate(length);
         Some(Typing {
             text,
-            frames,
             next,
             end_frame,
         })
@@ -806,7 +780,6 @@ struct Gesture<'a> {
 
 struct Typing {
     text: String,
-    frames: u32,
     next: usize,
     end_frame: u32,
 }

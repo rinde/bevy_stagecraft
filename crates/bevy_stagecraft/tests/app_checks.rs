@@ -63,8 +63,8 @@ fn an_app_check_in_a_file_is_found_with_no_registration_call_and_runs() {
 }
 
 #[test]
-fn an_app_check_round_trips_through_ron_and_exports_stably() {
-    let scenario = Scenario::new("round trip")
+fn an_app_check_written_to_ron_loads_and_plays() {
+    let scenario = Scenario::new("from a file")
         .app_setup(UiSetup::PlainUi)
         .steps([
             Step::check(Check::app(UiCheck::Found(Target::text("Pause")))),
@@ -83,8 +83,6 @@ fn an_app_check_round_trips_through_ron_and_exports_stably() {
         assert!(ron.contains(written), "{written} in {ron}");
     }
     let loaded = Scenario::from_ron_with(&ron, &registry()).unwrap();
-    assert_eq!(loaded.to_script(), scenario.to_script());
-    assert_eq!(loaded.to_ron().unwrap(), ron, "export is stable");
     let report = loaded.run_headless();
     assert!(report.passed(), "{:?}", report.failures());
 }

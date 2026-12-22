@@ -466,16 +466,8 @@ fn a_checkpoint_falls_between_the_steps_around_it_and_is_no_step_itself() {
         "the first checkpoint is between the clicks: {logged:?}"
     );
     assert!(clicks[1] < logged.checkpoints[1], "{logged:?}");
-    let frames_before = |count: usize| -> u32 {
-        logged.steps[..count]
-            .iter()
-            .map(|step| match step {
-                Step::Wait(frames) | Step::Glide { frames, .. } => u32::from(*frames),
-                _ => 1,
-            })
-            .sum()
-    };
-    assert_eq!(frames_before(logged.checkpoints[0]), 30, "{logged:?}");
+    let before = played_frames(&logged.steps[..logged.checkpoints[0]]);
+    assert_eq!(before, 30, "{logged:?}");
 }
 
 #[test]
@@ -686,14 +678,7 @@ fn a_long_run_of_single_keystrokes_becomes_one_exact_type_step() {
 }
 
 fn played_frames(steps: &[Step]) -> u32 {
-    steps
-        .iter()
-        .map(|step| match step {
-            Step::Wait(frames) | Step::Glide { frames, .. } => u32::from(*frames),
-            Step::Drag { frames, .. } => u32::from(*frames) + 2,
-            _ => 1,
-        })
-        .sum()
+    steps.iter().map(Step::frames).sum()
 }
 
 fn tap_at(frame: u32, x: f32, y: f32) -> [RecordedEvent; 2] {
@@ -1009,8 +994,8 @@ fn two_fingers_at_once_are_spelt_out_with_their_finger_numbers() {
         steps,
         vec![
             Step::touch_down(at_point(10.0, 10.0)),
-            Step::touch_down(at_point(90.0, 10.0)).with_finger(1),
-            Step::touch_up().with_finger(1),
+            Step::touch_down_with(at_point(90.0, 10.0), 1),
+            Step::touch_up_with(1),
             Step::touch_up(),
         ]
     );

@@ -49,7 +49,10 @@ use crate::{
     index,
     input::SyntheticInput,
     overlay::{CursorOverlayPlugin, OverlayRoot, TargetDescriptions, current_step_text},
-    player::{Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, ScenarioSystems},
+    player::{
+        Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, ScenarioStatus,
+        ScenarioSystems, catch_panics, fail_with_panics, sync_error_handler, with_panics,
+    },
     scenario::Scenario,
     trace::ScenarioTrace,
     variant::Variant,
@@ -471,17 +474,6 @@ pub fn request_capture(world: &mut World, meta: CaptureMeta) {
 pub enum RecordError {
     Io(PathBuf, io::Error),
     Capture(CaptureError),
-    NeverSettled {
-        scenario: String,
-    },
-    NeverFinished {
-        scenario: String,
-    },
-    /// Probably no usable GPU; try `WGPU_BACKEND=vulkan` with lavapipe.
-    NoPictures {
-        scenario: String,
-        missing: u32,
-    },
 }
 
 impl fmt::Display for RecordError {
@@ -489,17 +481,6 @@ impl fmt::Display for RecordError {
         match self {
             Self::Io(path, error) => write!(f, "{}: {error}", path.display()),
             Self::Capture(error) => write!(f, "{error}"),
-            Self::NeverSettled { scenario } => {
-                write!(f, "`{scenario}`: the app never settled")
-            }
-            Self::NeverFinished { scenario } => {
-                write!(f, "`{scenario}`: the scenario never finished")
-            }
-            Self::NoPictures { scenario, missing } => write!(
-                f,
-                "`{scenario}`: {missing} picture(s) never came back from the GPU; is there a \
-                 (software) Vulkan driver and is WGPU_BACKEND set?"
-            ),
         }
     }
 }
@@ -512,44 +493,146 @@ impl From<CaptureError> for RecordError {
     }
 }
 
+/// Why one scenario could not be played to its end; the others still run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ScenarioError {
+    NeverSettled,
+    NeverFinished,
+    /// Probably no usable GPU; try `WGPU_BACKEND=vulkan` with lavapipe.
+    NoPictures {
+        missing: u32,
+    },
+}
+
+impl fmt::Display for ScenarioError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NeverSettled => write!(f, "the app never settled"),
+            Self::NeverFinished => write!(f, "the scenario never finished"),
+            Self::NoPictures { missing } => write!(
+                f,
+                "{missing} picture(s) never came back from the GPU; is there a (software) Vulkan \
+                 driver and is WGPU_BACKEND set?"
+            ),
+        }
+    }
+}
+
+impl core::error::Error for ScenarioError {}
+
+#[derive(Debug, Clone)]
+pub enum RecordingOutcome {
+    Played {
+        report: Box<ScenarioReport>,
+        pictures: usize,
+        trace: Option<ScenarioTrace>,
+    },
+    /// Its variant does not run it.
+    Skipped,
+    Disabled(Disabled),
+    Errored(ScenarioError),
+}
+
 #[derive(Debug, Clone)]
 pub struct ScenarioRecording {
     pub name: String,
     pub group: String,
     pub slug: String,
-    pub report: ScenarioReport,
-    pub skipped: bool,
     pub tags: Vec<String>,
-    pub disabled: Option<Disabled>,
     pub should_fail: Option<String>,
-    pub pictures: usize,
-    pub trace: Option<ScenarioTrace>,
+    pub outcome: RecordingOutcome,
 }
 
 impl ScenarioRecording {
+    /// A skipped or disabled scenario counts as passed, as a [`crate::FileResult`] does.
     #[must_use]
     pub fn passed(&self) -> bool {
-        self.report.passed() != self.should_fail.is_some()
-    }
-
-    #[must_use]
-    pub fn failed_as_expected(&self) -> bool {
-        self.should_fail.is_some() && !self.report.passed()
-    }
-
-    #[must_use]
-    pub const fn skipped(&self) -> bool {
-        self.skipped
-    }
-
-    #[must_use]
-    pub const fn is_disabled(&self) -> bool {
-        self.disabled.is_some()
+        self.status().is_success()
     }
 
     #[must_use]
     pub fn failed(&self) -> bool {
-        !self.passed() && !self.skipped && self.disabled.is_none()
+        !self.passed()
+    }
+
+    #[must_use]
+    pub fn failed_as_expected(&self) -> bool {
+        self.status() == ScenarioStatus::FailedAsExpected
+    }
+
+    #[must_use]
+    pub fn status(&self) -> ScenarioStatus {
+        match &self.outcome {
+            RecordingOutcome::Played { report, .. } => report.status(self.should_fail.is_some()),
+            RecordingOutcome::Skipped | RecordingOutcome::Disabled(_) => ScenarioStatus::Passed,
+            RecordingOutcome::Errored(_) => ScenarioStatus::Failed,
+        }
+    }
+
+    #[must_use]
+    pub const fn skipped(&self) -> bool {
+        matches!(self.outcome, RecordingOutcome::Skipped)
+    }
+
+    #[must_use]
+    pub const fn is_disabled(&self) -> bool {
+        matches!(self.outcome, RecordingOutcome::Disabled(_))
+    }
+
+    #[must_use]
+    pub const fn report(&self) -> Option<&ScenarioReport> {
+        match &self.outcome {
+            RecordingOutcome::Played { report, .. } => Some(report),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn trace(&self) -> Option<&ScenarioTrace> {
+        match &self.outcome {
+            RecordingOutcome::Played { trace, .. } => trace.as_ref(),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn pictures(&self) -> usize {
+        match &self.outcome {
+            RecordingOutcome::Played { pictures, .. } => *pictures,
+            _ => 0,
+        }
+    }
+
+    /// Why [`Self::failed`]; empty when it passed.
+    #[must_use]
+    pub fn failures(&self) -> Vec<String> {
+        if self.passed() {
+            return Vec::new();
+        }
+        match &self.outcome {
+            RecordingOutcome::Played { report, .. } => {
+                if self.status() == ScenarioStatus::PassedUnexpectedly {
+                    return self
+                        .should_fail
+                        .iter()
+                        .map(|reason| {
+                            format!(
+                                "expected to fail ({reason}) but passed: the bug is fixed, \
+                                 remove should_fail"
+                            )
+                        })
+                        .collect();
+                }
+                let mut failures = report.failures();
+                if failures.is_empty() {
+                    failures.push("the scenario did not finish".into());
+                }
+                failures
+            }
+            RecordingOutcome::Errored(error) => vec![error.to_string()],
+            RecordingOutcome::Skipped | RecordingOutcome::Disabled(_) => Vec::new(),
+        }
     }
 }
 
@@ -659,7 +742,8 @@ impl Recorder {
         self
     }
 
-    /// At least [`MIN_SETTLE_FRAMES`] updates run whatever it says.
+    /// At least [`MIN_SETTLE_FRAMES`] updates run whatever it says, and only those after a failed
+    /// setup.
     #[must_use]
     pub fn settle(mut self, settled: impl Fn(&mut World) -> bool + Send + Sync + 'static) -> Self {
         self.settle = Some(Arc::new(settled));
@@ -668,8 +752,8 @@ impl Recorder {
 
     /// # Errors
     ///
-    /// Fails when a file cannot be written, a picture never comes back, or an app never settles
-    /// or finishes.
+    /// Fails when a file cannot be written or a picture cannot be encoded. A scenario that cannot
+    /// be played to its end is [`RecordingOutcome::Errored`], not an error.
     pub fn record(&self, directory: impl AsRef<Path>) -> Result<Recording, RecordError> {
         let directory = directory.as_ref();
         create_dir(directory)?;
@@ -690,8 +774,7 @@ impl Recorder {
     ///
     /// # Errors
     ///
-    /// Fails when an app never settles or never finishes, or a screenshot check's picture never
-    /// comes back.
+    /// None today: what goes wrong in a scenario is in its [`RecordingOutcome`].
     pub fn check(&self) -> Result<Checked, RecordError> {
         let scenarios = self.run_all(false, |_, _| Ok(()))?;
         Ok(Checked { scenarios })
@@ -708,39 +791,19 @@ impl Recorder {
             if !self.tags.matches(entry.scenario.tag_names()) {
                 continue;
             }
-            let disabled = entry.scenario.disabled();
             for variant in &self.variants {
                 let scenario = variant.varied(&entry.scenario);
                 let slug = unique_slug(scenario.name(), &mut used);
-                let skipped = variant.skips(&entry.scenario);
-                let (report, pictures, trace) = if skipped || disabled.is_some() {
-                    (
-                        ScenarioReport {
-                            name: scenario.name().into(),
-                            ..ScenarioReport::default()
-                        },
-                        Vec::new(),
-                        None,
-                    )
-                } else {
-                    let refused = variant
-                        .problem(&entry.scenario)
-                        .map(|problem| problem.to_string());
-                    self.play(&scenario, refused, capture)?
-                };
+                let (outcome, taken) = self.outcome(&entry.scenario, variant, &scenario, capture);
                 let recording = ScenarioRecording {
                     name: scenario.name().into(),
                     group: entry.group.clone(),
                     slug,
-                    report,
-                    skipped,
                     tags: scenario.tag_names().to_vec(),
-                    disabled: disabled.clone(),
                     should_fail: scenario.should_fail_reason().map(str::to_owned),
-                    pictures: pictures.len(),
-                    trace,
+                    outcome,
                 };
-                if !skipped && disabled.is_none() {
+                if let Some(pictures) = taken {
                     write(&recording, &pictures)?;
                 }
                 scenarios.push(recording);
@@ -749,13 +812,40 @@ impl Recorder {
         Ok(scenarios)
     }
 
+    fn outcome(
+        &self,
+        written: &Scenario,
+        variant: &Variant,
+        scenario: &Scenario,
+        capture: bool,
+    ) -> (RecordingOutcome, Option<Vec<Capture>>) {
+        if let Some(disabled) = written.disabled() {
+            return (RecordingOutcome::Disabled(disabled), None);
+        }
+        if variant.skips(written) {
+            return (RecordingOutcome::Skipped, None);
+        }
+        let refused = variant.problem(written).map(|problem| problem.to_string());
+        match self.play(scenario, refused, capture) {
+            Ok((report, pictures, trace)) => {
+                let outcome = RecordingOutcome::Played {
+                    report: Box::new(report),
+                    pictures: pictures.len(),
+                    trace,
+                };
+                (outcome, Some(pictures))
+            }
+            Err(error) => (RecordingOutcome::Errored(error), None),
+        }
+    }
+
     /// `refused` is why the scenario may not run in its variant; the report is then a failed setup.
     fn play(
         &self,
         scenario: &Scenario,
         refused: Option<String>,
         capture: bool,
-    ) -> Result<PlayedScenario, RecordError> {
+    ) -> Result<PlayedScenario, ScenarioError> {
         let name = scenario.name().to_owned();
         let (width, height) = scenario.window().unwrap_or(DEFAULT_WINDOW_SIZE);
         let mut plugins = RecorderPlugins::default().with_window_size(width, height);
@@ -768,39 +858,50 @@ impl Recorder {
         app.finish();
         app.cleanup();
 
-        scenario.fit_rem_size(app.world_mut());
-        let setup = refused.map_or_else(|| scenario.run_setup(app.world_mut()), Err);
-        if setup.is_ok()
-            && let Err(error) = scenario.run_view(app.world_mut())
-        {
-            bevy::log::warn!("scenario `{name}`: the view could not be arranged: {error}");
-        }
-        self.settle_app(&mut app, &name)?;
-
-        if capture {
-            if let Some(mut captures) = app.world_mut().get_resource_mut::<Captures>() {
-                captures.every = self.every;
-                captures.enabled = true;
+        let ((setup, settled), panics) = catch_panics(&mut app, |app| {
+            scenario.fit_rem_size(app.world_mut());
+            let setup = refused.map_or_else(|| scenario.run_setup(app.world_mut()), Err);
+            if setup.is_ok()
+                && let Err(error) = scenario.run_view(app.world_mut())
+            {
+                bevy::log::warn!("scenario `{name}`: the view could not be arranged: {error}");
             }
-            request_capture(
-                app.world_mut(),
-                CaptureMeta {
-                    frame: 0,
-                    steps: Vec::new(),
-                    step_text: String::new(),
-                    checks_text: String::new(),
-                    caption: None,
-                    failed: false,
-                },
-            );
-            app.update();
+            // A closure that waits for what the setup builds would never hold after a failed one.
+            let settle = self.settle.as_deref().filter(|_| setup.is_ok());
+            let settled = Self::settle_app(app, settle);
+
+            if capture {
+                if let Some(mut captures) = app.world_mut().get_resource_mut::<Captures>() {
+                    captures.every = self.every;
+                    captures.enabled = true;
+                }
+                request_capture(
+                    app.world_mut(),
+                    CaptureMeta {
+                        frame: 0,
+                        steps: Vec::new(),
+                        step_text: String::new(),
+                        checks_text: String::new(),
+                        caption: None,
+                        failed: false,
+                    },
+                );
+                app.update();
+            }
+            (setup, settled)
+        });
+        // A panic can keep the app from settling; report the panic then.
+        if panics.is_empty() {
+            settled?;
         }
         if let Some(mut player) = app.world_mut().get_resource_mut::<ScenarioPlayer>() {
             if capture {
                 player.enable_trace(self.noise.clone());
             }
-            player.start_after_setup(scenario.clone(), setup);
+            player.start_after_setup(scenario.clone(), with_panics(setup, &panics));
         }
+        // A panic in the first update should be caught too.
+        sync_error_handler(app.world_mut());
         let mut frames = 0;
         while app
             .world()
@@ -809,16 +910,23 @@ impl Recorder {
         {
             frames += 1;
             if frames > MAX_SCENARIO_FRAMES {
-                return Err(RecordError::NeverFinished { scenario: name });
+                return Err(ScenarioError::NeverFinished);
             }
             app.update();
         }
-        Self::drain(&mut app, &name)?;
-        let report = app
+        sync_error_handler(app.world_mut());
+        // The app keeps updating until the pictures are back, and may still panic.
+        let (drained, panics) = catch_panics(&mut app, Self::drain);
+        // A panic can keep a picture from arriving; report the panic then.
+        if panics.is_empty() {
+            drained?;
+        }
+        let mut report = app
             .world()
             .get_resource::<ScenarioReport>()
             .cloned()
             .unwrap_or_default();
+        fail_with_panics(&mut report, &panics);
         let pictures = app
             .world_mut()
             .get_resource_mut::<Captures>()
@@ -832,23 +940,18 @@ impl Recorder {
         Ok((report, pictures, trace))
     }
 
-    fn settle_app(&self, app: &mut App, name: &str) -> Result<(), RecordError> {
+    fn settle_app(app: &mut App, settle: Option<&SettleFn>) -> Result<(), ScenarioError> {
         for frame in 1..=MAX_SETTLE_FRAMES {
             app.update();
-            let settled = self
-                .settle
-                .as_ref()
-                .is_none_or(|settled| settled(app.world_mut()));
+            let settled = settle.is_none_or(|settled| settled(app.world_mut()));
             if settled && frame >= MIN_SETTLE_FRAMES {
                 return Ok(());
             }
         }
-        Err(RecordError::NeverSettled {
-            scenario: name.into(),
-        })
+        Err(ScenarioError::NeverSettled)
     }
 
-    fn drain(app: &mut App, name: &str) -> Result<(), RecordError> {
+    fn drain(app: &mut App) -> Result<(), ScenarioError> {
         let outstanding = |app: &App| {
             app.world()
                 .get_resource::<Captures>()
@@ -862,10 +965,7 @@ impl Recorder {
         }
         match outstanding(app) {
             0 => Ok(()),
-            missing => Err(RecordError::NoPictures {
-                scenario: name.into(),
-                missing,
-            }),
+            missing => Err(ScenarioError::NoPictures { missing }),
         }
     }
 }

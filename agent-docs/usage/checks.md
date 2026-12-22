@@ -19,7 +19,8 @@ Check::within(30, Check::shows("Saved"))             // waits up to 30 frames
 ```
 
 - Comparisons are `eq`, `ne`, `lt`, `le`, `gt`, `ge` and `between` (both ends
-  included); a failure says what was found: `count of `Ghost` is 2, expected
+  included; a file whose low end is above its high end is refused when it loads);
+  a failure says what was found: `count of `Ghost` is 2, expected
   1`.
 - Types must be registered in the app (`app.register_type::<T>()`, or Bevy's
   automatic registration); `Resource` and `Component` need
@@ -149,11 +150,13 @@ suggests close matches (`no widget shows "Pasue"; did you mean "Pause"?`).
 An ambiguous target is a mistake in the script, not a state of the app, so a
 check over one fails even inside `Not(..)` or `Any(..)` and does not wait
 inside `Within(..)`; a target that matches nothing is a state, so
-`Not(Exists(Text("Quit")))` holds while nothing shows "Quit". "Hierarchy
-order" is depth first, roots by `Entity` and children by their index: stable
-from run to run, but not the order on screen. A `Name`, `Component` or `Role`
-that matches an entity outside the UI (a named camera, say) is reported as not
-a UI node. A UI node is an entity with a `Node`, or with both a `ComputedNode`
+`Not(Exists(Text("Quit")))` holds while nothing shows "Quit". `Hovered` also
+fails inside `Not(..)` for a target that can never be hovered: an unknown
+component, an entity that is not a UI node, a position, or a `World(..)` with
+no active camera. "Hierarchy order" is depth first, roots by `Entity` and
+children by their index: stable from run to run, but not the order on screen. A
+`Name`, `Component` or `Role` that matches an entity outside the UI (a named
+camera, say) is reported as not a UI node. A UI node is an entity with a `Node`, or with both a `ComputedNode`
 and a `UiGlobalTransform`: `bevy_ui_widgets`' `ScrollbarThumb` has no `Node`
 (its `Scrollbar` places it after the layout), and a step such as
 `Drag(from: Name("ScrollThumb"), ..)` still finds it.

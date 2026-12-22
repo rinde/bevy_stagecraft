@@ -8,7 +8,7 @@ use std::{
     time::SystemTime,
 };
 
-use bevy::ecs::resource::Resource;
+use bevy::{ecs::resource::Resource, log::warn};
 
 use super::Reload;
 use crate::{
@@ -154,6 +154,8 @@ pub struct Gallery {
     /// Empty means entries are played as written.
     variants: Vec<Variant>,
     watched: Vec<WatchedDir>,
+    /// Kept until the plugin can log them: the app may not have a logger yet.
+    first_scan_errors: Vec<String>,
     registry: Option<Registry>,
     prepare: Option<Prepare>,
     /// Bumped on each change to the catalog so the UI is rebuilt.
@@ -167,6 +169,7 @@ impl Gallery {
             groups: Vec::new(),
             variants: Vec::new(),
             watched: Vec::new(),
+            first_scan_errors: Vec::new(),
             registry: None,
             prepare: None,
             revision: 0,
@@ -184,7 +187,10 @@ impl Gallery {
     ) -> Self {
         let dir = dir.into();
         let entries: Vec<GalleryEntry> = ron_files(&dir)
-            .unwrap_or_default()
+            .unwrap_or_else(|error| {
+                self.first_scan_errors.push(error.to_string());
+                Vec::new()
+            })
             .iter()
             .map(|path| GalleryEntry::from_file(path, registry, self.prepare.as_ref()))
             .collect();
@@ -209,6 +215,12 @@ impl Gallery {
     ) -> Self {
         self.prepare = Some(Prepare(Arc::new(prepare)));
         self
+    }
+
+    pub(crate) fn log_first_scan_errors(&self) {
+        for error in &self.first_scan_errors {
+            warn!("a gallery directory could not be read: {error}");
+        }
     }
 
     #[must_use]
@@ -335,6 +347,11 @@ impl Gallery {
         tags.sort();
         tags.dedup();
         tags
+    }
+
+    pub(super) fn has_tag(&self, tag: &str) -> bool {
+        self.entries()
+            .any(|(_, entry)| entry.scenario.tag_names().iter().any(|own| own == tag))
     }
 
     /// Indexes of the entries whose name, description or group title holds every word of `filter`.

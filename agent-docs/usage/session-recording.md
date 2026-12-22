@@ -1,9 +1,8 @@
 # Recording a scenario from a session
 
 Use the app by hand and save what you did as a `.ron` scenario. `SessionPlugin`
-(added by `GalleryPlugin` for you) logs the real mouse and keyboard of the
-primary window against a frame counter at the fixed 1/60 s (touch is not
-recorded), so playback is
+(added by `GalleryPlugin` for you) logs the real mouse, keyboard and touch input
+of the primary window against a frame counter at the fixed 1/60 s, so playback is
 deterministic whatever frame rate the session ran at. Start and stop with the
 gallery's **Record** / **Stop recording** button (**New: empty world** starts a
 recording from the app's reset state with nothing selected, **New: current
@@ -75,6 +74,25 @@ and through `SessionHooks`:
     ],
 )
 ```
+
+## When the file cannot be written
+
+Stopping creates the output directory again if it is gone. If the file still
+cannot be written (a full disk, say), the session ends and nothing of it is
+lost: `session::stop` returns `SessionError::Unsaved` with the finished
+`SavedSession`, and `SessionRecorder::last` holds the same error after
+`request_stop`. The recorder also keeps every such session in
+`SessionRecorder::unsaved`, whatever happens later. Once the cause is fixed,
+`save_unsaved` writes them; to write elsewhere, `take_unsaved`, set `path` and
+call `SavedSession::save`. A new session does not take their file names.
+
+In the gallery, **Retry save** appears until all are written and then lists the
+suggested checks of the newest one. Pressed while another recording is on, it
+writes the files but lists no checks, then or later.
+
+Only the script is written again: files the setup put in the output directory
+when the recording started (a save file, a `.scene.ron`) do not come back if
+they were deleted, and do not follow a changed `path`.
 
 ## Suggested checks
 

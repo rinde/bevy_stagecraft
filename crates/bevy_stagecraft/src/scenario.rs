@@ -152,7 +152,7 @@ pub enum Step {
     Press(MouseButton),
     Release(MouseButton),
     Click(MouseButton),
-    /// Takes `frames + 2` frames.
+    /// Takes `frames + 3` frames: move there, press, glide, release.
     Drag {
         from: Target,
         to: Target,
@@ -226,8 +226,9 @@ pub enum Step {
         value: Measure,
     },
     Caption(String),
-    /// Waits at most `frames` for the target instead of the action timeout. Any step that does
-    /// not wait for a target is a load error: `Timeout(120, MoveTo(Text("Go")))`.
+    /// Waits at most `frames` for the target instead of the action timeout:
+    /// `Timeout(120, MoveTo(Text("Go")))`. Around a step that does not wait for a target, the
+    /// scenario is refused.
     Timeout(u16, Box<Self>),
     /// Acts at once, with no waiting or checks (Playwright's `force`): `Force(Click(Left))`
     /// clicks a disabled button.
@@ -235,8 +236,8 @@ pub enum Step {
     /// Only a name for reports: plays frame for frame as its steps would, and steps are
     /// numbered across groups as one flat list.
     Group {
-        /// Not empty: a blank name is refused when a script is loaded, but [`Step::group`] does
-        /// not check it.
+        /// Not empty: a blank name is refused when the scenario loads or plays, not by
+        /// [`Step::group`].
         name: String,
         steps: Vec<Self>,
     },
@@ -327,22 +328,42 @@ impl Step {
 
     #[must_use]
     pub const fn touch_down(at: Target) -> Self {
-        Self::TouchDown { at, finger: 0 }
+        Self::touch_down_with(at, 0)
+    }
+
+    #[must_use]
+    pub const fn touch_down_with(at: Target, finger: u8) -> Self {
+        Self::TouchDown { at, finger }
     }
 
     #[must_use]
     pub const fn touch_move(to: Target) -> Self {
-        Self::TouchMove { to, finger: 0 }
+        Self::touch_move_with(to, 0)
+    }
+
+    #[must_use]
+    pub const fn touch_move_with(to: Target, finger: u8) -> Self {
+        Self::TouchMove { to, finger }
     }
 
     #[must_use]
     pub const fn touch_up() -> Self {
-        Self::TouchUp { finger: 0 }
+        Self::touch_up_with(0)
+    }
+
+    #[must_use]
+    pub const fn touch_up_with(finger: u8) -> Self {
+        Self::TouchUp { finger }
     }
 
     #[must_use]
     pub const fn touch_cancel() -> Self {
-        Self::TouchCancel { finger: 0 }
+        Self::touch_cancel_with(0)
+    }
+
+    #[must_use]
+    pub const fn touch_cancel_with(finger: u8) -> Self {
+        Self::TouchCancel { finger }
     }
 
     #[must_use]
@@ -355,17 +376,40 @@ impl Step {
         Self::TouchDrag { from, to, frames }
     }
 
-    /// The same touch step for another finger; other steps are unchanged.
+    /// Frames the step takes when it does not have to wait.
     #[must_use]
-    pub const fn with_finger(mut self, id: u8) -> Self {
-        match &mut self {
-            Self::TouchDown { finger, .. }
-            | Self::TouchMove { finger, .. }
-            | Self::TouchUp { finger }
-            | Self::TouchCancel { finger } => *finger = id,
-            _ => {}
+    pub fn frames(&self) -> u32 {
+        match self {
+            Self::MoveTo(_)
+            | Self::MoveBurst(_)
+            | Self::Press(_)
+            | Self::Release(_)
+            | Self::Click(_)
+            | Self::TouchDown { .. }
+            | Self::TouchMove { .. }
+            | Self::TouchUp { .. }
+            | Self::TouchCancel { .. }
+            | Self::Wheel { .. }
+            | Self::Key { .. }
+            | Self::KeyUp { .. }
+            | Self::Tap { .. } => 1,
+            Self::TouchTap(_) => 2,
+            Self::Glide { frames, .. } => u32::from((*frames).max(1)),
+            Self::TouchDrag { frames, .. } => u32::from((*frames).max(1)) + 2,
+            Self::Drag { frames, .. } => u32::from((*frames).max(1)) + 3,
+            Self::Type { text, into } => {
+                let click = if into.is_some() { 2 } else { 0 };
+                u32::try_from(text.chars().count())
+                    .unwrap_or(u32::MAX)
+                    .saturating_add(click)
+            }
+            Self::Wait(frames) => u32::from(*frames),
+            Self::Check(_) | Self::Capture { .. } | Self::Caption(_) => 0,
+            Self::Timeout(_, step) | Self::Force(step) => step.frames(),
+            Self::Group { steps, .. } => {
+                steps.iter().map(Self::frames).fold(0, u32::saturating_add)
+            }
         }
-        self
     }
 
     #[must_use]
@@ -458,6 +502,69 @@ impl Step {
                 | Self::Press(_)
                 | Self::Type { into: Some(_), .. }
         )
+    }
+
+    /// A check's targets are not among these.
+    pub(crate) fn targets(&self) -> Vec<&Target> {
+        match self {
+            Self::MoveTo(target)
+            | Self::Glide { target, .. }
+            | Self::Type {
+                into: Some(target), ..
+            }
+            | Self::TouchDown { at: target, .. }
+            | Self::TouchMove { to: target, .. }
+            | Self::TouchTap(target) => vec![target],
+            Self::Drag { from, to, .. } | Self::TouchDrag { from, to, .. } => vec![from, to],
+            Self::Capture { value, .. } => value.target().into_iter().collect(),
+            Self::Timeout(_, inner) | Self::Force(inner) => inner.targets(),
+            Self::Group { steps, .. } => steps.iter().flat_map(Self::targets).collect(),
+            Self::MoveBurst(_)
+            | Self::Press(_)
+            | Self::Release(_)
+            | Self::Click(_)
+            | Self::TouchUp { .. }
+            | Self::TouchCancel { .. }
+            | Self::Wheel { .. }
+            | Self::Key { .. }
+            | Self::KeyUp { .. }
+            | Self::Tap { .. }
+            | Self::Type { into: None, .. }
+            | Self::Wait(_)
+            | Self::Check(_)
+            | Self::Caption(_) => Vec::new(),
+        }
+    }
+
+    pub(crate) fn targets_mut(&mut self) -> Vec<&mut Target> {
+        match self {
+            Self::MoveTo(target)
+            | Self::Glide { target, .. }
+            | Self::Type {
+                into: Some(target), ..
+            }
+            | Self::TouchDown { at: target, .. }
+            | Self::TouchMove { to: target, .. }
+            | Self::TouchTap(target) => vec![target],
+            Self::Drag { from, to, .. } | Self::TouchDrag { from, to, .. } => vec![from, to],
+            Self::Capture { value, .. } => value.target_mut().into_iter().collect(),
+            Self::Timeout(_, inner) | Self::Force(inner) => inner.targets_mut(),
+            Self::Group { steps, .. } => steps.iter_mut().flat_map(Self::targets_mut).collect(),
+            Self::MoveBurst(_)
+            | Self::Press(_)
+            | Self::Release(_)
+            | Self::Click(_)
+            | Self::TouchUp { .. }
+            | Self::TouchCancel { .. }
+            | Self::Wheel { .. }
+            | Self::Key { .. }
+            | Self::KeyUp { .. }
+            | Self::Tap { .. }
+            | Self::Type { into: None, .. }
+            | Self::Wait(_)
+            | Self::Check(_)
+            | Self::Caption(_) => Vec::new(),
+        }
     }
 }
 
@@ -650,8 +757,8 @@ impl Scenario {
         self
     }
 
-    /// Passes only if it fails; a run that passes is reported as a failure, so a fixed bug is
-    /// noticed.
+    /// Passes only if a step or check fails; a run that passes is reported as a failure, so a
+    /// fixed bug is noticed.
     #[must_use]
     pub fn should_fail(mut self, reason: impl Into<String>) -> Self {
         self.should_fail = Some(reason.into());

@@ -58,6 +58,11 @@ each touch step like any other. Overall it writes
 failure first and failures first within each. A failed check fails the
 scenario, and `any_failed()` tells the calling binary to exit non-zero.
 
+A scenario that never settles, never finishes or gets no pictures back is
+`RecordingOutcome::Errored`: it fails, the others still run, and its card says
+why. Only a file that cannot be written or encoded ends the run with a
+`RecordError`. After a failed setup the `.settle(..)` closure is not asked.
+
 ## Checking without recording
 
 A CI job that only needs the checks, not the pictures, calls `check()` instead
@@ -68,6 +73,11 @@ GIFs, traces or `index.html` are made or written.
 let checked = Recorder::new(|app| app.add_plugins(MyUiPlugin))
     .scenario(click_pause_scenario())
     .check()?;
+for scenario in &checked.scenarios {
+    for failure in scenario.failures() {
+        eprintln!("{}: {failure}", scenario.name);
+    }
+}
 if checked.any_failed() {
     std::process::exit(1);
 }
@@ -102,8 +112,8 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   it, so nothing moves, but if two scenarios were already sharing one, give them
   distinct names and move or regenerate the baselines
   (`RIN_UPDATE_SNAPSHOTS=1`).
-- A missing baseline fails the first time and is written, for you to look at,
-  commit and run again.
+- A missing baseline fails the first time, inside `Within`, `Not` and `Any`
+  too, and is written, for you to look at, commit and run again.
 - On a mismatch the picture taken (`<name>.actual.png`) and one of what
   differs (`<name>.diff.png`, differing pixels magenta, the rest dimmed) are
   written in `.diagnostics/` inside the baseline directory (a name may not

@@ -28,11 +28,13 @@ use crate::{
     check::{Check, suggest::NoiseFilter},
     extension::Setup,
     input::SyntheticInput,
-    player::{ScenarioPlayer, ScenarioReport, advance_world},
+    player::{ScenarioPlayer, ScenarioReport, ScenarioStatus, advance_world},
     save,
     scenario::Scenario,
     script::check_scale_factor,
-    session::{self, DEFAULT_CHECKPOINT_KEY, SessionConfig, SessionRecorder},
+    session::{
+        self, DEFAULT_CHECKPOINT_KEY, SavedSession, SessionConfig, SessionError, SessionRecorder,
+    },
     variant::Variant,
 };
 
@@ -118,9 +120,26 @@ fn fit_window(world: &mut World, state: &mut GalleryState, scenario: &Scenario) 
 
 fn hidden_by_tag(gallery: &Gallery, state: &GalleryState, scenario: &Scenario) -> bool {
     state
-        .tag
-        .and_then(|index| gallery.tags().get(index).cloned())
-        .is_some_and(|tag| !scenario.tag_names().contains(&tag))
+        .tag_in_force(gallery)
+        .is_some_and(|tag| !scenario.tag_names().iter().any(|own| own == tag))
+}
+
+/// Why the filter and the tag leave no entry for a run-all.
+fn nothing_to_play(gallery: &Gallery, state: &GalleryState) -> Option<String> {
+    if gallery.is_empty() {
+        return Some("The gallery has no scenarios to run".to_owned());
+    }
+    let any = gallery
+        .matching(&state.filter)
+        .into_iter()
+        .filter_map(|index| gallery.get(index))
+        .any(|entry| !hidden_by_tag(gallery, state, &entry.scenario));
+    (!any).then(|| {
+        let tag = state
+            .tag_in_force(gallery)
+            .map_or_else(String::new, |tag| format!(" and the tag {tag:?}"));
+        format!("No scenario matches the filter {:?}{tag}", state.filter)
+    })
 }
 
 fn select(world: &mut World, state: &mut GalleryState, index: usize) {
@@ -377,17 +396,43 @@ fn new_recording(world: &mut World, state: &mut GalleryState, empty: bool) {
 
 fn stop_recording(world: &mut World, state: &mut GalleryState) {
     match session::stop(world) {
-        Ok(saved) => {
-            let suggestions = Suggestions::new(saved);
-            let (ticked, all) = suggestions.tally();
-            state.status = format!(
-                "{}, {}",
-                suggestions.session().describe(),
-                suggested(ticked, all)
-            );
-            state.suggestions = Some(suggestions);
-        }
+        Ok(saved) => show_saved(state, saved),
+        Err(error @ SessionError::Unsaved { .. }) => state.status = cannot_save(&error),
         Err(error) => state.status = format!("Cannot save the recording: {error}"),
+    }
+}
+
+fn show_saved(state: &mut GalleryState, saved: SavedSession) {
+    let suggestions = Suggestions::new(saved);
+    let (ticked, all) = suggestions.tally();
+    state.status = format!(
+        "{}, {}",
+        suggestions.session().describe(),
+        suggested(ticked, all)
+    );
+    state.suggestions = Some(suggestions);
+}
+
+fn cannot_save(error: &SessionError) -> String {
+    format!("Cannot save the recording: {error}. Press Retry save to try again")
+}
+
+fn retry_save(world: &mut World, state: &mut GalleryState, recording: bool) {
+    let Some(mut recorder) = world.get_resource_mut::<SessionRecorder>() else {
+        return;
+    };
+    let (mut written, result) = recorder.save_unsaved();
+    // A checklist would cover the panel of the recording that is on.
+    if let Some(saved) = written.pop() {
+        if recording {
+            state.status = saved.describe();
+        } else {
+            state.tab = GalleryTab::Scenario;
+            show_saved(state, saved);
+        }
+    }
+    if let Err(error) = result {
+        state.status = cannot_save(&error);
     }
 }
 
@@ -475,8 +520,13 @@ fn place_check(world: &mut World, state: &mut GalleryState, check: Check, record
     }
 }
 
-fn apply_pick(world: &mut World, state: &mut GalleryState, action: GalleryAction, recording: bool) {
-    let chosen = match action {
+fn apply_pick(
+    world: &mut World,
+    state: &mut GalleryState,
+    action: &GalleryAction,
+    recording: bool,
+) {
+    let chosen = match *action {
         GalleryAction::PickTarget(index) => {
             if let Some(picked) = state.picked.as_mut() {
                 picked.choose_target(world, index);
@@ -505,7 +555,7 @@ fn apply_pick(world: &mut World, state: &mut GalleryState, action: GalleryAction
     }
 }
 
-fn forget_for(state: &mut GalleryState, action: GalleryAction) {
+fn forget_for(state: &mut GalleryState, action: &GalleryAction) {
     // A jump replays the same run, so the trace stays.
     if matches!(
         action,
@@ -547,7 +597,7 @@ fn forget_for(state: &mut GalleryState, action: GalleryAction) {
     }
 }
 
-const fn spoils_a_recording(action: GalleryAction) -> bool {
+const fn spoils_a_recording(action: &GalleryAction) -> bool {
     matches!(
         action,
         GalleryAction::Select(_)
@@ -591,17 +641,17 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
     let recording = world
         .get_resource::<SessionRecorder>()
         .is_some_and(SessionRecorder::is_recording);
-    if recording && spoils_a_recording(action) {
+    if recording && spoils_a_recording(&action) {
         "Stop recording first".clone_into(&mut state.status);
         return;
     }
-    forget_for(state, action);
+    forget_for(state, &action);
     match action {
         GalleryAction::TogglePick => toggle_pick(state, recording),
         GalleryAction::PickTarget(_)
         | GalleryAction::StepFormField { .. }
         | GalleryAction::AddPickedCheck(_)
-        | GalleryAction::AddFormCheck(_) => apply_pick(world, state, action, recording),
+        | GalleryAction::AddFormCheck(_) => apply_pick(world, state, &action, recording),
         GalleryAction::ToggleSuggestion(index) => toggle_suggestion(state, None, index),
         GalleryAction::ToggleCheckpointSuggestion { checkpoint, index } => {
             toggle_suggestion(state, Some(checkpoint), index);
@@ -613,6 +663,7 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
             state.tab = GalleryTab::Scenario;
             stop_recording(world, state);
         }
+        GalleryAction::RetrySave => retry_save(world, state, recording),
         GalleryAction::ShowTab(tab) => show_tab(state, tab),
         GalleryAction::ToggleTraceFollow => toggle_trace_follow(world, state),
         GalleryAction::InspectStep(step) => state.trace_step = Some(step),
@@ -807,18 +858,18 @@ fn run_frames(world: &mut World, state: &mut GalleryState) {
         _ => {}
     }
     if !active {
-        let passed = world
-            .get_resource::<ScenarioReport>()
-            .is_some_and(ScenarioReport::passed);
         if let Some(index) = state.selected {
-            let flipped = world
+            let should_fail = world
                 .get_resource::<Gallery>()
                 .and_then(|gallery| gallery.get(index))
                 .is_some_and(|entry| entry.scenario.should_fail_reason().is_some());
-            let result = if passed == flipped {
-                ScenarioResult::Failed
-            } else {
+            let passed = world
+                .get_resource::<ScenarioReport>()
+                .is_some_and(|report| report.status(should_fail).is_success());
+            let result = if passed {
                 ScenarioResult::Passed
+            } else {
+                ScenarioResult::Failed
             };
             state.results.insert((index, state.variant), result);
         }
@@ -829,7 +880,7 @@ fn run_frames(world: &mut World, state: &mut GalleryState) {
             .and_then(|mut player| player.take_trace())
         {
             state.trace = Some(trace);
-            state.revision = state.revision.wrapping_add(1);
+            state.trace_revision = state.trace_revision.wrapping_add(1);
         }
         if state.is_running_all() {
             record_outcome(world, state);
@@ -858,23 +909,24 @@ fn record_outcome(world: &World, state: &mut GalleryState) {
     let Some(report) = world.get_resource::<ScenarioReport>() else {
         return;
     };
-    let mut failures = report.failures();
-    if failures.is_empty() && !report.passed() {
-        failures.push("the scenario did not finish".into());
-    }
     let should_fail = state
         .selected
         .and_then(|index| world.get_resource::<Gallery>()?.get(index))
         .and_then(|entry| entry.scenario.should_fail_reason());
-    if let Some(reason) = should_fail {
-        failures = if report.passed() {
-            vec![format!(
-                "expected to fail ({reason}) but passed: remove should_fail"
-            )]
-        } else {
-            Vec::new()
-        };
-    }
+    let failures = match report.status(should_fail.is_some()) {
+        ScenarioStatus::Passed | ScenarioStatus::FailedAsExpected => Vec::new(),
+        ScenarioStatus::PassedUnexpectedly => should_fail
+            .iter()
+            .map(|reason| format!("expected to fail ({reason}) but passed: remove should_fail"))
+            .collect(),
+        ScenarioStatus::Failed => {
+            let mut failures = report.failures();
+            if failures.is_empty() {
+                failures.push("the scenario did not finish".into());
+            }
+            failures
+        }
+    };
     if let Some(run) = state.run_all.as_mut() {
         run.outcomes.push(ScenarioOutcome {
             name: report.name.clone(),
@@ -945,28 +997,27 @@ fn run_next(world: &mut World, state: &mut GalleryState) {
         return;
     }
     let report = state.run_all.take().unwrap_or_default();
-    let unmatched = report.outcomes.is_empty() && !state.filter.trim().is_empty();
-    if unmatched {
-        error!("no scenario matches the filter {:?}", state.filter);
-    } else if report.outcomes.is_empty() {
-        warn!("the gallery has no scenarios to run");
-    } else if report.passed() {
-        info!("{}", report.summary());
+    // A file that does not load is reported as a failure whatever the tag.
+    let nothing = world
+        .get_resource::<Gallery>()
+        .and_then(|gallery| nothing_to_play(gallery, state))
+        .filter(|_| report.passed());
+    let exit = if let Some(why) = nothing {
+        error!("{why}");
+        state.status = why;
+        AppExit::error()
     } else {
-        error!("{}", report.summary());
-    }
-    state.status = if unmatched {
-        format!("No scenario matches {:?}", state.filter)
-    } else {
-        format!(
+        state.status = format!(
             "Done: {}",
             report.summary().lines().next().unwrap_or_default()
-        )
-    };
-    let exit = if report.passed() && !unmatched {
-        AppExit::Success
-    } else {
-        AppExit::error()
+        );
+        if report.passed() {
+            info!("{}", report.summary());
+            AppExit::Success
+        } else {
+            error!("{}", report.summary());
+            AppExit::error()
+        }
     };
     world.insert_resource(report);
     if world.write_message(exit).is_none() {

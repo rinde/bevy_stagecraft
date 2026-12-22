@@ -248,11 +248,15 @@ fn free_stem_number(dir: &Path, name: &str, from: u32) -> Result<u32, SaveError>
 /// # Errors
 ///
 /// A directory that cannot be listed is an error and never a free stem.
-pub(crate) fn free_session_stem(dir: &Path, name: &str) -> Result<String, SaveError> {
+pub(crate) fn free_session_stem(
+    dir: &Path,
+    name: &str,
+    held: &[String],
+) -> Result<String, SaveError> {
     let mut number = 1_u32;
     loop {
         let stem = numbered_stem(name, number);
-        if !stem_is_used(dir, &stem, true)? {
+        if !held.contains(&stem) && !stem_is_used(dir, &stem, true)? {
             return Ok(stem);
         }
         number = number.checked_add(1).ok_or_else(|| {

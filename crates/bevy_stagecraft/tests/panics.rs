@@ -5,13 +5,22 @@
     reason = "tests may panic on a broken setup, and the app under test panics on purpose"
 )]
 
+mod common;
+
 use bevy::{
-    ecs::error::{ErrorContext, ErrorHandler, FallbackErrorHandler},
+    ecs::{
+        error::{ErrorContext, ErrorHandler, FallbackErrorHandler},
+        schedule::ScheduleLabel,
+        system::ScheduleSystem,
+    },
     prelude::*,
     ui::px,
     ui_widgets::{Activate, Button},
 };
-use bevy_stagecraft::{Outcome, Registry, Scenario, Step, Target, files::run_ron_files};
+use bevy_stagecraft::{
+    Outcome, Registry, Scenario, ScenarioPlayer, ScenarioReport, Step, Target, files::run_ron_files,
+};
+use common::UiSetup;
 
 fn spawn_panicking_button(world: &mut World) {
     world.spawn(Camera2d);
@@ -47,6 +56,45 @@ fn calm() -> Scenario {
 
 fn app_handler(_: BevyError, _: ErrorContext) {}
 
+fn explode_at_startup() {
+    panic!("startup blew up");
+}
+
+fn explode_in_update() {
+    panic!("update blew up");
+}
+
+fn explode_in_update_too() {
+    panic!("the other one too");
+}
+
+#[derive(Resource)]
+struct Armed;
+
+fn run_with<M>(
+    schedule: impl ScheduleLabel,
+    system: impl IntoScheduleConfigs<ScheduleSystem, M>,
+) -> ScenarioReport {
+    let scenario = calm();
+    let mut app = scenario.headless_app();
+    app.add_systems(schedule, system);
+    scenario.run_in(&mut app)
+}
+
+fn assert_setup_failure(report: &ScenarioReport, message: &str) {
+    assert!(report.finished, "{report:?}");
+    assert!(!report.passed(), "{report:?}");
+    let failure = report.setup_failure.as_deref().unwrap_or_default();
+    assert_eq!(failure.matches(message).count(), 1, "{report:?}");
+    assert!(
+        report
+            .steps
+            .iter()
+            .all(|step| step.outcome == Outcome::Skipped),
+        "{report:?}"
+    );
+}
+
 #[test]
 fn a_panicking_observer_fails_the_click_step_and_skips_the_rest() {
     let report = boom().run_headless();
@@ -71,9 +119,9 @@ fn a_panicking_observer_fails_the_click_step_and_skips_the_rest() {
     );
 }
 
-#[test]
-fn the_runner_goes_on_to_the_file_after_a_panicking_one() {
-    let dir = std::env::temp_dir().join(format!("rin-tester-panics-{}", std::process::id()));
+/// Plays two files, the first with `panicking`, and returns whether each passed.
+fn play_two_files(dir_name: &str, panicking: fn() -> ScenarioReport) -> Vec<(String, bool)> {
+    let dir = std::env::temp_dir().join(format!("{dir_name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("the temporary directory should be writable");
     // Named so that the panicking file is played first.
     for name in ["a_boom", "b_calm"] {
@@ -86,7 +134,7 @@ fn the_runner_goes_on_to_the_file_after_a_panicking_one() {
 
     let results = run_ron_files(&dir, &Registry::default(), "", |scenario| {
         if scenario.name() == "a_boom" {
-            boom().run_headless()
+            panicking()
         } else {
             calm().run_headless()
         }
@@ -94,11 +142,140 @@ fn the_runner_goes_on_to_the_file_after_a_panicking_one() {
     .expect("the directory should be readable");
     std::fs::remove_dir_all(&dir).expect("the temporary directory should be removable");
 
-    let passed: Vec<_> = results
+    results
         .iter()
-        .map(|result| (result.name.as_str(), result.passed()))
-        .collect();
-    assert_eq!(passed, [("a_boom", false), ("b_calm", true)]);
+        .map(|result| (result.name.clone(), result.passed()))
+        .collect()
+}
+
+#[test]
+fn the_runner_goes_on_to_the_file_after_a_panicking_one() {
+    assert_eq!(
+        play_two_files("rin-tester-panics", || boom().run_headless()),
+        [("a_boom".into(), false), ("b_calm".into(), true)]
+    );
+}
+
+#[test]
+fn the_runner_goes_on_to_the_file_after_one_that_panics_at_startup() {
+    assert_eq!(
+        play_two_files("rin-tester-startup-panics", || run_with(
+            Startup,
+            explode_at_startup
+        )),
+        [("a_boom".into(), false), ("b_calm".into(), true)]
+    );
+}
+
+#[test]
+fn a_panicking_startup_system_is_a_setup_failure() {
+    assert_setup_failure(&run_with(Startup, explode_at_startup), "startup blew up");
+}
+
+#[test]
+fn a_panic_in_the_first_update_is_a_setup_failure() {
+    let report = run_with(Update, explode_in_update.run_if(run_once));
+
+    assert_setup_failure(&report, "update blew up");
+}
+
+#[test]
+fn a_system_that_panics_every_frame_is_named_once() {
+    assert_setup_failure(&run_with(Update, explode_in_update), "update blew up");
+}
+
+#[test]
+fn systems_that_take_turns_panicking_are_each_named_once() {
+    let report = run_with(Update, (explode_in_update, explode_in_update_too).chain());
+
+    assert_setup_failure(&report, "update blew up");
+    assert_setup_failure(&report, "the other one too");
+}
+
+#[test]
+fn a_panic_before_the_start_is_reported_beside_the_setups_own_failure() {
+    let scenario = Scenario::new("no save").app_setup(UiSetup::MissingSave("gone".into()));
+    let mut app = scenario.headless_app();
+    app.add_systems(Startup, explode_at_startup);
+
+    let report = scenario.run_in(&mut app);
+
+    assert_setup_failure(&report, "startup blew up");
+    assert_setup_failure(&report, "there is no save `gone`");
+}
+
+#[test]
+fn a_panic_that_starts_after_a_setup_failure_is_named_too() {
+    let scenario = Scenario::new("no save").app_setup(UiSetup::MissingSave("gone".into()));
+    let mut app = scenario.headless_app();
+    // The third update is the player's first, after the two settle frames.
+    app.add_systems(
+        Update,
+        explode_in_update.run_if(|mut updates: Local<u32>| {
+            *updates += 1;
+            *updates >= 3
+        }),
+    );
+
+    let report = scenario.run_in(&mut app);
+
+    assert_setup_failure(&report, "there is no save `gone`");
+    assert_setup_failure(&report, "update blew up");
+}
+
+#[test]
+fn a_run_left_active_on_the_app_does_not_take_the_panics_of_the_next() {
+    let scenario = calm().setup(|world| {
+        world.insert_resource(Armed);
+    });
+    let mut app = scenario.headless_app();
+    // Gives the app its player.
+    assert!(calm().run_in(&mut app).passed());
+    app.add_systems(
+        Update,
+        explode_in_update.run_if(|armed: Option<Res<Armed>>, mut fired: Local<bool>| {
+            let fire = armed.is_some() && !*fired;
+            *fired |= fire;
+            fire
+        }),
+    );
+    app.world_mut()
+        .resource_mut::<ScenarioPlayer>()
+        .start(Scenario::new("left behind").steps([Step::wait(100)]));
+    app.update();
+
+    let report = scenario.run_in(&mut app);
+
+    assert_setup_failure(&report, "update blew up");
+}
+
+#[test]
+fn the_apps_own_error_handler_is_restored_after_a_panic_at_startup() {
+    let scenario = calm();
+    let mut app = scenario.headless_app();
+    app.insert_resource(FallbackErrorHandler(app_handler));
+    app.add_systems(Startup, explode_at_startup);
+
+    assert!(!scenario.run_in(&mut app).passed());
+
+    let handler = app.world().resource::<FallbackErrorHandler>().0;
+    let expected: ErrorHandler = app_handler;
+    assert!(core::ptr::fn_addr_eq(handler, expected));
+}
+
+#[test]
+fn an_error_handler_the_app_sets_at_startup_outlasts_the_run() {
+    let scenario = calm();
+    let mut app = scenario.headless_app();
+    app.add_systems(Startup, |mut commands: Commands| {
+        commands.insert_resource(FallbackErrorHandler(app_handler));
+    });
+
+    assert!(scenario.run_in(&mut app).passed());
+
+    let handler = app.world().resource::<FallbackErrorHandler>().0;
+    let expected: ErrorHandler = app_handler;
+    assert!(core::ptr::fn_addr_eq(handler, expected));
 }
 
 #[test]

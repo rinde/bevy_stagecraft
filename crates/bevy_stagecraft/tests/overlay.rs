@@ -7,21 +7,24 @@
 
 use bevy::{
     camera::{Camera, RenderTarget, visibility::Visibility},
-    ecs::query::Or,
+    ecs::{component::Component, query::Or},
     input::keyboard::KeyCode,
     prelude::*,
-    ui::{UiTargetCamera, px, widget::Text},
+    ui::{
+        UiTargetCamera, px,
+        widget::{ImageNode, Text},
+    },
     ui_widgets::{Activate, Button},
     window::WindowRef,
 };
 use bevy_stagecraft::{
-    AppCheck, AppTarget, Check, CheckResult, HeadlessPlugins, Probe, ReflectAppCheck,
-    ReflectAppTarget, ResolvedTarget, Scenario, Step, SyntheticInput, Target, TargetDescriptions,
-    describe_step,
+    AppCheck, AppTarget, Check, CheckResult, CheckpointTaken, HeadlessPlugins, Probe,
+    ReflectAppCheck, ReflectAppTarget, ResolvedTarget, Scenario, ScenarioPlayer,
+    ScenarioPlayerPlugin, Step, SyntheticInput, Target, TargetDescriptions, describe_step,
     overlay::{
         CursorOverlayPlugin, OverlayCamera, OverlayCaptionStrip, OverlayChecksText, OverlayCursor,
-        OverlayFinger, OverlayHeld, OverlayRing, OverlayRoot, OverlayStepText, OverlayTheme,
-        OverlayTouchMark, OverlayTrailDot,
+        OverlayFinger, OverlayHeld, OverlayPickTagText, OverlayRing, OverlayRoot, OverlayStepText,
+        OverlayTheme, OverlayTouchMark, OverlayTrailDot, PickHighlight,
     },
 };
 
@@ -532,10 +535,113 @@ fn each_finger_has_its_own_circle() {
         .setup(spawn_ui)
         .steps([
             Step::touch_down(Target::screen(Vec2::new(300.0, 200.0))),
-            Step::touch_down(Target::screen(Vec2::new(500.0, 300.0))).with_finger(1),
+            Step::touch_down_with(Target::screen(Vec2::new(500.0, 300.0)), 1),
             Step::wait(1),
         ])
         .run_in(&mut app);
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(touch_overlay(&mut app).0.len(), 2);
+}
+
+#[derive(Resource, Default)]
+struct Rewritten(Vec<(&'static str, Entity)>);
+
+fn note_rewritten<T: Component>(
+    changed: Query<Entity, Changed<T>>,
+    parents: Query<&ChildOf>,
+    roots: Query<(), With<OverlayRoot>>,
+    mut rewritten: ResMut<Rewritten>,
+) {
+    for entity in &changed {
+        if roots.contains(entity) || parents.iter_ancestors(entity).any(|up| roots.contains(up)) {
+            rewritten.0.push((core::any::type_name::<T>(), entity));
+        }
+    }
+}
+
+fn rewritten_over_frames(app: &mut App, frames: u32) -> Vec<(&'static str, Entity)> {
+    app.world_mut().resource_mut::<Rewritten>().0.clear();
+    for _ in 0..frames {
+        app.update();
+    }
+    app.world().resource::<Rewritten>().0.clone()
+}
+
+#[test]
+fn a_paused_scenario_leaves_the_overlay_unchanged_from_frame_to_frame() {
+    let mut app = App::new();
+    app.add_plugins((
+        HeadlessPlugins::default(),
+        CursorOverlayPlugin,
+        ScenarioPlayerPlugin,
+    ))
+    .init_resource::<Rewritten>()
+    .add_systems(
+        Last,
+        (
+            note_rewritten::<Node>,
+            note_rewritten::<Text>,
+            note_rewritten::<TextColor>,
+            note_rewritten::<BackgroundColor>,
+            note_rewritten::<BorderColor>,
+            note_rewritten::<ImageNode>,
+            note_rewritten::<Visibility>,
+        ),
+    );
+    app.finish();
+    app.cleanup();
+
+    spawn_ui(app.world_mut());
+    app.update();
+    let scenario = Scenario::new("paused").steps([
+        Step::caption("Paused"),
+        Step::move_to(Target::text("Pause")),
+        Step::press(),
+        Step::touch_down(Target::screen(Vec2::new(300.0, 200.0))),
+        Step::check(Check::resource::<Activations>(".0").eq(0_u32)),
+        Step::wait(1),
+    ]);
+    let mut player = app.world_mut().resource_mut::<ScenarioPlayer>();
+    player.pause_before(Some(5));
+    player.start(scenario);
+    for _ in 0..30 {
+        app.update();
+    }
+    assert!(app.world().resource::<ScenarioPlayer>().halted());
+
+    let button = app
+        .world_mut()
+        .query_filtered::<Entity, With<Button>>()
+        .single(app.world())
+        .expect("the app's button");
+    app.insert_resource(PickHighlight {
+        hovered: Some(button),
+        selected: Some(button),
+        tag: "the button".to_owned(),
+    });
+    app.world_mut().write_message(CheckpointTaken {
+        number: 1,
+        candidates: 2,
+    });
+    // Long enough for the rings, marks, flash and trail to finish.
+    for _ in 0..60 {
+        app.update();
+    }
+    let (fingers, marks) = touch_overlay(&mut app);
+    assert_eq!((fingers.len(), marks), (1, 0), "a finger is still down");
+    assert!(cursor_position(&mut app).is_some());
+
+    assert_eq!(rewritten_over_frames(&mut app, 5), []);
+
+    "another".clone_into(&mut app.world_mut().resource_mut::<PickHighlight>().tag);
+    let tag = app
+        .world_mut()
+        .query_filtered::<Entity, With<OverlayPickTagText>>()
+        .single(app.world())
+        .expect("the pick tag");
+    assert_eq!(
+        rewritten_over_frames(&mut app, 5),
+        [(core::any::type_name::<Text>(), tag)],
+        "a real change is written once"
+    );
 }
