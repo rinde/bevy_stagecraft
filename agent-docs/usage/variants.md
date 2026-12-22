@@ -38,7 +38,8 @@ let variants = [
   `SKIP` mark and the run report counts it as skipped, not failed.
 * By hand, `variant.apply(&scenario)` returns the scenario as that variant runs
   it (named `scenario [variant]`), and `Scenario::scale_factor` and the script's
-  `scale_factor: Some(2.0)` set the scale factor of a scenario itself.
+  `scale_factor: Some(2.0)` set the scale factor of a scenario itself. One that
+  is not finite and above zero is refused.
 
 The list is exactly what runs: a runner given variants plays only those, so put
 `Variant::default()` in the list to play the scenario as written too (its name

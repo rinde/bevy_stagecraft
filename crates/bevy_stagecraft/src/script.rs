@@ -384,13 +384,8 @@ pub(crate) fn build_scenario(
     registry: &Registry,
 ) -> Result<Scenario, LoadError> {
     check_version(script.format_version)?;
-    if let Some(scale_factor) = script.scale_factor {
-        check_scale_factor(scale_factor).map_err(|message| LoadError::Invalid {
-            used_by: "the scale factor".to_owned(),
-            message,
-        })?;
-    }
-    check_structure(&script.steps, &script.expect)?;
+    // No registry here: resolving below reports a field's bounds along with its other problems.
+    check_structure(script.scale_factor, &script.steps, &script.expect, None)?;
     let types = registry.types.read();
     if let Some(setup) = &mut script.setup {
         setup
@@ -419,13 +414,25 @@ pub(crate) fn check_scale_factor(scale_factor: f32) -> Result<(), String> {
     }
 }
 
-/// The rules that need no type registry, so the player applies them to Rust-built scenarios too.
-pub(crate) fn check_structure(steps: &[Step], expects: &[Check]) -> Result<(), LoadError> {
+/// The rules the player applies to Rust-built scenarios too. `types` is the world's registry,
+/// without which the bounds of a field go unchecked.
+pub(crate) fn check_structure(
+    scale_factor: Option<f32>,
+    steps: &[Step],
+    expects: &[Check],
+    types: Option<&TypeRegistry>,
+) -> Result<(), LoadError> {
+    if let Some(scale_factor) = scale_factor {
+        check_scale_factor(scale_factor).map_err(|message| LoadError::Invalid {
+            used_by: "the scale factor".to_owned(),
+            message,
+        })?;
+    }
     let mut captured = Vec::new();
-    check_steps(steps, &mut 0, &mut Vec::new(), &mut captured)?;
+    check_steps(steps, &mut 0, &mut Vec::new(), &mut captured, types)?;
     // The expect list runs last, so it sees every capture.
     for check in expects {
-        check_shape(check, &captured, "the expect list", "the script")?;
+        check_shape(check, &captured, "the expect list", "the script", types)?;
     }
     Ok(())
 }
@@ -437,6 +444,7 @@ fn check_steps<'a>(
     index: &mut usize,
     path: &mut Vec<String>,
     captured: &mut Vec<&'a str>,
+    types: Option<&TypeRegistry>,
 ) -> Result<(), LoadError> {
     for step in steps {
         if let Step::Group { name, steps } = step {
@@ -447,7 +455,7 @@ fn check_steps<'a>(
                 });
             }
             path.push(name.clone());
-            check_steps(steps, index, path, captured)?;
+            check_steps(steps, index, path, captured, types)?;
             path.pop();
             continue;
         }
@@ -455,7 +463,7 @@ fn check_steps<'a>(
         *index += 1;
         check_wrapper(step, &used_by)?;
         match step {
-            Step::Check(check) => check_shape(check, captured, &used_by, "this step")?,
+            Step::Check(check) => check_shape(check, captured, &used_by, "this step", types)?,
             Step::Capture { name, .. } => {
                 if captured.contains(&name.as_str()) {
                     return Err(LoadError::Invalid {
@@ -478,9 +486,11 @@ fn check_shape(
     captured: &[&str],
     used_by: &str,
     before: &str,
+    types: Option<&TypeRegistry>,
 ) -> Result<(), LoadError> {
     for part in check.parts() {
         part.shape_problem()
+            .and_then(|()| types.map_or(Ok(()), |types| part.bounds_problem(types)))
             .map_err(|message| LoadError::BadCheck {
                 used_by: used_by.to_owned(),
                 message,

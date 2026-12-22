@@ -291,15 +291,23 @@ pub(super) fn check_comparison(
             )));
         }
     }
+    check_bounds(types, registration, comparison)
+}
+
+/// Passes what cannot be read or is captured: only bounds known to be reversed fail.
+pub(super) fn check_bounds(
+    types: &TypeRegistry,
+    registration: &TypeRegistration,
+    comparison: &Comparison,
+) -> Result<(), Problem> {
     if let Comparison::Between(low, high) = comparison
         && low.captured_name().is_none()
         && high.captured_name().is_none()
+        && let Ok(low_read) = read_value(types, registration, low)
+        && let Ok(high_read) = read_value(types, registration, high)
+        && order(low_read.as_ref(), high_read.as_ref()) == Some(Ordering::Greater)
     {
-        let low_read = read_value(types, registration, low)?;
-        let high_read = read_value(types, registration, high)?;
-        if order(low_read.as_ref(), high_read.as_ref()) == Some(Ordering::Greater) {
-            return Err(reversed(low, high));
-        }
+        return Err(reversed(low, high));
     }
     Ok(())
 }
@@ -320,6 +328,10 @@ pub(super) fn check_count(comparison: &Comparison) -> Result<(), Problem> {
             message,
         })?;
     }
+    check_count_bounds(comparison)
+}
+
+pub(super) fn check_count_bounds(comparison: &Comparison) -> Result<(), Problem> {
     if let Comparison::Between(low, high) = comparison
         && let (Ok(low_count), Ok(high_count)) = (Counted::read(low), Counted::read(high))
         && low_count > high_count

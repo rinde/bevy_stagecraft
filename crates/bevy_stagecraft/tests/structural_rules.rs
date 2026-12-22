@@ -13,6 +13,10 @@ use bevy_stagecraft::{
 #[reflect(Component)]
 struct Ghost;
 
+#[derive(Component, Reflect, Debug)]
+#[reflect(Component)]
+struct Depth(u8);
+
 #[derive(Resource, Reflect, Debug)]
 #[reflect(Resource)]
 struct Zoom {
@@ -22,6 +26,7 @@ struct Zoom {
 fn registry() -> Registry {
     let mut registry = Registry::default();
     registry.register_type::<Ghost>();
+    registry.register_type::<Depth>();
     registry.register_type::<Zoom>();
     registry
 }
@@ -120,14 +125,41 @@ fn a_bad_screenshot_name_or_tolerance_is_refused() {
 }
 
 #[test]
-fn a_reversed_between_is_a_load_error() {
+fn a_reversed_count_is_refused_even_inside_not() {
+    let check = !Check::count::<Ghost>().between(5, 1);
+    let message = refused(&steps([Step::check(check.clone())]));
+    assert!(message.starts_with("step 0: `Between(5, 1)`"), "{message}");
+    let message = refused(&steps([Step::wait(1)]).expect_check(check));
+    assert!(
+        message.starts_with("the expect list: `Between(5, 1)`"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_reversed_field_bound_is_refused_even_inside_not() {
     let checks = [
-        Check::count::<Ghost>().between(5, 1),
         Check::resource::<Zoom>("level").between(5.0_f32, 1.0),
+        Check::component::<Depth>(Target::name("Nowhere"), "0").between(5_u8, 1),
     ];
     for check in checks {
-        let message = load_error(&steps([Step::check(!check)]));
+        let message = refused(&steps([Step::check(Check::within(3, !check))]));
         assert!(message.contains("can never hold"), "{message}");
+    }
+}
+
+#[test]
+fn a_count_over_no_components_is_refused() {
+    let check = Check::count_of(Vec::<String>::new()).eq(0);
+    let message = refused(&steps([Step::check(check)]));
+    assert_eq!(message, "step 0: a count needs at least one component");
+}
+
+#[test]
+fn a_bad_scale_factor_is_refused() {
+    for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        let message = refused(&steps([Step::wait(1)]).scale_factor(bad));
+        assert!(message.starts_with("the scale factor"), "{message}");
     }
 }
 

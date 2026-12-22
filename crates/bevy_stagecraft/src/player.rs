@@ -9,6 +9,7 @@ use bevy::{
         entity::Entity,
         error::ErrorHandler,
         query::With,
+        reflect::AppTypeRegistry,
         resource::Resource,
         schedule::common_conditions::{not, resource_exists},
         schedule::{IntoScheduleConfigs, SystemSet},
@@ -568,9 +569,17 @@ impl ScenarioPlayer {
             ..ScenarioReport::default()
         };
         let invalid = || {
-            check_structure(scenario.script(), &scenario.expects())
-                .err()
-                .map(|error| error.to_string())
+            let types = world
+                .get_resource::<AppTypeRegistry>()
+                .map(|types| types.read());
+            check_structure(
+                scenario.scale(),
+                scenario.script(),
+                &scenario.expects(),
+                types.as_deref(),
+            )
+            .err()
+            .map(|error| error.to_string())
         };
         if let Some(message) = self.setup_failure.take().or_else(invalid) {
             report.setup_failure = Some(message);
