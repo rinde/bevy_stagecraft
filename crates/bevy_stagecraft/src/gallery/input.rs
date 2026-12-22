@@ -15,7 +15,7 @@ use bevy::{
     input::{
         ButtonState,
         keyboard::{KeyCode, KeyboardInput},
-        mouse::{MouseButton, MouseButtonInput, MouseScrollUnit, MouseWheel},
+        mouse::{MouseButton, MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel},
         touch::TouchInput,
     },
     log::error,
@@ -304,6 +304,16 @@ pub(super) fn route_real_input(
             MouseScrollUnit::Pixel => turn.y,
         };
         scroll.0 += pixels;
+    }
+}
+
+/// Device motion names no window, so all of it goes. Runs before the drain writes its own.
+pub(super) fn drop_real_motion(
+    state: Res<GalleryState>,
+    mut motion: ResMut<Messages<MouseMotion>>,
+) {
+    if state.input_is_scripted() || state.is_picking() {
+        motion.clear();
     }
 }
 

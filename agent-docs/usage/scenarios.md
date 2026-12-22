@@ -51,6 +51,16 @@ Every check is data: there are no check closures, so every scenario can be
 written to a file, recorded over and shown in the gallery with its checks. A
 check only your app can make is a variant of its own `AppCheck` enum.
 
+## Mouse motion
+
+Each scripted pointer move (`MoveTo`, `Glide`, `Drag` and every position of a
+`MoveBurst`) also writes one `MouseMotion` with the delta of its `CursorMoved`,
+so an app that reads `AccumulatedMouseMotion`, say to orbit a camera while a
+button is held, sees the pointer move. The delta is in logical pixels, and the
+first move of a run counts from the window's top left corner. Touch steps write
+none. While a script or pick mode has the mouse, the gallery drops the real
+device's motion.
+
 ## Waiting for a target to be actionable
 
 Scripts need no `Wait` that guesses how long the UI takes to settle. As
