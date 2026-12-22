@@ -105,6 +105,8 @@ pub struct ScenarioReport {
     pub frames: u32,
     pub finished: bool,
     pub setup_failure: Option<String>,
+    /// An error the app raised in a run while no step had started.
+    pub run_error: Option<String>,
     pub screenshots: Vec<ScreenshotRecord>,
 }
 
@@ -114,6 +116,7 @@ impl ScenarioReport {
     pub fn passed(&self) -> bool {
         self.finished
             && self.setup_failure.is_none()
+            && self.run_error.is_none()
             && self.steps.iter().all(|record| record.outcome.is_pass())
             && !self
                 .checks
@@ -121,7 +124,7 @@ impl ScenarioReport {
                 .any(|record| matches!(record.outcome, Outcome::Fail(_)))
     }
 
-    /// Only a failed step or check of a finished run is an expected failure.
+    /// Only a failed step or check, or a run error, of a finished run is an expected failure.
     #[must_use]
     pub fn status(&self, should_fail: bool) -> ScenarioStatus {
         match (self.passed(), should_fail) {
@@ -135,12 +138,13 @@ impl ScenarioReport {
     fn failed_in_the_run(&self) -> bool {
         self.finished
             && self.setup_failure.is_none()
-            && self
-                .steps
-                .iter()
-                .map(|record| &record.outcome)
-                .chain(self.checks.iter().map(|record| &record.outcome))
-                .any(|outcome| matches!(outcome, Outcome::Fail(_)))
+            && (self.run_error.is_some()
+                || self
+                    .steps
+                    .iter()
+                    .map(|record| &record.outcome)
+                    .chain(self.checks.iter().map(|record| &record.outcome))
+                    .any(|outcome| matches!(outcome, Outcome::Fail(_))))
     }
 
     #[must_use]
@@ -166,6 +170,11 @@ impl ScenarioReport {
         self.setup_failure
             .iter()
             .map(|message| format!("setup: {message}"))
+            .chain(
+                self.run_error
+                    .iter()
+                    .map(|message| format!("run: {message}")),
+            )
             .chain(steps)
             .chain(checks)
             .collect()
@@ -503,7 +512,7 @@ fn step_failure(report: &ScenarioReport, index: usize, panics: &[String]) -> Str
     message
 }
 
-/// Fails the step last started, or the setup if none was.
+/// Fails the step last started. If none was, adds to the setup's failure, or else to the run's.
 pub(crate) fn fail_with_panics(report: &mut ScenarioReport, panics: &[String]) {
     if panics.is_empty() {
         return;
@@ -512,7 +521,11 @@ pub(crate) fn fail_with_panics(report: &mut ScenarioReport, panics: &[String]) {
         let message = step_failure(report, index, panics);
         fail_step(report, index, message);
     } else {
-        add_panics(report.setup_failure.get_or_insert_default(), panics);
+        let failure = match report.setup_failure.as_mut() {
+            Some(setup) => setup,
+            None => report.run_error.get_or_insert_default(),
+        };
+        add_panics(failure, panics);
         report.finished = true;
     }
 }
