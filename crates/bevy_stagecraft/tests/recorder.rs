@@ -3,7 +3,7 @@
     clippy::panic,
     clippy::indexing_slicing,
     clippy::disallowed_methods,
-    reason = "tests may panic on a broken setup"
+    reason = "tests may panic on a broken setup, and the app under test panics on purpose"
 )]
 
 mod common;
@@ -16,8 +16,8 @@ use bevy::{
     prelude::*,
 };
 use bevy_stagecraft::{
-    CaptureMeta, Captures, Check, Frame, Recorder, RecorderPlugins, Scenario, Step, Target,
-    Variant,
+    CaptureMeta, Captures, Check, Frame, Recorder, RecorderPlugins, Scenario, ScenarioReport, Step,
+    Target, Variant,
     overlay::{OverlayTheme, PickHighlight},
     recorder::request_capture,
 };
@@ -150,6 +150,130 @@ fn gpu_recording_a_plain_ui_scenario_writes_a_filmstrip_a_gif_and_an_index() {
         .find("id=\"click-the-pause-button\"")
         .expect("passed card");
     assert!(failed < passed, "failures come first");
+}
+
+#[derive(Resource)]
+struct Explosive;
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_panic_before_the_first_step_fails_only_its_own_scenario() {
+    let checked = Recorder::new(|app| {
+        app.add_systems(
+            Update,
+            (|| panic!("update blew up")).run_if(resource_exists::<Explosive>),
+        );
+    })
+    .scenario(explosive("explosive"))
+    .scenario(click_pause("calm", false))
+    .check()
+    .expect("checking works");
+
+    let failures: Vec<_> = checked
+        .scenarios
+        .iter()
+        .map(|scenario| scenario.report.setup_failure.is_some())
+        .collect();
+    assert_eq!(failures, [true, false]);
+    assert!(
+        checked.scenarios[0].report.failures()[0].contains("update blew up"),
+        "{:?}",
+        checked.scenarios[0].report
+    );
+    assert!(checked.scenarios[1].passed());
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_panic_that_keeps_the_app_from_settling_is_reported() {
+    let checked = Recorder::new(|app| {
+        app.add_systems(Startup, || panic!("startup blew up"));
+    })
+    .settle(|_| false)
+    .scenario(click_pause("never settles", false))
+    .check()
+    .expect("the panic is the result, not an error");
+
+    let failures = checked.scenarios[0].report.failures();
+    assert!(failures[0].contains("startup blew up"), "{failures:?}");
+}
+
+fn explosive(name: &str) -> Scenario {
+    click_pause(name, false).setup(|world| {
+        spawn_ui(world);
+        world.insert_resource(Explosive);
+    })
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_recording_goes_on_past_a_system_that_panics_every_frame() {
+    let dir = output_dir("recorder-panic-every-frame");
+    let recording = Recorder::new(|app| {
+        app.add_systems(
+            Update,
+            (|| panic!("update blew up")).run_if(resource_exists::<Explosive>),
+        );
+    })
+    .scenario(explosive("explosive"))
+    .scenario(click_pause("calm", false))
+    .record(&dir)
+    .expect("recording works");
+
+    let passed: Vec<_> = recording
+        .scenarios
+        .iter()
+        .map(bevy_stagecraft::ScenarioRecording::passed)
+        .collect();
+    assert_eq!(passed, [false, true]);
+    let failures = recording.scenarios[0].report.failures();
+    assert!(failures[0].contains("update blew up"), "{failures:?}");
+    assert!(recording.index.exists());
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_recording_survives_a_system_that_starts_panicking_after_a_step() {
+    let dir = output_dir("recorder-panic-after-a-step");
+    let recording = Recorder::new(|app| {
+        app.add_systems(
+            Update,
+            (|| panic!("update blew up"))
+                .run_if(|clicks: Option<Res<Activations>>| clicks.is_some_and(|it| it.0 > 0)),
+        );
+    })
+    .scenario(click_pause("click then panic", false))
+    .record(&dir)
+    .expect("recording works");
+
+    let failures = recording.scenarios[0].report.failures();
+    assert!(failures[0].starts_with("step "), "{failures:?}");
+    assert_eq!(failures[0].matches("update blew up").count(), 1);
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_panic_while_the_pictures_arrive_fails_the_recording() {
+    let dir = output_dir("recorder-panic-while-draining");
+    let recording = Recorder::new(|app| {
+        app.add_systems(
+            Update,
+            (|| panic!("drain blew up")).run_if(
+                |report: Option<Res<ScenarioReport>>, mut after: Local<u32>| {
+                    // The first update to see the finished report is still the player's.
+                    *after += u32::from(report.is_some_and(|report| report.finished));
+                    *after > 1
+                },
+            ),
+        );
+    })
+    .scenario(click_pause("panics late", false))
+    .record(&dir)
+    .expect("recording works");
+
+    let failures = recording.scenarios[0].report.failures();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].contains("drain blew up"), "{failures:?}");
 }
 
 #[test]
