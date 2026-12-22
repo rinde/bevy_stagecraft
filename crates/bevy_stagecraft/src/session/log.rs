@@ -813,14 +813,22 @@ const fn modifier_of(key: KeyCode) -> Option<Modifiers> {
 
 const CHORD_WAIT_FRAMES: u32 = 6;
 
-/// A checkpoint that fell inside a chord moves to after it.
+/// A checkpoint that fell inside a chord moves to after it, past the `Wait` for the folded frames.
 fn fold_chords(steps: Vec<Step>, checkpoints: &[usize]) -> (Vec<Step>, Vec<usize>) {
     let mut out: Vec<Step> = Vec::with_capacity(steps.len());
     let mut folded_before = vec![0; steps.len() + 1];
     let mut at = 0;
     while let Some(step) = steps.get(at) {
         let used = if let Some((tap, used)) = chord_at(&steps, at) {
+            let recorded = steps
+                .iter()
+                .skip(at)
+                .take(used)
+                .map(Step::frames)
+                .sum::<u32>();
+            let folded = recorded.saturating_sub(tap.frames());
             out.push(tap);
+            out.push(Step::Wait(frames_u16(folded)));
             used
         } else {
             out.push(step.clone());

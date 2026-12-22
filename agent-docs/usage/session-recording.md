@@ -21,11 +21,12 @@ named by the sturdiest target for the widget under it (a test id
 over 1.5 s is shortened
 to a 30 frame `Wait`, idle time over 1 s before the pointer goes to a widget
 (a target such as `Text(..)`) is shortened to a 10 frame `Wait`, as playback
-waits for that widget to be actionable anyway, a modifier held around a
-key folds into a `Tap`, and consecutive keys that typed text (as the keyboard
-reported it, so other layouts record right), each released quickly, merge into
-one `Type(text: "..")`; Enter, Tab, Backspace, Control, Alt and Super chords and
-held keys stay `Key`, `KeyUp` and `Tap` steps. A step holds at most 65,535
+waits for that widget to be actionable anyway, a modifier held around a key
+folds into a `Tap` (followed by a `Wait` for the frames folded away), and
+consecutive keys that typed text (as the keyboard reported it, so other layouts
+record right), each released quickly, merge into one `Type(text: "..")`; Enter,
+Tab, Backspace, Control, Alt and Super chords and held keys stay `Key`, `KeyUp`
+and `Tap` steps. A step holds at most 65,535
 frames, so a longer pause, glide or drag is written as several steps that play
 the same total frames and path. The thresholds are `StepOptions`. The app plugs in through its own reflected
 types (see [The app's own setups, views and targets](extension-points.md#the-apps-own-setups-views-and-targets)):

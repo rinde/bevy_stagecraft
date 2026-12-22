@@ -508,7 +508,28 @@ fn a_checkpoint_inside_a_folded_chord_moves_after_it() {
         .iter()
         .position(|step| *step == Step::tap_with(KeyCode::KeyS, Modifiers::CTRL))
         .unwrap();
-    assert_eq!(logged.checkpoints, vec![tap + 1], "{logged:?}");
+    assert_eq!(logged.checkpoints, vec![tap + 2], "{logged:?}");
+}
+
+#[test]
+fn a_folded_chord_keeps_the_recorded_duration() {
+    let events = [
+        key(3, KeyCode::ControlLeft, ButtonState::Pressed),
+        key(4, KeyCode::KeyS, ButtonState::Pressed),
+        key(5, KeyCode::KeyS, ButtonState::Released),
+        key(6, KeyCode::ControlLeft, ButtonState::Released),
+        at(9, RecordedKind::Checkpoint),
+    ];
+    let logged = read_log(&events, 60, &StepOptions::default());
+    assert!(
+        logged
+            .steps
+            .contains(&Step::tap_with(KeyCode::KeyS, Modifiers::CTRL)),
+        "{logged:?}"
+    );
+    assert_eq!(played_frames(&logged.steps), 60, "{logged:?}");
+    let before = played_frames(&logged.steps[..logged.checkpoints[0]]);
+    assert_eq!(before, 9, "{logged:?}");
 }
 
 fn typed_pair(frame: u32, code: KeyCode, text: &str) -> [RecordedEvent; 2] {
