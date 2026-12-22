@@ -132,6 +132,29 @@ impl ScenarioReport {
         }
     }
 
+    /// Why [`Self::status`] is not a success; empty when it is.
+    pub(crate) fn failure_lines(&self, should_fail: Option<&str>) -> Vec<String> {
+        match self.status(should_fail.is_some()) {
+            ScenarioStatus::Passed | ScenarioStatus::FailedAsExpected => Vec::new(),
+            ScenarioStatus::PassedUnexpectedly => should_fail
+                .iter()
+                .map(|reason| {
+                    format!(
+                        "expected to fail ({reason}) but passed: the bug is fixed, \
+                         remove should_fail"
+                    )
+                })
+                .collect(),
+            ScenarioStatus::Failed => {
+                let mut failures = self.failures();
+                if failures.is_empty() {
+                    failures.push("the scenario did not finish".into());
+                }
+                failures
+            }
+        }
+    }
+
     fn failed_in_the_run(&self) -> bool {
         self.finished
             && self.setup_failure.is_none()
@@ -1619,5 +1642,43 @@ impl Scenario {
         app.finish();
         app.cleanup();
         app
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_lines_explain_every_status_that_is_not_a_success() {
+        let passed = ScenarioReport {
+            finished: true,
+            ..ScenarioReport::default()
+        };
+        assert_eq!(passed.failure_lines(None), Vec::<String>::new());
+        assert_eq!(
+            passed.failure_lines(Some("issue 7")),
+            ["expected to fail (issue 7) but passed: the bug is fixed, remove should_fail"]
+        );
+
+        let unfinished = ScenarioReport::default();
+        for should_fail in [None, Some("issue 7")] {
+            assert_eq!(
+                unfinished.failure_lines(should_fail),
+                ["the scenario did not finish"]
+            );
+        }
+
+        let failed = ScenarioReport {
+            finished: true,
+            checks: vec![CheckRecord {
+                name: "count".into(),
+                kind: CheckKind::Expect,
+                outcome: Outcome::Fail("was 1".into()),
+            }],
+            ..ScenarioReport::default()
+        };
+        assert_eq!(failed.failure_lines(None), ["check `count`: was 1"]);
+        assert_eq!(failed.failure_lines(Some("issue 7")), Vec::<String>::new());
     }
 }

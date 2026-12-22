@@ -28,10 +28,7 @@ use crate::{
     check::{Check, suggest::NoiseFilter},
     extension::Setup,
     input::SyntheticInput,
-    player::{
-        ScenarioPlayer, ScenarioReport, ScenarioStatus, advance_world, sync_error_handler,
-        with_panics,
-    },
+    player::{ScenarioPlayer, ScenarioReport, advance_world, sync_error_handler, with_panics},
     save,
     scenario::Scenario,
     script::check_scale_factor,
@@ -935,20 +932,7 @@ fn record_outcome(world: &World, state: &mut GalleryState) {
         .selected
         .and_then(|index| world.get_resource::<Gallery>()?.get(index))
         .and_then(|entry| entry.scenario.should_fail_reason());
-    let failures = match report.status(should_fail.is_some()) {
-        ScenarioStatus::Passed | ScenarioStatus::FailedAsExpected => Vec::new(),
-        ScenarioStatus::PassedUnexpectedly => should_fail
-            .iter()
-            .map(|reason| format!("expected to fail ({reason}) but passed: remove should_fail"))
-            .collect(),
-        ScenarioStatus::Failed => {
-            let mut failures = report.failures();
-            if failures.is_empty() {
-                failures.push("the scenario did not finish".into());
-            }
-            failures
-        }
-    };
+    let failures = report.failure_lines(should_fail);
     if let Some(run) = state.run_all.as_mut() {
         run.outcomes.push(ScenarioOutcome {
             name: report.name.clone(),

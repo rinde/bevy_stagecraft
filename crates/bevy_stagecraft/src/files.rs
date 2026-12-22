@@ -88,19 +88,7 @@ impl FileResult {
     pub fn failures(&self) -> Vec<String> {
         match &self.outcome {
             FileOutcome::Skipped | FileOutcome::Disabled(_) => Vec::new(),
-            FileOutcome::Ran(Ok(report)) => match report.status(self.should_fail.is_some()) {
-                ScenarioStatus::Passed | ScenarioStatus::FailedAsExpected => Vec::new(),
-                ScenarioStatus::PassedUnexpectedly => self.should_fail.iter().map(|reason| format!(
-                    "expected to fail ({reason}) but passed: the bug is fixed, remove should_fail"
-                )).collect(),
-                ScenarioStatus::Failed => {
-                    let mut failures = report.failures();
-                    if failures.is_empty() {
-                        failures.push("the scenario did not finish".into());
-                    }
-                    failures
-                }
-            },
+            FileOutcome::Ran(Ok(report)) => report.failure_lines(self.should_fail.as_deref()),
             FileOutcome::Ran(Err(error)) => vec![error.to_string()],
         }
     }
