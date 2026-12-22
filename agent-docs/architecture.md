@@ -105,7 +105,8 @@ check using a name no step took is refused before the run.
 
 The player cannot take a picture and the recorder can, so they meet in the
 crate-private `Pictures` resource (`check::screenshot`). Before polling a
-check that holds a screenshot, the player asks for a picture and waits; the
+check that holds a screenshot, the player asks for a picture and waits (one
+picture for all the expectations pending at the end); the
 recorder answers it in `Last` (reusing the recording's own frame where it has
 one), hides the overlay for it and puts the overlay back. A world without
 `Pictures` (headless, gallery) never gets an answer, so those checks end as
