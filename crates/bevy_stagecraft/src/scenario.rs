@@ -131,10 +131,9 @@ impl BitOr for Modifiers {
     }
 }
 
-/// One thing a scenario does. Time is counted in frames of 1/60 s.
+/// One thing a scenario does. Time is counted in frames of 1/60 s; [`Step::frames`] says how many.
 ///
-/// An input step takes one frame; `Check`, `Capture`, `Caption` and `Group` take none. A step
-/// acting on a widget waits first, as Playwright does, until it is actionable or the action
+/// A step acting on a widget waits first, as Playwright does, until it is actionable or the action
 /// timeout runs out; positions never wait.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -152,7 +151,7 @@ pub enum Step {
     Press(MouseButton),
     Release(MouseButton),
     Click(MouseButton),
-    /// Takes `frames + 3` frames: move there, press, glide, release.
+    /// Move there, press, glide over `frames`, release; [`Step::frames`] gives the total.
     Drag {
         from: Target,
         to: Target,
@@ -182,7 +181,7 @@ pub enum Step {
     },
     /// Two frames, because Bevy only clicks an entity a pointer hovered the frame before.
     TouchTap(Target),
-    /// Takes `frames + 2` frames.
+    /// Touch down, move over `frames`, lift; [`Step::frames`] gives the total.
     TouchDrag {
         from: Target,
         to: Target,
@@ -376,6 +375,11 @@ impl Step {
         Self::TouchDrag { from, to, frames }
     }
 
+    /// What a `Drag` takes on top of its glide.
+    pub(crate) const DRAG_OVERHEAD: u32 = 3;
+    /// What a `TouchDrag` takes on top of its movement.
+    pub(crate) const TOUCH_DRAG_OVERHEAD: u32 = 2;
+
     /// Frames the step takes when it does not have to wait.
     #[must_use]
     pub fn frames(&self) -> u32 {
@@ -395,8 +399,10 @@ impl Step {
             | Self::Tap { .. } => 1,
             Self::TouchTap(_) => 2,
             Self::Glide { frames, .. } => u32::from((*frames).max(1)),
-            Self::TouchDrag { frames, .. } => u32::from((*frames).max(1)) + 2,
-            Self::Drag { frames, .. } => u32::from((*frames).max(1)) + 3,
+            Self::TouchDrag { frames, .. } => {
+                u32::from((*frames).max(1)) + Self::TOUCH_DRAG_OVERHEAD
+            }
+            Self::Drag { frames, .. } => u32::from((*frames).max(1)) + Self::DRAG_OVERHEAD,
             Self::Type { text, into } => {
                 let click = if into.is_some() { 2 } else { 0 };
                 u32::try_from(text.chars().count())

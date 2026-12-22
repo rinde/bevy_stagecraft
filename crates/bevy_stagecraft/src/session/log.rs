@@ -434,7 +434,8 @@ impl Emitter {
             && simplify(&path, self.options.path_tolerance).len() <= 2
         {
             self.wait_until(frame);
-            let frames = held.saturating_sub(2).max(1);
+            // `held` starts at the press, one frame into the `Drag`, which moves there first.
+            let frames = held.saturating_sub(Step::DRAG_OVERHEAD - 1).max(1);
             self.emit_drag(
                 button,
                 (target, position),
@@ -593,10 +594,11 @@ impl Emitter {
         } else if finger == 0
             && lifted
             && simplify(&path, self.options.path_tolerance).len() <= 2
-            && held > TOUCH_DRAG_OVERHEAD
-            && u16::try_from(held - TOUCH_DRAG_OVERHEAD).is_ok()
+            // A shorter gesture would play longer as a `TouchDrag` than recorded, so it is spelled out.
+            && held > Step::TOUCH_DRAG_OVERHEAD
+            && u16::try_from(held - Step::TOUCH_DRAG_OVERHEAD).is_ok()
         {
-            let frames = held - TOUCH_DRAG_OVERHEAD;
+            let frames = held - Step::TOUCH_DRAG_OVERHEAD;
             self.emit(Step::touch_drag(
                 target.clone(),
                 gesture.end_target.clone(),
@@ -765,9 +767,6 @@ impl Emitter {
         })
     }
 }
-
-/// A gesture held no longer than this would play longer as a `TouchDrag` than recorded, so it is spelled out.
-const TOUCH_DRAG_OVERHEAD: u32 = 2;
 
 struct Gesture<'a> {
     end_at: usize,
