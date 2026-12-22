@@ -535,7 +535,7 @@ fn each_finger_has_its_own_circle() {
         .setup(spawn_ui)
         .steps([
             Step::touch_down(Target::screen(Vec2::new(300.0, 200.0))),
-            Step::touch_down(Target::screen(Vec2::new(500.0, 300.0))).with_finger(1),
+            Step::touch_down_with(Target::screen(Vec2::new(500.0, 300.0)), 1),
             Step::wait(1),
         ])
         .run_in(&mut app);

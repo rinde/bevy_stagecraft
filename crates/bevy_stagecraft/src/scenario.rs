@@ -328,22 +328,42 @@ impl Step {
 
     #[must_use]
     pub const fn touch_down(at: Target) -> Self {
-        Self::TouchDown { at, finger: 0 }
+        Self::touch_down_with(at, 0)
+    }
+
+    #[must_use]
+    pub const fn touch_down_with(at: Target, finger: u8) -> Self {
+        Self::TouchDown { at, finger }
     }
 
     #[must_use]
     pub const fn touch_move(to: Target) -> Self {
-        Self::TouchMove { to, finger: 0 }
+        Self::touch_move_with(to, 0)
+    }
+
+    #[must_use]
+    pub const fn touch_move_with(to: Target, finger: u8) -> Self {
+        Self::TouchMove { to, finger }
     }
 
     #[must_use]
     pub const fn touch_up() -> Self {
-        Self::TouchUp { finger: 0 }
+        Self::touch_up_with(0)
+    }
+
+    #[must_use]
+    pub const fn touch_up_with(finger: u8) -> Self {
+        Self::TouchUp { finger }
     }
 
     #[must_use]
     pub const fn touch_cancel() -> Self {
-        Self::TouchCancel { finger: 0 }
+        Self::touch_cancel_with(0)
+    }
+
+    #[must_use]
+    pub const fn touch_cancel_with(finger: u8) -> Self {
+        Self::TouchCancel { finger }
     }
 
     #[must_use]
@@ -390,19 +410,6 @@ impl Step {
                 steps.iter().map(Self::frames).fold(0, u32::saturating_add)
             }
         }
-    }
-
-    /// The same touch step for another finger; other steps are unchanged.
-    #[must_use]
-    pub const fn with_finger(mut self, id: u8) -> Self {
-        match &mut self {
-            Self::TouchDown { finger, .. }
-            | Self::TouchMove { finger, .. }
-            | Self::TouchUp { finger }
-            | Self::TouchCancel { finger } => *finger = id,
-            _ => {}
-        }
-        self
     }
 
     #[must_use]

@@ -498,15 +498,15 @@ impl Emitter {
             TouchPhase::Started => return self.finger_down(events, at, finger, *position, target),
             TouchPhase::Moved => {
                 self.wait_until(frame);
-                self.emit(Step::touch_move(Target::screen(*position)).with_finger(finger));
+                self.emit(Step::touch_move_with(Target::screen(*position), finger));
             }
             TouchPhase::Ended => {
                 self.wait_until(frame);
-                self.emit(Step::touch_up().with_finger(finger));
+                self.emit(Step::touch_up_with(finger));
             }
             TouchPhase::Canceled => {
                 self.wait_until(frame);
-                self.emit(Step::touch_cancel().with_finger(finger));
+                self.emit(Step::touch_cancel_with(finger));
             }
         }
         at + 1
@@ -569,7 +569,7 @@ impl Emitter {
         });
         let Some(gesture) = gesture else {
             self.wait_until(frame);
-            self.emit(Step::touch_down(target.clone()).with_finger(finger));
+            self.emit(Step::touch_down_with(target.clone(), finger));
             return at + 1;
         };
         self.wait_until(frame);
@@ -603,7 +603,7 @@ impl Emitter {
                 frames_u16(frames),
             ));
         } else {
-            self.emit(Step::touch_down(target.clone()).with_finger(finger));
+            self.emit(Step::touch_down_with(target.clone(), finger));
             self.touch_path(finger, &gesture, &path, frame);
         }
         gesture.end_at + 1
@@ -623,16 +623,16 @@ impl Emitter {
                 continue;
             }
             self.wait_until(frame);
-            self.emit(Step::touch_move(Target::screen(position)).with_finger(finger));
+            self.emit(Step::touch_move_with(Target::screen(position), finger));
             there = Some(position);
         }
         self.wait_until(gesture.end_frame);
         let end = if gesture.phase == TouchPhase::Ended {
-            Step::touch_up()
+            Step::touch_up_with(finger)
         } else {
-            Step::touch_cancel()
+            Step::touch_cancel_with(finger)
         };
-        self.emit(end.with_finger(finger));
+        self.emit(end);
     }
 
     fn key(

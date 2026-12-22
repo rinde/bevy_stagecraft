@@ -196,7 +196,9 @@ for the primary window (logical positions), so `Touches` works, and a
 `PointerInput` for `PointerId::Touch(finger)` so picking and the widgets see a
 touch pointer, which exists from the finger going down until it lifts. The
 cursor and `Hovered` never move. `finger` is 0 unless a step says, and is left
-out of a file when it is 0.
+out of a file when it is 0. In Rust, `Step::touch_down_with`, `touch_move_with`,
+`touch_up_with` and `touch_cancel_with` take the finger; `TouchTap` and
+`TouchDrag` always use finger 0.
 
 The steps are `TouchDown`, `TouchMove`, `TouchUp`, `TouchCancel` (the system
 takes the finger away: no click, `Pointer<Out>` only, see below), `TouchTap`

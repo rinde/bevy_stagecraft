@@ -189,8 +189,8 @@ fn a_drag_takes_frames_plus_two_frames() {
 #[test]
 fn another_finger_has_its_own_id() {
     let (app, report) = play(&scenario([
-        Step::touch_down(button()).with_finger(3),
-        Step::touch_up().with_finger(3),
+        Step::touch_down_with(button(), 3),
+        Step::touch_up_with(3),
     ]));
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(
@@ -271,10 +271,10 @@ fn dragging_a_pad_reports_the_distance() {
 #[test]
 fn two_fingers_can_be_down_at_once() {
     let (app, report) = play(&scenario([
-        Step::touch_down(button()).with_finger(1),
-        Step::touch_down(pad()).with_finger(2),
-        Step::touch_up().with_finger(1),
-        Step::touch_up().with_finger(2),
+        Step::touch_down_with(button(), 1),
+        Step::touch_down_with(pad(), 2),
+        Step::touch_up_with(1),
+        Step::touch_up_with(2),
     ]));
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(
@@ -406,9 +406,9 @@ fn a_timeout_may_wrap_a_touch_step_but_not_a_lift() {
 fn touch_steps_round_trip_through_ron() {
     let original = Scenario::new("rt").steps([
         Step::touch_down(button()),
-        Step::touch_move(pad()).with_finger(2),
+        Step::touch_move_with(pad(), 2),
         Step::touch_up(),
-        Step::touch_cancel().with_finger(2),
+        Step::touch_cancel_with(2),
         Step::touch_tap(button()),
         Step::touch_drag(button(), pad(), 7),
     ]);

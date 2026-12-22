@@ -994,8 +994,8 @@ fn two_fingers_at_once_are_spelt_out_with_their_finger_numbers() {
         steps,
         vec![
             Step::touch_down(at_point(10.0, 10.0)),
-            Step::touch_down(at_point(90.0, 10.0)).with_finger(1),
-            Step::touch_up().with_finger(1),
+            Step::touch_down_with(at_point(90.0, 10.0), 1),
+            Step::touch_up_with(1),
             Step::touch_up(),
         ]
     );
