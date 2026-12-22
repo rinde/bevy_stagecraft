@@ -90,9 +90,18 @@ In the gallery, **Retry save** appears until all are written and then lists the
 suggested checks of the newest one. Pressed while another recording is on, it
 writes the files but lists no checks, then or later.
 
-Only the script is written again: files the setup put in the output directory
-when the recording started (a save file, a `.scene.ron`) do not come back if
-they were deleted, and do not follow a changed `path`.
+The files the setup capture put in the output directory when the recording
+started (`{stem}.<extension>`, say a save file) are kept in memory, and every
+save of the session writes them first:
+
+- Those gone from that directory are written again; existing ones are left as
+  they are.
+- With a changed `path`, they are also copied next to it under the same names.
+  A different file already there makes the save fail rather than be replaced.
+
+The setup value is not rewritten: if it names a file by its full path, the
+script still reads it from the recording's directory. A changed `path` saves
+even when that directory cannot be written, with a warning.
 
 ## Suggested checks
 

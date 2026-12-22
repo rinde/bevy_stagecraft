@@ -98,6 +98,7 @@ primary window's keyboard messages before `InputSystems` while recording
 The gallery's **Record** button drives the session; its ticking of suggested
 checks rewrites the file through `SavedSession::save_checks` and `save_expect`.
 A session whose file cannot be written stays in `SessionRecorder` for **Retry save**.
+The files its setup capture wrote are held with it (`session/setup_files.rs`).
 Pick mode adds a check chosen by hand with `session::add_check`. `save`
 turns a checkpoint into a setup other scenarios load.
 
