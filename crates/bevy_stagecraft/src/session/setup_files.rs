@@ -51,28 +51,54 @@ impl SetupFiles {
         if self.files.is_empty() {
             return Ok(());
         }
-        let moved = to != self.dir;
-        if let Err(error) = write_missing(&self.dir, &self.files) {
-            if !moved {
-                return Err(error);
-            }
+        let restored = write_missing(&self.dir, &self.files);
+        // Only a directory that exists can be matched against another spelling of it.
+        let created = fs::create_dir_all(to).map_err(|error| cannot_write(to, &error));
+        if same_dir(to, &self.dir) {
+            return restored;
+        }
+        if let Err(error) = restored {
             // The script may be moving because this directory cannot be written.
             bevy::log::warn!("{error}");
         }
-        if moved {
-            write_missing(to, &self.files)?;
-            for (name, bytes) in self.files.iter() {
-                let path = to.join(name);
-                if fs::read(&path).map_err(|error| cannot_write(&path, &error))? != *bytes {
-                    return Err(format!(
-                        "will not replace {}, which holds something else",
-                        path.display()
-                    ));
-                }
-            }
-        }
-        Ok(())
+        created?;
+        // All of them before any is written, so that a refused save leaves no copies.
+        check_unclaimed(to, &self.files)?;
+        write_missing(to, &self.files)
     }
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let resolve = |dir: &Path| {
+        // The parent of a bare file name is empty, which does not resolve.
+        let dir = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        };
+        fs::canonicalize(dir).ok()
+    };
+    a == b || resolve(a).is_some_and(|a| resolve(b) == Some(a))
+}
+
+fn check_unclaimed(dir: &Path, files: &[(OsString, Vec<u8>)]) -> Result<(), String> {
+    for (name, bytes) in files {
+        let path = dir.join(name);
+        match fs::read(&path) {
+            Ok(found) if found == *bytes => {}
+            Ok(_) => {
+                return Err(format!(
+                    "will not replace {}, which holds something else",
+                    path.display()
+                ));
+            }
+            // A dangling link reads as missing, but would not be written over.
+            Err(error)
+                if error.kind() == ErrorKind::NotFound && fs::symlink_metadata(&path).is_err() => {}
+            Err(error) => return Err(cannot_write(&path, &error)),
+        }
+    }
+    Ok(())
 }
 
 fn cannot_write(path: &Path, error: &io::Error) -> String {

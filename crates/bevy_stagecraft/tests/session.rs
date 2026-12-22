@@ -68,6 +68,9 @@ enum SessionSetup {
 #[derive(Resource)]
 struct SaveFails;
 
+#[derive(Resource)]
+struct SavesTwoFiles;
+
 impl AppSetup for SessionSetup {
     fn build(&self, world: &mut World) -> Result<(), String> {
         let Self::Saved(path) = self;
@@ -93,6 +96,10 @@ impl AppSetup for SessionSetup {
         let count = world.get_resource::<Count>().map_or(0, |count| count.0);
         let file = dir.join(format!("{stem}.setup.txt"));
         fs::write(&file, count.to_string()).map_err(|error| error.to_string())?;
+        if world.contains_resource::<SavesTwoFiles>() {
+            let extra = dir.join(format!("{stem}.extra.txt"));
+            fs::write(extra, "extra").map_err(|error| error.to_string())?;
+        }
         Ok(Some(Self::Saved(file.display().to_string())))
     }
 }
@@ -524,6 +531,58 @@ fn a_moved_session_takes_copies_of_the_setup_files_along() {
     let error = saved.save().expect_err("not replaced");
     assert!(error.to_string().contains("will not replace"), "{error}");
     assert_eq!(fs::read_to_string(&copy).expect("read"), "7");
+}
+
+#[test]
+fn another_spelling_of_the_recordings_directory_is_not_a_move() {
+    let dir = dir("session-respelled");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "respelled").expect("starts");
+    let mut saved = session::stop(app.world_mut()).expect("saved");
+    let file = dir.join("respelled.setup.txt");
+    fs::write(&file, "7").expect("the app saves over it");
+
+    let name = dir.file_name().expect("named");
+    saved.path = dir.join("..").join(name).join("renamed.ron");
+    saved.save().expect("nothing to copy");
+    assert_eq!(fs::read_to_string(&file).expect("read"), "7");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_the_recordings_directory_is_not_a_move() {
+    let dir = dir("session-linked");
+    let link = self::dir("session-linked-to").join("link");
+    fs::create_dir_all(link.parent().expect("nested")).expect("directory");
+    std::os::unix::fs::symlink(&dir, &link).expect("linked");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "linked").expect("starts");
+    let mut saved = session::stop(app.world_mut()).expect("saved");
+    let file = dir.join("linked.setup.txt");
+    fs::write(&file, "7").expect("the app saves over it");
+
+    saved.path = link.join("renamed.ron");
+    saved.save().expect("nothing to copy");
+    assert_eq!(fs::read_to_string(&file).expect("read"), "7");
+}
+
+#[test]
+fn a_refused_move_writes_no_copies() {
+    let dir = dir("session-refused");
+    let mut app = app(&dir);
+    app.world_mut().insert_resource(SavesTwoFiles);
+    session::start(app.world_mut(), "refused").expect("starts");
+    let mut saved = session::stop(app.world_mut()).expect("saved");
+
+    let elsewhere = dir.join("elsewhere");
+    fs::create_dir_all(&elsewhere).expect("directory");
+    // The last by name, so the others are reached first.
+    fs::write(elsewhere.join("refused.setup.txt"), "7").expect("in the way");
+    saved.path = elsewhere.join("renamed.ron");
+    let error = saved.save().expect_err("not replaced");
+    assert!(error.to_string().contains("will not replace"), "{error}");
+    assert!(!elsewhere.join("refused.extra.txt").exists());
+    assert!(!saved.path.exists());
 }
 
 #[test]

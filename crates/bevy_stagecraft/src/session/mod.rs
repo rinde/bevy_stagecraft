@@ -177,8 +177,8 @@ pub struct SavedSession {
 
 impl SavedSession {
     /// Writes the script to `path`, creating its directory, after the files the setup captured:
-    /// those gone from the recording's directory are written again, and a changed `path` gets
-    /// copies next to it.
+    /// those gone from the recording's directory are written again, and a `path` in another
+    /// directory gets copies next to it.
     /// # Errors
     ///
     /// [`SessionError`] when the script or a file cannot be written, or `path`'s directory holds
