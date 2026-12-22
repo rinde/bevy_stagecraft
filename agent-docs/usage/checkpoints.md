@@ -47,8 +47,10 @@ caption line becomes a prompt, `Name checkpoint 2 (Enter keeps, Esc skips):
 open the menu_`, and typed text builds the name (at most 60 characters,
 Backspace edits it). Enter keeps it; Escape skips it, leaving the steps
 ungrouped; a mouse press, the next checkpoint or the end of the session keeps
-what has been typed. While the prompt is open every key in the app's window
-goes to it, and its presses and releases never reach the app or the script,
+what has been typed. The count of suggested checks is shown once the prompt
+closes, however long it was open. While the prompt is open every key in the
+app's window goes to it, and its presses and releases never reach the app or
+the script,
 exactly as with the checkpoint key; keys written in the same update as the
 checkpoint key still pass. The prompt is drawn only by `CursorOverlayPlugin`
 (the gallery and the recorder add it): an app that adds `SessionPlugin` without

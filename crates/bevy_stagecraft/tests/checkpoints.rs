@@ -936,7 +936,7 @@ fn run_past_the_notice(app: &mut App) {
 }
 
 #[test]
-fn an_open_name_prompt_keeps_the_strip_up_after_the_notice_has_expired() {
+fn the_notice_is_timed_from_when_the_name_prompt_closes() {
     let dir = dir("checkpoints-overlay-long-naming");
     let mut app = recording_app(&dir, SessionHooks::new(), true);
     session::start(app.world_mut(), "long naming").expect("recording starts");
@@ -944,17 +944,34 @@ fn an_open_name_prompt_keeps_the_strip_up_after_the_notice_has_expired() {
     run_past_the_notice(&mut app);
     assert_eq!(strip_display(&mut app), Display::Flex);
     assert_eq!(checkpoint_line(&mut app), naming_text(1, ""));
+    let world = app.world_mut();
+    let mut flash = world.query_filtered::<&Visibility, With<OverlayCheckpointFlash>>();
+    assert_eq!(
+        *flash.single(world).expect("one flash"),
+        Visibility::Hidden,
+        "the flash ages behind the prompt"
+    );
+    // The tap is two updates, the first of which closes the prompt.
     real_tap(&mut app, KeyCode::Enter, &Key::Enter);
+    for _ in 2..CHECKPOINT_CAPTION_FRAMES {
+        app.update();
+    }
+    assert_eq!(strip_display(&mut app), Display::Flex);
+    let notice = checkpoint_line(&mut app);
+    assert!(notice.starts_with("Checkpoint 1: "), "{notice}");
+    app.update();
     assert_eq!(strip_display(&mut app), Display::None);
+    assert_eq!(checkpoint_line(&mut app), "");
 }
 
 #[test]
-fn the_notice_still_expires_once_the_name_is_given() {
-    let dir = dir("checkpoints-overlay-named-notice");
+fn the_notice_shows_after_the_name_is_skipped() {
+    let dir = dir("checkpoints-overlay-skipped-notice");
     let mut app = recording_app(&dir, SessionHooks::new(), true);
-    session::start(app.world_mut(), "named notice").expect("recording starts");
+    session::start(app.world_mut(), "skipped notice").expect("recording starts");
     real_tap(&mut app, KeyCode::F8, &Key::F8);
-    real_tap(&mut app, KeyCode::Enter, &Key::Enter);
+    run_past_the_notice(&mut app);
+    real_tap(&mut app, KeyCode::Escape, &Key::Escape);
     assert_eq!(strip_display(&mut app), Display::Flex);
     let notice = checkpoint_line(&mut app);
     assert!(notice.starts_with("Checkpoint 1: "), "{notice}");

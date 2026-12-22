@@ -425,6 +425,8 @@ pub struct OverlayPickTagText;
 
 #[derive(Resource, Debug, Default)]
 struct CheckpointNotice {
+    flash_age: Option<u16>,
+    /// The frames the line has carried the caption, and the caption.
     shown: Option<(u16, String)>,
 }
 
@@ -1136,20 +1138,32 @@ fn show_checkpoint(
     mut flash: Query<(&mut BackgroundColor, &mut Visibility), With<OverlayCheckpointFlash>>,
     mut line: Query<(&mut Text, &mut TextColor), With<OverlayCheckpointText>>,
 ) {
+    // The prompt takes the line for as long as it is open.
+    let prompt = recorder.as_deref().and_then(|recorder| {
+        let typed = recorder.naming()?;
+        Some(naming_text(recorder.checkpoints_taken(), typed))
+    });
     if let Some(latest) = taken.read().last() {
+        notice.flash_age = Some(0);
         notice.shown = Some((0, checkpoint_text(latest)));
-    } else if let Some((age, _)) = notice.shown.as_mut() {
+    } else if let Some(age) = notice.flash_age.as_mut() {
         *age = age.saturating_add(1);
+    }
+    if prompt.is_none()
+        && let Some((frames, _)) = notice.shown.as_mut()
+    {
+        *frames = frames.saturating_add(1);
     }
     if notice
         .shown
         .as_ref()
-        .is_some_and(|(age, _)| *age >= CHECKPOINT_CAPTION_FRAMES)
+        .is_some_and(|(frames, _)| *frames > CHECKPOINT_CAPTION_FRAMES)
     {
         notice.shown = None;
     }
-    let age = notice.shown.as_ref().map(|(age, _)| *age);
-    let fading = age.filter(|age| *age < CHECKPOINT_FLASH_FRAMES);
+    let fading = notice
+        .flash_age
+        .filter(|age| *age < CHECKPOINT_FLASH_FRAMES);
     for (mut color, mut visibility) in &mut flash {
         if let Some(age) = fading {
             let left = 1.0 - f32::from(age) / f32::from(CHECKPOINT_FLASH_FRAMES);
@@ -1163,11 +1177,6 @@ fn show_checkpoint(
             visibility.set_if_neq(Visibility::Hidden);
         }
     }
-    // The prompt takes the line for as long as it is open.
-    let prompt = recorder.as_deref().and_then(|recorder| {
-        let typed = recorder.naming()?;
-        Some(naming_text(recorder.checkpoints_taken(), typed))
-    });
     let caption = prompt.as_deref().unwrap_or_else(|| {
         notice
             .shown
