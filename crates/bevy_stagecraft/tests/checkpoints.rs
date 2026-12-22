@@ -916,3 +916,49 @@ fn the_overlay_shows_the_name_as_it_is_typed_then_the_checkpoint_again() {
     let text = caption(&mut app);
     assert!(text.starts_with("Checkpoint 1: "), "{text}");
 }
+
+fn strip_display(app: &mut App) -> Display {
+    let world = app.world_mut();
+    let mut strip = world.query_filtered::<&Node, With<OverlayCaptionStrip>>();
+    strip.single(world).expect("one strip").display
+}
+
+fn checkpoint_line(app: &mut App) -> String {
+    let world = app.world_mut();
+    let mut line = world.query_filtered::<&Text, With<OverlayCheckpointText>>();
+    line.single(world).expect("one line").0.clone()
+}
+
+fn run_past_the_notice(app: &mut App) {
+    for _ in 0..CHECKPOINT_CAPTION_FRAMES + 50 {
+        app.update();
+    }
+}
+
+#[test]
+fn an_open_name_prompt_keeps_the_strip_up_after_the_notice_has_expired() {
+    let dir = dir("checkpoints-overlay-long-naming");
+    let mut app = recording_app(&dir, SessionHooks::new(), true);
+    session::start(app.world_mut(), "long naming").expect("recording starts");
+    real_tap(&mut app, KeyCode::F8, &Key::F8);
+    run_past_the_notice(&mut app);
+    assert_eq!(strip_display(&mut app), Display::Flex);
+    assert_eq!(checkpoint_line(&mut app), naming_text(1, ""));
+    real_tap(&mut app, KeyCode::Enter, &Key::Enter);
+    assert_eq!(strip_display(&mut app), Display::None);
+}
+
+#[test]
+fn the_notice_still_expires_once_the_name_is_given() {
+    let dir = dir("checkpoints-overlay-named-notice");
+    let mut app = recording_app(&dir, SessionHooks::new(), true);
+    session::start(app.world_mut(), "named notice").expect("recording starts");
+    real_tap(&mut app, KeyCode::F8, &Key::F8);
+    real_tap(&mut app, KeyCode::Enter, &Key::Enter);
+    assert_eq!(strip_display(&mut app), Display::Flex);
+    let notice = checkpoint_line(&mut app);
+    assert!(notice.starts_with("Checkpoint 1: "), "{notice}");
+    run_past_the_notice(&mut app);
+    assert_eq!(strip_display(&mut app), Display::None);
+    assert_eq!(checkpoint_line(&mut app), "");
+}

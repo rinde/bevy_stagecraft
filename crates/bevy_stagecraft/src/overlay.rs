@@ -1185,6 +1185,7 @@ fn update_caption(
     notice: Res<CheckpointNotice>,
     theme: Res<OverlayTheme>,
     descriptions: Res<TargetDescriptions>,
+    recorder: Option<Res<SessionRecorder>>,
     mut strip: Query<&mut Node, With<OverlayCaptionStrip>>,
     mut caption: Query<
         &mut Text,
@@ -1231,11 +1232,13 @@ fn update_caption(
             theme.pass_text
         }));
     }
-    let display = if step_text.is_empty() && checks_text.is_empty() && notice.shown.is_none() {
-        Display::None
-    } else {
-        Display::Flex
-    };
+    let naming = recorder.is_some_and(|recorder| recorder.naming().is_some());
+    let display =
+        if step_text.is_empty() && checks_text.is_empty() && notice.shown.is_none() && !naming {
+            Display::None
+        } else {
+            Display::Flex
+        };
     for node in &mut strip {
         node.map_unchanged(|node| &mut node.display)
             .set_if_neq(display);
