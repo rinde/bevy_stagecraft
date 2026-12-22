@@ -1,9 +1,8 @@
 # Recording a scenario from a session
 
 Use the app by hand and save what you did as a `.ron` scenario. `SessionPlugin`
-(added by `GalleryPlugin` for you) logs the real mouse and keyboard of the
-primary window against a frame counter at the fixed 1/60 s (touch is not
-recorded), so playback is
+(added by `GalleryPlugin` for you) logs the real mouse, keyboard and touch input
+of the primary window against a frame counter at the fixed 1/60 s, so playback is
 deterministic whatever frame rate the session ran at. Start and stop with the
 gallery's **Record** / **Stop recording** button (**New: empty world** starts a
 recording from the app's reset state with nothing selected, **New: current
@@ -75,6 +74,21 @@ and through `SessionHooks`:
     ],
 )
 ```
+
+## When the file cannot be written
+
+Stopping creates the output directory again if it is gone. If the file still
+cannot be written (a full disk, say), the session ends and nothing of it is
+lost: `session::stop` returns `SessionError::Unsaved` with the finished
+`SavedSession`, and `SessionRecorder::last` holds the same error after
+`request_stop`. Call `SavedSession::save` once the cause is fixed, or set its
+`path` first to write it elsewhere. A new session does not take its file name.
+A failed stop or start does not replace it in `last`; a later successful stop
+does. In the gallery, **Retry save** appears until the recording is written.
+
+Only the script is written again: files the setup put in the output directory
+when the recording started (a save file, a `.scene.ron`) do not come back if
+they were deleted, and do not follow a changed `path`.
 
 ## Suggested checks
 

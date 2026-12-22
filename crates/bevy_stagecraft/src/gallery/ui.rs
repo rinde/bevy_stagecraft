@@ -22,8 +22,8 @@ use bevy::{
     prelude::On,
     text::{FontSize, TextColor, TextFont},
     ui::{
-        AlignItems, BackgroundColor, BorderRadius, ComputedNode, FlexDirection, FlexWrap, Node,
-        Overflow, ScrollPosition, UiRect, UiTargetCamera, Val, px, widget::Text,
+        AlignItems, BackgroundColor, BorderRadius, ComputedNode, Display, FlexDirection, FlexWrap,
+        Node, Overflow, ScrollPosition, UiRect, UiTargetCamera, Val, px, widget::Text,
     },
     window::{
         Monitor, PrimaryMonitor, PrimaryWindow, Window, WindowPosition, WindowRef, WindowResolution,
@@ -97,6 +97,7 @@ pub(super) enum Control {
     Export,
     SaveAsSetup,
     Record,
+    RetrySave,
     NewEmpty,
     NewFromCurrent,
     Entry(usize),
@@ -193,6 +194,7 @@ fn control_text(control: Control, state: &GalleryState) -> String {
             "Record"
         }
         .into(),
+        Control::RetrySave => "Retry save".into(),
         Control::NewEmpty => "New: empty world".into(),
         Control::NewFromCurrent => "New: current state".into(),
         Control::Pick => if state.is_picking() {
@@ -265,6 +267,7 @@ const fn control_action(control: Control, state: &GalleryState) -> GalleryAction
                 GalleryAction::Record
             }
         }
+        Control::RetrySave => GalleryAction::RetrySave,
         Control::NewEmpty => GalleryAction::NewEmpty,
         Control::NewFromCurrent => GalleryAction::NewFromCurrent,
         Control::Entry(index) => GalleryAction::Select(index),
@@ -348,9 +351,9 @@ fn tag_button(parent: &mut ChildSpawnerCommands<'_>, tag: Option<String>, text: 
 fn tag_row_node(tags: &[String], state: &GalleryState) -> Node {
     Node {
         display: if tags.is_empty() && state.tag().is_none() {
-            bevy::ui::Display::None
+            Display::None
         } else {
-            bevy::ui::Display::Flex
+            Display::Flex
         },
         flex_wrap: FlexWrap::Wrap,
         column_gap: px(GAP),
@@ -463,6 +466,7 @@ fn spawn_controls(root: &mut ChildSpawnerCommands<'_>, state: &GalleryState, gal
         button(row, Control::Export, state);
         button(row, Control::SaveAsSetup, state);
         button(row, Control::Record, state);
+        button(row, Control::RetrySave, state);
         button(row, Control::NewEmpty, state);
         button(row, Control::NewFromCurrent, state);
         button(row, Control::Pick, state);
@@ -523,7 +527,10 @@ pub(super) fn spawn_window(
         .with_children(|root| {
             label(root, "Scenarios", TEXT);
             if recording_only {
-                row(root, |row| button(row, Control::Record, &state));
+                row(root, |row| {
+                    button(row, Control::Record, &state);
+                    button(row, Control::RetrySave, &state);
+                });
             } else {
                 spawn_controls(root, &state, &gallery);
             }
@@ -709,7 +716,7 @@ const fn is_disabled(control: Control, state: &GalleryState) -> bool {
 pub(super) fn style_controls(
     state: Res<GalleryState>,
     gallery: Res<Gallery>,
-    mut buttons: Query<(&Control, &mut BackgroundColor), Without<StaticShade>>,
+    mut buttons: Query<(&Control, &mut BackgroundColor, &mut Node), Without<StaticShade>>,
     mut tag_buttons: Query<(&TagButton, &mut BackgroundColor), Without<Control>>,
 ) {
     let tag = state.tag_in_force(&gallery);
@@ -723,7 +730,17 @@ pub(super) fn style_controls(
             color.0 = wanted;
         }
     }
-    for (control, mut color) in &mut buttons {
+    for (control, mut color, mut node) in &mut buttons {
+        if matches!(control, Control::RetrySave) {
+            let display = if state.unsaved().is_empty() {
+                Display::None
+            } else {
+                Display::Flex
+            };
+            if node.display != display {
+                node.display = display;
+            }
+        }
         let on = match control {
             Control::Play => state.is_playing(),
             Control::Speed(speed) => state.speed() == *speed,
@@ -769,6 +786,7 @@ pub(super) fn style_controls(
             | Control::Restart
             | Control::Export
             | Control::SaveAsSetup
+            | Control::RetrySave
             | Control::NewEmpty
             | Control::NewFromCurrent
             | Control::FormField(..) => false,
@@ -801,11 +819,7 @@ pub(super) fn filter_entries(
         })
     };
     let display_of = |shown: bool| {
-        if shown {
-            bevy::ui::Display::Flex
-        } else {
-            bevy::ui::Display::None
-        }
+        if shown { Display::Flex } else { Display::None }
     };
     for (control, mut node) in &mut entries {
         let Control::Entry(index) = control else {

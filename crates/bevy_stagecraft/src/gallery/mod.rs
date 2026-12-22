@@ -142,7 +142,7 @@ impl GalleryPlugin {
     }
 
     /// Shrinks the Scenarios window to [`RECORDING_WINDOW_SIZE`] and leaves it only the
-    /// Record / Stop recording button and the status line, so it can sit beside the app.
+    /// Record / Stop recording button (and Retry save after a failed write) and the status line.
     #[must_use]
     pub const fn with_recording_only(mut self) -> Self {
         self.recording_only = true;

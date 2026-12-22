@@ -2,6 +2,7 @@
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::disallowed_methods,
+    clippy::panic,
     reason = "tests may panic on a broken setup"
 )]
 
@@ -21,8 +22,8 @@ use bevy::{
 };
 use bevy_stagecraft::{
     AppSetup, AppTarget, AppView, Check, HeadlessPlugins, ReflectAppSetup, ReflectAppTarget,
-    ReflectAppView, Registry, ResolvedTarget, Scenario, Script, SessionPlugin, SessionRecorder,
-    Step, Target, WidgetRole,
+    ReflectAppView, Registry, ResolvedTarget, Scenario, Script, SessionError, SessionPlugin,
+    SessionRecorder, Step, Target, WidgetRole,
     script::{Setup, View},
     session::{self, SessionConfig},
 };
@@ -396,6 +397,107 @@ fn starting_twice_or_stopping_nothing_is_an_error_not_a_panic() {
     assert!(session::stop(app.world_mut()).is_err(), "nothing to stop");
     session::start(app.world_mut(), "one").expect("starts");
     assert!(session::start(app.world_mut(), "two").is_err());
+}
+
+#[test]
+fn a_directory_deleted_during_the_session_is_created_again() {
+    let dir = dir("session-dir-deleted");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "gone").expect("starts");
+    fs::remove_dir_all(&dir).expect("deleted");
+    let saved = session::stop(app.world_mut()).expect("saved");
+    assert!(saved.path.exists());
+}
+
+#[test]
+fn a_session_that_cannot_be_written_is_handed_back_and_saves_later() {
+    let dir = dir("session-unwritable");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "kept").expect("starts");
+    use_the_app(&mut app);
+    fs::remove_dir_all(&dir).expect("deleted");
+    fs::write(&dir, "in the way").expect("a file where the directory was");
+
+    let error = session::stop(app.world_mut()).expect_err("nowhere to write");
+    assert!(error.to_string().contains("cannot write"), "{error}");
+    let SessionError::Unsaved { session, .. } = &error else {
+        panic!("the session is handed back: {error:?}");
+    };
+    assert!(session.script.steps.contains(&Step::click()));
+    session.save().expect_err("still in the way");
+    assert!(!app.world().resource::<SessionRecorder>().is_recording());
+
+    // Neither a second stop nor a failed start may drop the only copy.
+    session::stop(app.world_mut()).expect_err("nothing to stop");
+    for request in [
+        SessionRecorder::request_stop,
+        |recorder: &mut SessionRecorder| {
+            recorder.request_start("kept");
+        },
+    ] {
+        request(&mut app.world_mut().resource_mut::<SessionRecorder>());
+        app.update();
+        assert_eq!(
+            app.world().resource::<SessionRecorder>().last(),
+            Some(&Err(error.clone()))
+        );
+    }
+
+    fs::remove_file(&dir).expect("out of the way");
+    session::start(app.world_mut(), "kept").expect("starts");
+    let next = session::stop(app.world_mut()).expect("saved");
+    assert_ne!(next.path, session.path, "a retry overwrites nothing");
+
+    session.save().expect("the retry writes it");
+    let text = fs::read_to_string(&session.path).expect("written");
+    let written = Script::from_ron(&text).expect("reads back");
+    assert_eq!(written.steps, session.script.steps);
+}
+
+#[test]
+fn what_is_still_held_at_stop_is_released_in_the_script() {
+    let dir = dir("session-held");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "held").expect("starts");
+    let ground = Vec2::new(500.0, 400.0);
+    real_move(&mut app, ground);
+    let window = primary(&mut app);
+    let press = MouseButtonInput {
+        button: MouseButton::Left,
+        state: ButtonState::Pressed,
+        window,
+    };
+    app.world_mut().write_message(press);
+    real_key(
+        &mut app,
+        KeyCode::ArrowUp,
+        Key::ArrowUp,
+        ButtonState::Pressed,
+    );
+    real_touch(&mut app, TouchPhase::Started, ground);
+    for _ in 0..60 {
+        app.update();
+    }
+    let steps = session::stop(app.world_mut()).expect("saved").script.steps;
+    let has = |wanted: fn(&Step) -> bool| steps.iter().any(wanted);
+    assert!(
+        has(|step| matches!(step, Step::Release(MouseButton::Left))),
+        "{steps:?}"
+    );
+    assert!(
+        has(|step| matches!(
+            step,
+            Step::KeyUp {
+                key: KeyCode::ArrowUp,
+                ..
+            }
+        )),
+        "{steps:?}"
+    );
+    assert!(
+        has(|step| matches!(step, Step::TouchUp { .. })),
+        "{steps:?}"
+    );
 }
 
 #[test]

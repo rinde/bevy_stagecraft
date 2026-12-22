@@ -148,6 +148,8 @@ pub enum GalleryAction {
     NewEmpty,
     NewFromCurrent,
     StopRecording,
+    /// Writes the recordings that stopping could not.
+    RetrySave,
     ToggleSuggestion(usize),
     ToggleCheckpointSuggestion {
         checkpoint: usize,
@@ -467,6 +469,7 @@ pub struct GalleryState {
     pub(crate) status: String,
     pub(crate) recording: Recording,
     pub(crate) suggestions: Option<Suggestions>,
+    pub(crate) unsaved: Vec<SavedSession>,
     pub(crate) picking: Picking,
     pub(crate) picked: Option<Picked>,
     pub(crate) revision: u32,
@@ -514,6 +517,7 @@ impl GalleryState {
             status: String::new(),
             recording: Recording::Off,
             suggestions: None,
+            unsaved: Vec::new(),
             picking: Picking::Off,
             picked: None,
             revision: 0,
@@ -672,6 +676,12 @@ impl GalleryState {
     #[must_use]
     pub const fn suggestions(&self) -> Option<&Suggestions> {
         self.suggestions.as_ref()
+    }
+
+    /// Recordings whose file could not be written, oldest first.
+    #[must_use]
+    pub fn unsaved(&self) -> &[SavedSession] {
+        &self.unsaved
     }
 
     #[must_use]

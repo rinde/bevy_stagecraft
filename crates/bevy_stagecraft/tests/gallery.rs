@@ -1267,6 +1267,46 @@ fn recording_can_be_started_and_stopped_without_the_buttons_and_reports_where_it
 }
 
 #[test]
+fn a_recording_that_cannot_be_written_is_saved_by_retry_save() {
+    let dir = fresh_dir("gallery-record-retry");
+    let mut app = recording_app(&dir);
+    let retry_shown = |app: &mut App| {
+        let button = button_entity(app, "Retry save");
+        app.world().get::<Node>(button).expect("a button").display != Display::None
+    };
+    app.update();
+    assert!(!retry_shown(&mut app), "nothing to retry yet");
+
+    ask(&mut app, GalleryAction::Record);
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::write(&dir, "in the way").expect("a file where the directory was");
+    ask(&mut app, GalleryAction::StopRecording);
+    ask(&mut app, GalleryAction::RetrySave);
+    app.update();
+    let state = app.world().resource::<GalleryState>();
+    assert_eq!(state.unsaved().len(), 1);
+    assert!(state.suggestions().is_none());
+    assert!(state.status().contains("Retry save"), "{}", state.status());
+    let path = state.unsaved().first().expect("kept").path.clone();
+    assert!(retry_shown(&mut app));
+
+    std::fs::remove_file(&dir).expect("out of the way");
+    let second = scenarios_window(&mut app);
+    let retry = center_of_button_with(&mut app, "Retry save");
+    real_move(&mut app, second, retry);
+    app.update();
+    app.update();
+    real_click(&mut app, second);
+    app.update();
+    let state = app.world().resource::<GalleryState>();
+    assert_eq!(state.unsaved(), []);
+    assert!(state.suggestions().is_some(), "the checklist appears");
+    assert!(state.status().starts_with("Saved"), "{}", state.status());
+    assert!(path.exists());
+    assert!(!retry_shown(&mut app));
+}
+
+#[test]
 fn a_failing_capture_leaves_the_gallery_as_it_was() {
     let dir = fresh_dir("gallery-record-fails");
     let mut app = recording_app(&dir);
