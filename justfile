@@ -46,12 +46,12 @@ unused-deps:
 deny:
     cargo deny check
 
-# Build each feature combination that matters: none, record, gallery, all.
+# Build each feature combination that matters: none, record, gallery, all; warnings denied.
 features:
-    cargo check --workspace --all-targets --no-default-features
-    cargo check --workspace --all-targets --no-default-features --features record
-    cargo check --workspace --all-targets --no-default-features --features gallery
-    cargo check --workspace --all-targets --all-features
+    CARGO_BUILD_WARNINGS=deny cargo check --workspace --all-targets --no-default-features
+    CARGO_BUILD_WARNINGS=deny cargo check --workspace --all-targets --no-default-features --features record
+    CARGO_BUILD_WARNINGS=deny cargo check --workspace --all-targets --no-default-features --features gallery
+    CARGO_BUILD_WARNINGS=deny cargo check --workspace --all-targets --all-features
 
 # Run the GPU tests on whatever backend wgpu picks. Needs a display.
 test-gpu:

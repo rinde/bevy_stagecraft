@@ -10,7 +10,7 @@
 | `just lint`        | Format check, clippy, rustdoc, warnings denied  | `cargo fmt --all -- --check`, `cargo clippy ... -- -D warnings`, `cargo doc ...`  |
 | `just fmt`         | Format in place                                 | `cargo fmt --all`                                                                 |
 | `just doc`         | Rustdoc, warnings denied                        | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --document-private-items` |
-| `just features`    | Check none, `record`, `gallery`, all features   | `cargo check --workspace --all-targets --no-default-features [--features ...]`    |
+| `just features`    | Check each feature set, warnings denied         | `CARGO_BUILD_WARNINGS=deny cargo check --workspace --all-targets [feature flags]` |
 | `just unused-deps` | Fail on unused dependencies                     | `cargo machete --with-metadata`                                                   |
 | `just deny`        | Licenses, advisories, bans                      | `cargo deny check`                                                                |
 | `just test-gpu`    | Tests needing a GPU, on the backend wgpu picks (needs a display) | `cargo test --workspace --features record gpu -- --include-ignored` |

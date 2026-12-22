@@ -5,8 +5,9 @@ use alloc::{string::String, vec::Vec};
 use core::fmt;
 use std::{fs, path::Path, path::PathBuf};
 
+#[cfg(feature = "record")]
+use bevy::camera::visibility::Visibility;
 use bevy::{
-    camera::visibility::Visibility,
     ecs::{entity::Entity, resource::Resource, world::World},
     math::{Affine2, UVec2, Vec2},
     ui::{ComputedNode, UiGlobalTransform},
@@ -277,7 +278,9 @@ enum Phase {
     #[default]
     Idle,
     Wanted,
+    #[cfg(feature = "record")]
     Requested,
+    #[cfg(feature = "record")]
     Ready(Result<Picture, String>),
 }
 
@@ -289,6 +292,7 @@ pub(crate) struct Pictures {
     token: u32,
     waited: u32,
     judgements: Vec<(Check, Judgement)>,
+    #[cfg(feature = "record")]
     hidden: Vec<(Entity, Visibility)>,
 }
 
@@ -305,6 +309,31 @@ impl Pictures {
         self.phase = Phase::Wanted;
     }
 
+    fn advance(&mut self) -> Option<Result<Picture, String>> {
+        match core::mem::take(&mut self.phase) {
+            Phase::Idle => {
+                self.want();
+                None
+            }
+            #[cfg(feature = "record")]
+            Phase::Ready(picture) => Some(picture),
+            waiting => {
+                self.waited += 1;
+                if self.waited > MAX_PICTURE_FRAMES {
+                    return Some(Err(format!(
+                        "no picture came back after {MAX_PICTURE_FRAMES} frames: is there a \
+                         (software) Vulkan driver, and is WGPU_BACKEND set?"
+                    )));
+                }
+                self.phase = waiting;
+                None
+            }
+        }
+    }
+}
+
+#[cfg(feature = "record")]
+impl Pictures {
     pub(crate) fn begin_taking(&mut self) -> Option<u32> {
         matches!(self.phase, Phase::Wanted).then(|| {
             self.phase = Phase::Requested;
@@ -329,27 +358,6 @@ impl Pictures {
 
     pub(crate) fn take_hidden(&mut self) -> Vec<(Entity, Visibility)> {
         core::mem::take(&mut self.hidden)
-    }
-
-    fn advance(&mut self) -> Option<Result<Picture, String>> {
-        match core::mem::take(&mut self.phase) {
-            Phase::Idle => {
-                self.want();
-                None
-            }
-            Phase::Ready(picture) => Some(picture),
-            waiting => {
-                self.waited += 1;
-                if self.waited > MAX_PICTURE_FRAMES {
-                    return Some(Err(format!(
-                        "no picture came back after {MAX_PICTURE_FRAMES} frames: is there a \
-                         (software) Vulkan driver, and is WGPU_BACKEND set?"
-                    )));
-                }
-                self.phase = waiting;
-                None
-            }
-        }
     }
 }
 
@@ -717,41 +725,6 @@ mod tests {
 
     const LAYOUT_FRAMES: u8 = 3;
 
-    fn requested(pictures: &mut Pictures) -> u32 {
-        assert!(pictures.advance().is_none(), "asks for a picture");
-        pictures.begin_taking().unwrap_or_else(|| {
-            unreachable!("a picture was just asked for");
-        })
-    }
-
-    #[test]
-    fn a_picture_for_an_earlier_request_is_dropped() {
-        let mut pictures = Pictures::default();
-        let stopped = requested(&mut pictures);
-        pictures.reset();
-        let current = requested(&mut pictures);
-        let picture = |shade| Ok(Picture::filled(1, 1, [shade; 4]));
-
-        pictures.deliver(stopped, picture(1));
-        assert!(pictures.advance().is_none(), "the late one is not taken");
-        pictures.deliver(current, picture(2));
-        assert_eq!(pictures.advance(), Some(picture(2)));
-    }
-
-    #[test]
-    fn a_picture_that_never_comes_back_is_given_up_on() {
-        let mut pictures = Pictures::default();
-        requested(&mut pictures);
-        for frame in 1..=MAX_PICTURE_FRAMES {
-            assert!(pictures.advance().is_none(), "gave up after {frame} frames");
-        }
-        let gave_up = pictures.advance();
-        assert!(
-            matches!(&gave_up, Some(Err(message)) if message.contains("no picture came back")),
-            "{gave_up:?}"
-        );
-    }
-
     #[test]
     fn a_quarter_turn_swaps_the_width_and_height_of_the_crop() {
         let turned =
@@ -1112,6 +1085,41 @@ mod flow {
             .insert_resource(Paint(color))
             .add_systems(Last, fake_renderer.after(ScenarioSystems::Trace));
         scenario.run_in(&mut app)
+    }
+
+    fn requested(pictures: &mut Pictures) -> u32 {
+        assert!(pictures.advance().is_none(), "asks for a picture");
+        pictures.begin_taking().unwrap_or_else(|| {
+            unreachable!("a picture was just asked for");
+        })
+    }
+
+    #[test]
+    fn a_picture_for_an_earlier_request_is_dropped() {
+        let mut pictures = Pictures::default();
+        let stopped = requested(&mut pictures);
+        pictures.reset();
+        let current = requested(&mut pictures);
+        let picture = |shade| Ok(Picture::filled(1, 1, [shade; 4]));
+
+        pictures.deliver(stopped, picture(1));
+        assert!(pictures.advance().is_none(), "the late one is not taken");
+        pictures.deliver(current, picture(2));
+        assert_eq!(pictures.advance(), Some(picture(2)));
+    }
+
+    #[test]
+    fn a_picture_that_never_comes_back_is_given_up_on() {
+        let mut pictures = Pictures::default();
+        requested(&mut pictures);
+        for frame in 1..=MAX_PICTURE_FRAMES {
+            assert!(pictures.advance().is_none(), "gave up after {frame} frames");
+        }
+        let gave_up = pictures.advance();
+        assert!(
+            matches!(&gave_up, Some(Err(message)) if message.contains("no picture came back")),
+            "{gave_up:?}"
+        );
     }
 
     #[test]
