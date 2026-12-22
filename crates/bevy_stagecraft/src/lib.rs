@@ -68,7 +68,7 @@ pub use overlay::{
 };
 pub use player::{
     CheckKind, CheckRecord, Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport,
-    ScenarioSystems, StepRecord,
+    ScenarioStatus, ScenarioSystems, StepRecord,
 };
 pub use probe::Probe;
 #[cfg(feature = "record")]

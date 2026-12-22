@@ -28,9 +28,9 @@ use bevy_stagecraft::gallery::GalleryPhase;
 use bevy_stagecraft::{
     AppSetup, Check, Gallery, GalleryAction, GalleryEntry, GalleryPlugin, GalleryRunReport,
     GalleryState, GalleryTab, HeadlessPlugins, Measure, NoiseFilter, NoisePreset, Outcome, Probe,
-    RECORDING_WINDOW_SIZE, ReflectAppSetup, Registry, Scenario, ScenarioPlayer, ScenarioResult,
-    ScenariosCamera, ScenariosWindow, Script, SessionHooks, Speed, Step, Target, TraceWorld,
-    Variant, WidgetRole,
+    RECORDING_WINDOW_SIZE, ReflectAppSetup, Registry, Scenario, ScenarioOutcome, ScenarioPlayer,
+    ScenarioResult, ScenariosCamera, ScenariosWindow, Script, SessionHooks, Speed, Step, Target,
+    TraceWorld, Variant, WidgetRole,
     overlay::{
         OverlayCheckpointFlash, OverlayFinger, OverlayPickOutline, OverlayRoot, OverlayTouchMark,
         PickHighlight,
@@ -1719,6 +1719,52 @@ fn running_everything_counts_a_failed_setup_as_a_failure() {
             .iter()
             .any(|line| line.contains("the save is gone"))
     }));
+}
+
+#[test]
+fn a_should_fail_scenario_passes_in_the_gallery_only_by_a_failed_step_or_check() {
+    let broken = Scenario::new("broken")
+        .app_setup(GallerySetup::Lost)
+        .window_size(640, 480);
+    let refused = Scenario::new("refused")
+        .setup(spawn_app)
+        .step(Step::move_to(Target::screen(Vec2::splat(10.0))));
+    let bug = never_satisfied();
+    let fixed = adds(2);
+    let scenarios = [broken, refused, bug, fixed].map(|scenario| scenario.should_fail("issue 7"));
+    let gallery = Gallery::new()
+        .group("All", scenarios)
+        .variants([Variant::new("narrow").window_size(800, 600)]);
+    let mut app = app_with(
+        GalleryPlugin::new(gallery)
+            .with_reset(reset_app)
+            .with_run_all(),
+    );
+    run_until(&mut app, 2_000, |world| {
+        world.contains_resource::<GalleryRunReport>()
+    });
+    let report = app.world().resource::<GalleryRunReport>();
+    let failed: Vec<bool> = report
+        .outcomes
+        .iter()
+        .map(ScenarioOutcome::failed)
+        .collect();
+    assert_eq!(failed, [true, true, false, true], "{}", report.summary());
+    let summary = report.summary();
+    assert!(summary.contains("the save is gone"), "{summary}");
+    assert!(summary.contains("Screen"), "{summary}");
+    assert!(summary.contains("remove should_fail"), "{summary}");
+    let state = app.world().resource::<GalleryState>();
+    let results: Vec<_> = (0..4).map(|index| state.result(index)).collect();
+    assert_eq!(
+        results,
+        [
+            Some(ScenarioResult::Failed),
+            Some(ScenarioResult::Failed),
+            Some(ScenarioResult::Passed),
+            Some(ScenarioResult::Failed),
+        ]
+    );
 }
 
 #[test]

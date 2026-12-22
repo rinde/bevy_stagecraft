@@ -28,7 +28,7 @@ use crate::{
     check::{Check, suggest::NoiseFilter},
     extension::Setup,
     input::SyntheticInput,
-    player::{ScenarioPlayer, ScenarioReport, advance_world},
+    player::{ScenarioPlayer, ScenarioReport, ScenarioStatus, advance_world},
     save,
     scenario::Scenario,
     script::check_scale_factor,
@@ -807,18 +807,18 @@ fn run_frames(world: &mut World, state: &mut GalleryState) {
         _ => {}
     }
     if !active {
-        let passed = world
-            .get_resource::<ScenarioReport>()
-            .is_some_and(ScenarioReport::passed);
         if let Some(index) = state.selected {
-            let flipped = world
+            let should_fail = world
                 .get_resource::<Gallery>()
                 .and_then(|gallery| gallery.get(index))
                 .is_some_and(|entry| entry.scenario.should_fail_reason().is_some());
-            let result = if passed == flipped {
-                ScenarioResult::Failed
-            } else {
+            let passed = world
+                .get_resource::<ScenarioReport>()
+                .is_some_and(|report| report.status(should_fail).is_success());
+            let result = if passed {
                 ScenarioResult::Passed
+            } else {
+                ScenarioResult::Failed
             };
             state.results.insert((index, state.variant), result);
         }
@@ -858,23 +858,24 @@ fn record_outcome(world: &World, state: &mut GalleryState) {
     let Some(report) = world.get_resource::<ScenarioReport>() else {
         return;
     };
-    let mut failures = report.failures();
-    if failures.is_empty() && !report.passed() {
-        failures.push("the scenario did not finish".into());
-    }
     let should_fail = state
         .selected
         .and_then(|index| world.get_resource::<Gallery>()?.get(index))
         .and_then(|entry| entry.scenario.should_fail_reason());
-    if let Some(reason) = should_fail {
-        failures = if report.passed() {
-            vec![format!(
-                "expected to fail ({reason}) but passed: remove should_fail"
-            )]
-        } else {
-            Vec::new()
-        };
-    }
+    let failures = match report.status(should_fail.is_some()) {
+        ScenarioStatus::Passed | ScenarioStatus::FailedAsExpected => Vec::new(),
+        ScenarioStatus::PassedUnexpectedly => should_fail
+            .iter()
+            .map(|reason| format!("expected to fail ({reason}) but passed: remove should_fail"))
+            .collect(),
+        ScenarioStatus::Failed => {
+            let mut failures = report.failures();
+            if failures.is_empty() {
+                failures.push("the scenario did not finish".into());
+            }
+            failures
+        }
+    };
     if let Some(run) = state.run_all.as_mut() {
         run.outcomes.push(ScenarioOutcome {
             name: report.name.clone(),

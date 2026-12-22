@@ -79,6 +79,22 @@ pub struct CheckRecord {
     pub outcome: Outcome,
 }
 
+/// What a [`ScenarioReport`] means for a scenario that should or should not fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScenarioStatus {
+    Passed,
+    Failed,
+    FailedAsExpected,
+    PassedUnexpectedly,
+}
+
+impl ScenarioStatus {
+    #[must_use]
+    pub const fn is_success(self) -> bool {
+        matches!(self, Self::Passed | Self::FailedAsExpected)
+    }
+}
+
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct ScenarioReport {
     pub name: String,
@@ -102,6 +118,28 @@ impl ScenarioReport {
                 .checks
                 .iter()
                 .any(|record| matches!(record.outcome, Outcome::Fail(_)))
+    }
+
+    /// Only a failed step or check of a finished run is an expected failure.
+    #[must_use]
+    pub fn status(&self, should_fail: bool) -> ScenarioStatus {
+        match (self.passed(), should_fail) {
+            (true, false) => ScenarioStatus::Passed,
+            (true, true) => ScenarioStatus::PassedUnexpectedly,
+            (false, true) if self.failed_in_the_run() => ScenarioStatus::FailedAsExpected,
+            (false, _) => ScenarioStatus::Failed,
+        }
+    }
+
+    fn failed_in_the_run(&self) -> bool {
+        self.finished
+            && self.setup_failure.is_none()
+            && self
+                .steps
+                .iter()
+                .map(|record| &record.outcome)
+                .chain(self.checks.iter().map(|record| &record.outcome))
+                .any(|outcome| matches!(outcome, Outcome::Fail(_)))
     }
 
     #[must_use]

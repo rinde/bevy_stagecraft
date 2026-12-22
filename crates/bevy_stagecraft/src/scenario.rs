@@ -651,8 +651,8 @@ impl Scenario {
         self
     }
 
-    /// Passes only if it fails; a run that passes is reported as a failure, so a fixed bug is
-    /// noticed.
+    /// Passes only if a step or check fails; a run that passes is reported as a failure, so a
+    /// fixed bug is noticed.
     #[must_use]
     pub fn should_fail(mut self, reason: impl Into<String>) -> Self {
         self.should_fail = Some(reason.into());

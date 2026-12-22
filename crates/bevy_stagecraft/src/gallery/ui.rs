@@ -39,7 +39,7 @@ use super::{
 use crate::{
     check::{Check, pick::Picked, suggest::SnapshotChange},
     overlay::{OverlayTheme, TargetDescriptions, describe_step},
-    player::{CheckKind, Outcome, ScenarioPlayer, ScenarioReport},
+    player::{CheckKind, Outcome, ScenarioPlayer, ScenarioReport, ScenarioStatus},
     scenario::{Scenario, Step, flatten, with_group_path},
     targets::NotUnderTest,
     trace::{ScenarioTrace, StepView, TargetTrace, TraceCaptured, TraceCheck, step_title},
@@ -849,8 +849,14 @@ fn status_text(state: &GalleryState, report: &ScenarioReport, gallery: &Gallery)
             GalleryPhase::Idle | GalleryPhase::Settling(_) => "starting",
             GalleryPhase::Running if state.is_playing() => "playing",
             GalleryPhase::Running => "paused",
-            GalleryPhase::Finished(_) if report.passed() => "finished, passed",
-            GalleryPhase::Finished(_) => "finished, failed",
+            GalleryPhase::Finished(_) => {
+                match report.status(entry.scenario.should_fail_reason().is_some()) {
+                    ScenarioStatus::Passed => "finished, passed",
+                    ScenarioStatus::Failed => "finished, failed",
+                    ScenarioStatus::FailedAsExpected => "finished, failed as expected",
+                    ScenarioStatus::PassedUnexpectedly => "finished, passed unexpectedly",
+                }
+            }
         }
     };
     let name = gallery.variant(state.variant()).map_or_else(
