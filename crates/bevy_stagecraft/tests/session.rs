@@ -2,6 +2,7 @@
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::disallowed_methods,
+    clippy::panic,
     reason = "tests may panic on a broken setup"
 )]
 
@@ -21,8 +22,8 @@ use bevy::{
 };
 use bevy_stagecraft::{
     AppSetup, AppTarget, AppView, Check, HeadlessPlugins, ReflectAppSetup, ReflectAppTarget,
-    ReflectAppView, Registry, ResolvedTarget, Scenario, Script, SessionPlugin, SessionRecorder,
-    Step, Target, WidgetRole,
+    ReflectAppView, Registry, ResolvedTarget, Scenario, Script, SessionError, SessionPlugin,
+    SessionRecorder, Step, Target, WidgetRole,
     script::{Setup, View},
     session::{self, SessionConfig},
 };
@@ -396,6 +397,151 @@ fn starting_twice_or_stopping_nothing_is_an_error_not_a_panic() {
     assert!(session::stop(app.world_mut()).is_err(), "nothing to stop");
     session::start(app.world_mut(), "one").expect("starts");
     assert!(session::start(app.world_mut(), "two").is_err());
+}
+
+#[test]
+fn a_directory_deleted_during_the_session_is_created_again() {
+    let dir = dir("session-dir-deleted");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "gone").expect("starts");
+    fs::remove_dir_all(&dir).expect("deleted");
+    let saved = session::stop(app.world_mut()).expect("saved");
+    assert!(saved.path.exists());
+}
+
+#[test]
+fn a_session_that_cannot_be_written_is_handed_back_and_saves_later() {
+    let dir = dir("session-unwritable");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "kept").expect("starts");
+    use_the_app(&mut app);
+    fs::remove_dir_all(&dir).expect("deleted");
+    fs::write(&dir, "in the way").expect("a file where the directory was");
+
+    let error = session::stop(app.world_mut()).expect_err("nowhere to write");
+    assert!(error.to_string().contains("cannot write"), "{error}");
+    let SessionError::Unsaved { session, .. } = &error else {
+        panic!("the session is handed back: {error:?}");
+    };
+    assert!(session.script.steps.contains(&Step::click()));
+    session.save().expect_err("still in the way");
+    assert!(!app.world().resource::<SessionRecorder>().is_recording());
+
+    let recorder = app.world().resource::<SessionRecorder>();
+    assert_eq!(recorder.unsaved(), [(**session).clone()]);
+    assert_eq!(recorder.last(), Some(&Err(error.clone())));
+
+    fs::remove_file(&dir).expect("out of the way");
+    session::start(app.world_mut(), "kept").expect("starts");
+    let next = session::stop(app.world_mut()).expect("saved");
+    assert_ne!(next.path, session.path, "a retry overwrites nothing");
+
+    session.save().expect("the retry writes it");
+    let text = fs::read_to_string(&session.path).expect("written");
+    let written = Script::from_ron(&text).expect("reads back");
+    assert_eq!(written.steps, session.script.steps);
+}
+
+fn stop_with_nowhere_to_write(app: &mut App, dir: &std::path::Path, name: &str) {
+    session::start(app.world_mut(), name).expect("starts");
+    fs::remove_dir_all(dir).expect("deleted");
+    fs::write(dir, "in the way").expect("a file where the directory was");
+    app.world_mut()
+        .resource_mut::<SessionRecorder>()
+        .request_stop();
+    app.update();
+}
+
+#[test]
+fn every_unwritten_session_is_kept_until_it_is_written() {
+    let dir = dir("session-unwritable-twice");
+    let mut app = app(&dir);
+    for name in ["first", "second"] {
+        stop_with_nowhere_to_write(&mut app, &dir, name);
+        fs::remove_file(&dir).expect("out of the way");
+    }
+    fs::write(&dir, "in the way").expect("a file where the directory was");
+    let names = |app: &App| -> Vec<String> {
+        let unsaved = app.world().resource::<SessionRecorder>().unsaved();
+        unsaved.iter().map(|s| s.script.name.clone()).collect()
+    };
+    assert_eq!(names(&app), ["first", "second"]);
+
+    // A later failed start is reported, and drops nothing.
+    app.world_mut()
+        .resource_mut::<SessionRecorder>()
+        .request_start("third");
+    app.update();
+    let recorder = app.world().resource::<SessionRecorder>();
+    let last = recorder.last().expect("reported");
+    assert!(
+        matches!(last, Err(SessionError::Failed(reason)) if reason.contains("cannot create")),
+        "{last:?}"
+    );
+
+    let (written, result) = app
+        .world_mut()
+        .resource_mut::<SessionRecorder>()
+        .save_unsaved();
+    result.expect_err("still in the way");
+    assert_eq!(written, []);
+    assert_eq!(names(&app), ["first", "second"]);
+
+    fs::remove_file(&dir).expect("out of the way");
+    let (written, result) = app
+        .world_mut()
+        .resource_mut::<SessionRecorder>()
+        .save_unsaved();
+    result.expect("written");
+    assert!(written.iter().all(|session| session.path.exists()));
+    assert_eq!(written.len(), 2);
+    assert_eq!(names(&app), Vec::<String>::new());
+}
+
+#[test]
+fn what_is_still_held_at_stop_is_released_in_the_script() {
+    let dir = dir("session-held");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "held").expect("starts");
+    let ground = Vec2::new(500.0, 400.0);
+    real_move(&mut app, ground);
+    let window = primary(&mut app);
+    let press = MouseButtonInput {
+        button: MouseButton::Left,
+        state: ButtonState::Pressed,
+        window,
+    };
+    app.world_mut().write_message(press);
+    real_key(
+        &mut app,
+        KeyCode::ArrowUp,
+        Key::ArrowUp,
+        ButtonState::Pressed,
+    );
+    real_touch(&mut app, TouchPhase::Started, ground);
+    for _ in 0..60 {
+        app.update();
+    }
+    let steps = session::stop(app.world_mut()).expect("saved").script.steps;
+    let has = |wanted: fn(&Step) -> bool| steps.iter().any(wanted);
+    assert!(
+        has(|step| matches!(step, Step::Release(MouseButton::Left))),
+        "{steps:?}"
+    );
+    assert!(
+        has(|step| matches!(
+            step,
+            Step::KeyUp {
+                key: KeyCode::ArrowUp,
+                ..
+            }
+        )),
+        "{steps:?}"
+    );
+    assert!(
+        has(|step| matches!(step, Step::TouchUp { .. })),
+        "{steps:?}"
+    );
 }
 
 #[test]

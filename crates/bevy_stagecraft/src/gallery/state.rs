@@ -148,6 +148,8 @@ pub enum GalleryAction {
     NewEmpty,
     NewFromCurrent,
     StopRecording,
+    /// Writes [`SessionRecorder::unsaved`](crate::SessionRecorder::unsaved).
+    RetrySave,
     ToggleSuggestion(usize),
     ToggleCheckpointSuggestion {
         checkpoint: usize,
