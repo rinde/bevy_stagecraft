@@ -712,7 +712,7 @@ impl Scenario {
     }
 
     /// The window keeps its logical size. A value that is not finite and above zero is refused
-    /// when a script holding it loads, and ignored by the headless app.
+    /// when a script holding it loads, and is a setup failure when the scenario plays.
     #[must_use]
     pub const fn scale_factor(mut self, scale_factor: f32) -> Self {
         self.scale_factor = Some(scale_factor);

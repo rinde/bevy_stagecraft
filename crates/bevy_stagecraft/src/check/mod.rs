@@ -605,11 +605,7 @@ impl Check {
     pub(crate) fn problem(&self, types: &TypeRegistry) -> Result<(), Problem> {
         match self {
             Self::Count { with, is } => {
-                if with.is_empty() {
-                    return Err(Problem::Other(
-                        "a count needs at least one component".into(),
-                    ));
-                }
+                self.shape_problem().map_err(Problem::Other)?;
                 for name in with {
                     find_type(types, name, Role::Counted)?;
                 }
@@ -639,6 +635,12 @@ impl Check {
 
     pub(crate) fn shape_problem(&self) -> Result<(), String> {
         match self {
+            Self::Count { with, .. } if with.is_empty() => {
+                Err("a count needs at least one component".into())
+            }
+            Self::Count { is, .. } => {
+                reflect::check_count_bounds(is).map_err(|problem| problem.message())
+            }
             Self::Tree { matches, .. } => tree::parse(matches).map(|_| ()),
             Self::Screenshot {
                 name, tolerance, ..
@@ -647,6 +649,19 @@ impl Check {
                 .map_or(Ok(()), Err),
             _ => Ok(()),
         }
+    }
+
+    /// A field's bounds compare only as its own type, so unlike [`Self::shape_problem`] this
+    /// needs the registry.
+    pub(crate) fn bounds_problem(&self, types: &TypeRegistry) -> Result<(), String> {
+        let (path, is, role) = match self {
+            Self::Resource { path, is, .. } => (path, is, Role::Resource),
+            Self::Component { path, is, .. } => (path, is, Role::Component),
+            _ => return Ok(()),
+        };
+        field_registration(types, path, role).map_or(Ok(()), |field| {
+            reflect::check_bounds(types, field, is).map_err(|problem| problem.message())
+        })
     }
 
     pub(crate) fn has_screenshot(&self) -> bool {

@@ -19,9 +19,9 @@ Check::within(30, Check::shows("Saved"))             // waits up to 30 frames
 ```
 
 - Comparisons are `eq`, `ne`, `lt`, `le`, `gt`, `ge` and `between` (both ends
-  included; a file whose low end is above its high end is refused when it loads);
-  a failure says what was found: `count of `Ghost` is 2, expected
-  1`.
+  included; a low end above the high end is refused when a file loads, and is a
+  setup failure in a Rust scenario); a failure says what was found: `count of
+  `Ghost` is 2, expected 1`.
 - Types must be registered in the app (`app.register_type::<T>()`, or Bevy's
   automatic registration); `Resource` and `Component` need
   `#[reflect(Resource)]` or `#[reflect(Component)]`, and `InState` needs
