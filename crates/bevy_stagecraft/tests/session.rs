@@ -427,21 +427,9 @@ fn a_session_that_cannot_be_written_is_handed_back_and_saves_later() {
     session.save().expect_err("still in the way");
     assert!(!app.world().resource::<SessionRecorder>().is_recording());
 
-    // Neither a second stop nor a failed start may drop the only copy.
-    session::stop(app.world_mut()).expect_err("nothing to stop");
-    for request in [
-        SessionRecorder::request_stop,
-        |recorder: &mut SessionRecorder| {
-            recorder.request_start("kept");
-        },
-    ] {
-        request(&mut app.world_mut().resource_mut::<SessionRecorder>());
-        app.update();
-        assert_eq!(
-            app.world().resource::<SessionRecorder>().last(),
-            Some(&Err(error.clone()))
-        );
-    }
+    let recorder = app.world().resource::<SessionRecorder>();
+    assert_eq!(recorder.unsaved(), [(**session).clone()]);
+    assert_eq!(recorder.last(), Some(&Err(error.clone())));
 
     fs::remove_file(&dir).expect("out of the way");
     session::start(app.world_mut(), "kept").expect("starts");
@@ -452,6 +440,62 @@ fn a_session_that_cannot_be_written_is_handed_back_and_saves_later() {
     let text = fs::read_to_string(&session.path).expect("written");
     let written = Script::from_ron(&text).expect("reads back");
     assert_eq!(written.steps, session.script.steps);
+}
+
+fn stop_with_nowhere_to_write(app: &mut App, dir: &std::path::Path, name: &str) {
+    session::start(app.world_mut(), name).expect("starts");
+    fs::remove_dir_all(dir).expect("deleted");
+    fs::write(dir, "in the way").expect("a file where the directory was");
+    app.world_mut()
+        .resource_mut::<SessionRecorder>()
+        .request_stop();
+    app.update();
+}
+
+#[test]
+fn every_unwritten_session_is_kept_until_it_is_written() {
+    let dir = dir("session-unwritable-twice");
+    let mut app = app(&dir);
+    for name in ["first", "second"] {
+        stop_with_nowhere_to_write(&mut app, &dir, name);
+        fs::remove_file(&dir).expect("out of the way");
+    }
+    fs::write(&dir, "in the way").expect("a file where the directory was");
+    let names = |app: &App| -> Vec<String> {
+        let unsaved = app.world().resource::<SessionRecorder>().unsaved();
+        unsaved.iter().map(|s| s.script.name.clone()).collect()
+    };
+    assert_eq!(names(&app), ["first", "second"]);
+
+    // A later failed start is reported, and drops nothing.
+    app.world_mut()
+        .resource_mut::<SessionRecorder>()
+        .request_start("third");
+    app.update();
+    let recorder = app.world().resource::<SessionRecorder>();
+    let last = recorder.last().expect("reported");
+    assert!(
+        matches!(last, Err(SessionError::Failed(reason)) if reason.contains("cannot create")),
+        "{last:?}"
+    );
+
+    let (written, result) = app
+        .world_mut()
+        .resource_mut::<SessionRecorder>()
+        .save_unsaved();
+    result.expect_err("still in the way");
+    assert_eq!(written, []);
+    assert_eq!(names(&app), ["first", "second"]);
+
+    fs::remove_file(&dir).expect("out of the way");
+    let (written, result) = app
+        .world_mut()
+        .resource_mut::<SessionRecorder>()
+        .save_unsaved();
+    result.expect("written");
+    assert!(written.iter().all(|session| session.path.exists()));
+    assert_eq!(written.len(), 2);
+    assert_eq!(names(&app), Vec::<String>::new());
 }
 
 #[test]

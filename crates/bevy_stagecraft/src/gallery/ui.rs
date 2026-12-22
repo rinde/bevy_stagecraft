@@ -41,6 +41,7 @@ use crate::{
     overlay::{OverlayTheme, TargetDescriptions, describe_step},
     player::{CheckKind, Outcome, ScenarioPlayer, ScenarioReport, ScenarioStatus},
     scenario::{Scenario, Step, flatten, with_group_path},
+    session::SessionRecorder,
     targets::NotUnderTest,
     trace::{ScenarioTrace, StepView, TargetTrace, TraceCaptured, TraceCheck, step_title},
 };
@@ -716,6 +717,7 @@ const fn is_disabled(control: Control, state: &GalleryState) -> bool {
 pub(super) fn style_controls(
     state: Res<GalleryState>,
     gallery: Res<Gallery>,
+    recorder: Option<Res<SessionRecorder>>,
     mut buttons: Query<(&Control, &mut BackgroundColor, &mut Node), Without<StaticShade>>,
     mut tag_buttons: Query<(&TagButton, &mut BackgroundColor), Without<Control>>,
 ) {
@@ -732,10 +734,13 @@ pub(super) fn style_controls(
     }
     for (control, mut color, mut node) in &mut buttons {
         if matches!(control, Control::RetrySave) {
-            let display = if state.unsaved().is_empty() {
-                Display::None
-            } else {
+            let unsaved = recorder
+                .as_ref()
+                .is_some_and(|recorder| !recorder.unsaved().is_empty());
+            let display = if unsaved {
                 Display::Flex
+            } else {
+                Display::None
             };
             if node.display != display {
                 node.display = display;

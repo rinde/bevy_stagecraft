@@ -81,10 +81,14 @@ Stopping creates the output directory again if it is gone. If the file still
 cannot be written (a full disk, say), the session ends and nothing of it is
 lost: `session::stop` returns `SessionError::Unsaved` with the finished
 `SavedSession`, and `SessionRecorder::last` holds the same error after
-`request_stop`. Call `SavedSession::save` once the cause is fixed, or set its
-`path` first to write it elsewhere. A new session does not take its file name.
-A failed stop or start does not replace it in `last`; a later successful stop
-does. In the gallery, **Retry save** appears until the recording is written.
+`request_stop`. The recorder also keeps every such session in
+`SessionRecorder::unsaved`, whatever happens later. Once the cause is fixed,
+`save_unsaved` writes them; to write elsewhere, `take_unsaved`, set `path` and
+call `SavedSession::save`. A new session does not take their file names.
+
+In the gallery, **Retry save** appears until all are written and then lists the
+suggested checks of the newest one. Pressed while another recording is on, it
+writes the files but lists no checks, then or later.
 
 Only the script is written again: files the setup put in the output directory
 when the recording started (a save file, a `.scene.ron`) do not come back if

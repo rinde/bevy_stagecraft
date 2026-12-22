@@ -270,7 +270,8 @@ pub struct SessionRecorder {
     active: Option<Active>,
     request: Option<Request>,
     last: Option<Result<SavedSession, SessionError>>,
-    /// Stems of sessions not written; a new one must not take a name a retry will write.
+    unsaved: Vec<SavedSession>,
+    /// Kept after [`Self::take_unsaved`]: a new session must not take a name a retry may write.
     unsaved_stems: Vec<String>,
     cursors: Cursors,
 }
@@ -353,16 +354,40 @@ impl SessionRecorder {
             .map_or(0, |active| active.checkpoints.len())
     }
 
-    /// The last stop or failed start. A failure does not replace a [`SessionError::Unsaved`].
+    /// The last stop or failed start.
     #[must_use]
     pub const fn last(&self) -> Option<&Result<SavedSession, SessionError>> {
         self.last.as_ref()
     }
 
-    fn note_failure(&mut self, error: SessionError) {
-        if !matches!(self.last, Some(Err(SessionError::Unsaved { .. }))) {
-            self.last = Some(Err(error));
+    /// Sessions whose file could not be written, oldest first.
+    #[must_use]
+    pub fn unsaved(&self) -> &[SavedSession] {
+        &self.unsaved
+    }
+
+    /// Hands over [`Self::unsaved`], for a caller that writes them itself.
+    pub fn take_unsaved(&mut self) -> Vec<SavedSession> {
+        core::mem::take(&mut self.unsaved)
+    }
+
+    /// Writes each of [`Self::unsaved`] and returns those written, which leave the list.
+    /// # Errors
+    ///
+    /// The last failure, when any session stays unwritten; the others are still written.
+    pub fn save_unsaved(&mut self) -> (Vec<SavedSession>, Result<(), SessionError>) {
+        let mut written = Vec::new();
+        let mut result = Ok(());
+        for session in self.take_unsaved() {
+            match session.save() {
+                Ok(()) => written.push(session),
+                Err(error) => {
+                    result = Err(error);
+                    self.unsaved.push(session);
+                }
+            }
         }
+        (written, result)
     }
 }
 
@@ -421,7 +446,8 @@ pub fn add_check(world: &mut World, check: Check) -> Result<(), SessionError> {
 /// # Errors
 ///
 /// [`SessionError`] when no session is on, the plugin is not added, or, as
-/// [`SessionError::Unsaved`], the file cannot be written.
+/// [`SessionError::Unsaved`], the file cannot be written; the session then also joins
+/// [`SessionRecorder::unsaved`].
 pub fn stop(world: &mut World) -> Result<SavedSession, SessionError> {
     with_recorder(world, |world, recorder, config| {
         recorder.finish(world, config)
@@ -547,14 +573,15 @@ fn record_session(world: &mut World) {
             let result = recorder.begin(world, &config, &name);
             if let Err(error) = result {
                 bevy::log::warn!("cannot start recording a session: {error}");
-                recorder.note_failure(error);
+                recorder.last = Some(Err(error));
             }
         }
         Some(Request::Stop) => {
-            if let Err(error) = recorder.finish(world, &config) {
+            let result = recorder.finish(world, &config);
+            if let Err(error) = &result {
                 bevy::log::warn!("cannot save the session: {error}");
-                recorder.note_failure(error);
             }
+            recorder.last = Some(result);
         }
         None => {}
     }
@@ -925,6 +952,7 @@ impl SessionRecorder {
             Ok(()) => Ok(saved),
             Err(error) => {
                 self.unsaved_stems.push(active.stem);
+                self.unsaved.push(saved.clone());
                 Err(SessionError::Unsaved {
                     reason: error.to_string(),
                     session: Box::new(saved),

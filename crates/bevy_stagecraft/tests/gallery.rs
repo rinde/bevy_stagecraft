@@ -29,8 +29,8 @@ use bevy_stagecraft::{
     AppSetup, Check, Gallery, GalleryAction, GalleryEntry, GalleryPlugin, GalleryRunReport,
     GalleryState, GalleryTab, HeadlessPlugins, Measure, NoiseFilter, NoisePreset, Outcome, Probe,
     RECORDING_WINDOW_SIZE, ReflectAppSetup, Registry, Scenario, ScenarioOutcome, ScenarioPlayer,
-    ScenarioResult, ScenariosCamera, ScenariosWindow, Script, SessionHooks, Speed, Step, Target,
-    TraceWorld, Variant, WidgetRole,
+    ScenarioResult, ScenariosCamera, ScenariosWindow, Script, SessionHooks, SessionRecorder, Speed,
+    Step, Target, TraceWorld, Variant, WidgetRole,
     overlay::{
         OverlayCheckpointFlash, OverlayFinger, OverlayPickOutline, OverlayRoot, OverlayTouchMark,
         PickHighlight,
@@ -1283,11 +1283,12 @@ fn a_recording_that_cannot_be_written_is_saved_by_retry_save() {
     ask(&mut app, GalleryAction::StopRecording);
     ask(&mut app, GalleryAction::RetrySave);
     app.update();
+    let unsaved = app.world().resource::<SessionRecorder>().unsaved();
+    assert_eq!(unsaved.len(), 1);
+    let path = unsaved.first().expect("kept").path.clone();
     let state = app.world().resource::<GalleryState>();
-    assert_eq!(state.unsaved().len(), 1);
     assert!(state.suggestions().is_none());
     assert!(state.status().contains("Retry save"), "{}", state.status());
-    let path = state.unsaved().first().expect("kept").path.clone();
     assert!(retry_shown(&mut app));
 
     std::fs::remove_file(&dir).expect("out of the way");
@@ -1298,8 +1299,8 @@ fn a_recording_that_cannot_be_written_is_saved_by_retry_save() {
     app.update();
     real_click(&mut app, second);
     app.update();
+    assert_eq!(app.world().resource::<SessionRecorder>().unsaved(), []);
     let state = app.world().resource::<GalleryState>();
-    assert_eq!(state.unsaved(), []);
     assert!(state.suggestions().is_some(), "the checklist appears");
     assert!(state.status().starts_with("Saved"), "{}", state.status());
     assert!(path.exists());
