@@ -9,6 +9,7 @@ mod common;
 
 use bevy::{
     ecs::{
+        change_detection::Tick,
         error::{ErrorContext, ErrorHandler, FallbackErrorHandler},
         schedule::ScheduleLabel,
         system::ScheduleSystem,
@@ -16,6 +17,7 @@ use bevy::{
     prelude::*,
     ui::px,
     ui_widgets::{Activate, Button},
+    utils::prelude::DebugName,
 };
 use bevy_stagecraft::{
     Check, Outcome, Registry, Scenario, ScenarioPlayer, ScenarioReport, ScenarioStatus, Step,
@@ -333,4 +335,47 @@ fn the_apps_own_error_handler_is_restored_after_a_run() {
     let handler = app.world().resource::<FallbackErrorHandler>().0;
     let expected: ErrorHandler = app_handler;
     assert!(core::ptr::fn_addr_eq(handler, expected));
+}
+
+/// Does what Bevy's `multi_threaded` executor does with a system that panics on a pool thread.
+fn report_from_another_thread(handler: ErrorHandler) {
+    std::thread::spawn(move || {
+        handler(
+            BevyError::panic("System panicked", Box::new("a worker blew up")),
+            ErrorContext::System {
+                name: DebugName::borrowed("worker_system"),
+                last_run: Tick::new(0),
+            },
+        );
+    })
+    .join()
+    .expect("the player's handler should keep the panic, not repeat it");
+}
+
+#[test]
+fn a_panic_on_another_thread_fails_the_step_of_its_own_world_only() {
+    let start = || {
+        let mut app = calm().headless_app();
+        assert!(calm().run_in(&mut app).passed());
+        app.world_mut()
+            .resource_mut::<ScenarioPlayer>()
+            .start(calm());
+        app.update();
+        app
+    };
+    let mut failing = start();
+    let mut other = start();
+
+    report_from_another_thread(failing.world().resource::<FallbackErrorHandler>().0);
+    for _ in 0..3 {
+        failing.update();
+        other.update();
+    }
+
+    let report = failing.world().resource::<ScenarioReport>();
+    let failure = report.failures().join("\n");
+    assert!(failure.contains("a worker blew up"), "{report:?}");
+    assert!(failure.contains("worker_system"), "{report:?}");
+    let report = other.world().resource::<ScenarioReport>();
+    assert!(report.passed(), "{report:?}");
 }
