@@ -18,6 +18,7 @@ use bevy::{
         mouse::{MouseButton, MouseButtonInput, MouseScrollUnit, MouseWheel},
         touch::TouchInput,
     },
+    log::error,
     math::Vec2,
     picking::{
         input::PointerInputSettings,
@@ -352,12 +353,18 @@ pub(super) fn restore_real_cursor(
 pub(super) fn exit_with_either_window(
     mut primary: bevy::ecs::lifecycle::RemovedComponents<PrimaryWindow>,
     mut scenarios: bevy::ecs::lifecycle::RemovedComponents<ScenariosWindow>,
+    state: Res<GalleryState>,
     mut exit: MessageWriter<AppExit>,
 ) {
     // Both readers are drained so a stale removal cannot fire a later exit.
     let primary_closed = primary.read().next().is_some();
     let scenarios_closed = scenarios.read().next().is_some();
     if primary_closed || scenarios_closed {
-        exit.write(AppExit::Success);
+        if state.is_running_all() {
+            error!("a window closed before every scenario was run");
+            exit.write(AppExit::error());
+        } else {
+            exit.write(AppExit::Success);
+        }
     }
 }

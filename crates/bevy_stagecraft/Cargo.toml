@@ -94,6 +94,11 @@ required-features = ["record"]
 name = "gallery"
 required-features = ["gallery"]
 
+# Alone in its process: `tracing` caches whether a callsite is enabled for all threads.
+[[test]]
+name = "gallery_log"
+required-features = ["gallery"]
+
 # A small plain-UI app in the gallery. Needs a display.
 [[example]]
 name = "gallery"
