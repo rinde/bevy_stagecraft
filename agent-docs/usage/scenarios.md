@@ -87,8 +87,13 @@ once, with none of these checks and no hover check after it, for a script that
 means to click a disabled or covered widget. `Timeout(..)` and `Force(..)`
 wrap one `MoveTo`, `Glide`, `Drag`, `Click` or `Press`, a `Type` that has an
 `into`, or a `TouchDown`, `TouchMove`, `TouchTap` or `TouchDrag`; around
-anything else
-the file is refused when it loads.
+anything else the scenario is refused.
+
+A file with a mistake in the script's shape is refused when it loads, and a
+scenario built in Rust with the same mistake fails when it starts, as a setup
+failure with the same message, before any step plays: a misplaced `Timeout(..)`
+or `Force(..)`, a blank group name, a name captured twice or used before it is
+captured, a malformed `Tree`, or a bad screenshot name or tolerance.
 
 Frames are fixed at 1/60 s and stability is told by Bevy's change detection
 over frames, not by a clock, so the wait takes the same frames on every run

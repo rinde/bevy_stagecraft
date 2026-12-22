@@ -633,12 +633,18 @@ impl Check {
                 let registration = find_type(types, state, Role::State)?;
                 reflect::read_value(types, registration, value).map(|_| ())
             }
-            Self::Tree { matches, .. } => tree::parse(matches).map(|_| ()).map_err(Problem::Other),
+            _ => self.shape_problem().map_err(Problem::Other),
+        }
+    }
+
+    pub(crate) fn shape_problem(&self) -> Result<(), String> {
+        match self {
+            Self::Tree { matches, .. } => tree::parse(matches).map(|_| ()),
             Self::Screenshot {
                 name, tolerance, ..
             } => screenshot::name_problem(name)
                 .or_else(|| tolerance.problem())
-                .map_or(Ok(()), |message| Err(Problem::Other(message))),
+                .map_or(Ok(()), Err),
             _ => Ok(()),
         }
     }

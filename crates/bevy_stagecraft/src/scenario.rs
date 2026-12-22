@@ -226,8 +226,9 @@ pub enum Step {
         value: Measure,
     },
     Caption(String),
-    /// Waits at most `frames` for the target instead of the action timeout. Any step that does
-    /// not wait for a target is a load error: `Timeout(120, MoveTo(Text("Go")))`.
+    /// Waits at most `frames` for the target instead of the action timeout:
+    /// `Timeout(120, MoveTo(Text("Go")))`. Around a step that does not wait for a target, the
+    /// scenario is refused.
     Timeout(u16, Box<Self>),
     /// Acts at once, with no waiting or checks (Playwright's `force`): `Force(Click(Left))`
     /// clicks a disabled button.
@@ -235,8 +236,8 @@ pub enum Step {
     /// Only a name for reports: plays frame for frame as its steps would, and steps are
     /// numbered across groups as one flat list.
     Group {
-        /// Not empty: a blank name is refused when a script is loaded, but [`Step::group`] does
-        /// not check it.
+        /// Not empty: a blank name is refused when the scenario loads or plays, not by
+        /// [`Step::group`].
         name: String,
         steps: Vec<Self>,
     },
