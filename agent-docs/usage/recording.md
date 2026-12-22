@@ -58,6 +58,11 @@ each touch step like any other. Overall it writes
 failure first and failures first within each. A failed check fails the
 scenario, and `any_failed()` tells the calling binary to exit non-zero.
 
+A scenario that never settles, never finishes or gets no pictures back is
+`RecordingOutcome::Errored`: it fails, the others still run, and its card says
+why. Only a file that cannot be written or encoded ends the run with a
+`RecordError`. After a failed setup the `.settle(..)` closure is not asked.
+
 ## Checking without recording
 
 A CI job that only needs the checks, not the pictures, calls `check()` instead
@@ -68,6 +73,11 @@ GIFs, traces or `index.html` are made or written.
 let checked = Recorder::new(|app| app.add_plugins(MyUiPlugin))
     .scenario(click_pause_scenario())
     .check()?;
+for scenario in &checked.scenarios {
+    for failure in scenario.failures() {
+        eprintln!("{}: {failure}", scenario.name);
+    }
+}
 if checked.any_failed() {
     std::process::exit(1);
 }

@@ -74,7 +74,7 @@ pub use probe::Probe;
 #[cfg(feature = "record")]
 pub use recorder::{
     Capture, CaptureMeta, Captures, Checked, RecordError, Recorder, RecorderPlugins,
-    RecorderSystems, RecorderTarget, Recording, ScenarioRecording,
+    RecorderSystems, RecorderTarget, Recording, RecordingOutcome, ScenarioError, ScenarioRecording,
 };
 pub use save::{SCENE_SUFFIX, SaveError, SavedSetup, save_setup};
 pub use scenario::{
