@@ -28,7 +28,10 @@ use crate::{
     check::{Check, suggest::NoiseFilter},
     extension::Setup,
     input::SyntheticInput,
-    player::{ScenarioPlayer, ScenarioReport, ScenarioStatus, advance_world},
+    player::{
+        ScenarioPlayer, ScenarioReport, ScenarioStatus, advance_world, sync_error_handler,
+        with_panics,
+    },
     save,
     scenario::Scenario,
     script::check_scale_factor,
@@ -193,6 +196,10 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) {
             |disabled| format!("Not run: {} ({})", scenario.name(), disabled.describe()),
         );
         return;
+    }
+    if let Some(mut player) = world.remove_resource::<ScenarioPlayer>() {
+        player.hold_panics(world);
+        world.insert_resource(player);
     }
     let setup = refused.map_or_else(
         || scenario.run_setup(world),
@@ -784,21 +791,7 @@ fn drive_state(world: &mut World, state: &mut GalleryState) {
                 state.phase = GalleryPhase::Settling(left - 1);
                 return;
             }
-            let variant = chosen_variant(world, state);
-            let scenario = state
-                .selected
-                .and_then(|index| world.get_resource::<Gallery>()?.get(index))
-                .map(|entry| variant.varied(&entry.scenario));
-            if let (Some(scenario), Some(mut player)) =
-                (scenario, world.get_resource_mut::<ScenarioPlayer>())
-            {
-                player.pause_before(state.jump);
-                if !state.is_running_all() {
-                    // Take everything; the Trace tab filters when it draws.
-                    player.enable_trace(NoiseFilter::nothing());
-                }
-                player.start_after_setup(scenario, state.setup.clone());
-            }
+            start(world, state);
             state.phase = GalleryPhase::Running;
         }
         GalleryPhase::Running => run_frames(world, state),
@@ -815,6 +808,35 @@ fn drive_state(world: &mut World, state: &mut GalleryState) {
             }
         }
     }
+}
+
+fn start(world: &mut World, state: &mut GalleryState) {
+    let variant = chosen_variant(world, state);
+    let scenario = state
+        .selected
+        .and_then(|index| world.get_resource::<Gallery>()?.get(index))
+        .map(|entry| variant.varied(&entry.scenario));
+    let Some(mut player) = world.remove_resource::<ScenarioPlayer>() else {
+        return;
+    };
+    let panics = player.release_panics(world);
+    if let Some(scenario) = scenario {
+        let setup = with_panics(state.setup.clone(), &panics);
+        if let Err(error) = &setup
+            && !panics.is_empty()
+        {
+            state.status = format!("Setup failed: {error}");
+        }
+        player.pause_before(state.jump);
+        if !state.is_running_all() {
+            // Take everything; the Trace tab filters when it draws.
+            player.enable_trace(NoiseFilter::nothing());
+        }
+        player.start_after_setup(scenario, setup);
+    }
+    world.insert_resource(player);
+    // The rest of this update is the player's too.
+    sync_error_handler(world);
 }
 
 fn run_frames(world: &mut World, state: &mut GalleryState) {

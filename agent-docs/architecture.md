@@ -67,7 +67,10 @@ that is not catching, goes to Bevy's default. A `Last` system turns what was
 kept into a failed step: the step last started, which aborts the script like
 any failed step. `run_in` syncs the handler around its own loop too.
 
-Frames outside a run use `player::catch_panics`. In `run_in` and the recorder,
+Frames outside a run use `player::catch_panics`, which wraps a closure. The
+gallery's are ordinary app updates, so it has the player hold the handler from
+`select` (`ScenarioPlayer::hold_panics`) until it starts the script
+(`release_panics`). In `run_in`, the recorder and the gallery,
 what it catches before the player starts (the setup and settling) joins the
 setup result given to `start_after_setup`, since starting replaces the report.
 The recorder also catches while the last pictures arrive, and adds that to the

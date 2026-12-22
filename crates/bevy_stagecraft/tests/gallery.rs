@@ -3398,3 +3398,119 @@ fn a_recording_only_gallery_shrinks_the_window_and_lists_only_the_record_button(
         assert!(!texts.iter().any(|text| text == hidden), "{hidden}");
     }
 }
+
+fn app_handler(_: BevyError, _: bevy::ecs::error::ErrorContext) {}
+
+#[derive(Resource)]
+struct Armed;
+
+/// Panics in the first frame after a setup has armed it, and only there.
+fn explode_when_armed(armed: Option<Res<Armed>>, mut commands: Commands) {
+    if armed.is_some() {
+        commands.remove_resource::<Armed>();
+        panic!("the first frame blew up");
+    }
+}
+
+fn arms() -> Scenario {
+    Scenario::new("arms")
+        .setup(|world| {
+            world.insert_resource(Armed);
+        })
+        .steps([Step::wait(2)])
+}
+
+fn queues_a_panic() -> Scenario {
+    Scenario::new("queues")
+        .setup(|world| {
+            world.commands().queue(|_: &mut World| -> () {
+                panic!("the queued command blew up");
+            });
+        })
+        .steps([Step::wait(2)])
+}
+
+fn panicking_app(scenarios: impl IntoIterator<Item = Scenario>) -> App {
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().group("All", scenarios))
+            .with_reset(reset_app)
+            .with_loop_pause(2),
+    );
+    app.add_systems(Update, explode_when_armed)
+        .insert_resource(bevy::ecs::error::FallbackErrorHandler(app_handler));
+    app
+}
+
+fn assert_app_handler(world: &World) {
+    let handler = world.resource::<bevy::ecs::error::FallbackErrorHandler>().0;
+    let expected: bevy::ecs::error::ErrorHandler = app_handler;
+    assert!(
+        core::ptr::fn_addr_eq(handler, expected),
+        "the app's handler should be back"
+    );
+}
+
+fn assert_failed_setup(app: &mut App, message: &str) {
+    run_until(app, 20, finished);
+    let report = app.world().resource::<ScenarioReport>();
+    let failure = report.setup_failure.as_deref().unwrap_or_default();
+    assert!(failure.contains(message), "{report:?}");
+    assert!(
+        report
+            .steps
+            .iter()
+            .all(|step| step.outcome == Outcome::Skipped),
+        "{report:?}"
+    );
+    let state = app.world().resource::<GalleryState>();
+    assert_eq!(state.result(0), Some(ScenarioResult::Failed), "{report:?}");
+    assert!(state.status().contains(message), "{}", state.status());
+}
+
+#[test]
+fn a_panic_in_a_frame_before_the_script_starts_fails_the_setup() {
+    let mut app = panicking_app([arms()]);
+    ask(&mut app, GalleryAction::Select(0));
+    assert_failed_setup(&mut app, "the first frame blew up");
+    app.update();
+    assert_app_handler(app.world());
+}
+
+#[test]
+fn a_panicking_command_queued_by_a_setup_fails_the_setup() {
+    let mut app = panicking_app([queues_a_panic()]);
+    ask(&mut app, GalleryAction::Select(0));
+    assert_failed_setup(&mut app, "the queued command blew up");
+}
+
+#[test]
+fn a_panic_before_the_start_is_not_carried_into_the_next_selection() {
+    let mut app = panicking_app([arms(), adds(2)]);
+    ask(&mut app, GalleryAction::Select(0));
+    assert!(!finished(app.world()), "still settling");
+    ask(&mut app, GalleryAction::Select(1));
+    run_until(&mut app, 400, finished);
+    let report = app.world().resource::<ScenarioReport>();
+    assert!(report.passed(), "{report:?}");
+    app.update();
+    assert_app_handler(app.world());
+}
+
+#[test]
+fn running_everything_goes_on_after_a_panic_before_a_scenario_starts() {
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().group("All", [queues_a_panic(), adds(2)]))
+            .with_reset(reset_app)
+            .with_run_all(),
+    );
+    run_until(&mut app, 2_000, |world| {
+        world.contains_resource::<GalleryRunReport>()
+    });
+    let report = app.world().resource::<GalleryRunReport>();
+    let failed: Vec<bool> = report
+        .outcomes
+        .iter()
+        .map(|outcome| !outcome.failures.is_empty())
+        .collect();
+    assert_eq!(failed, [true, false], "{}", report.summary());
+}
