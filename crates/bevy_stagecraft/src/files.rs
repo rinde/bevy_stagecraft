@@ -183,25 +183,26 @@ pub fn run_ron_tagged(
     run: impl FnMut(&Scenario) -> ScenarioReport,
 ) -> Result<Vec<FileResult>, LoadError> {
     let keep = |name: &str| name.contains(filter);
-    run_ron_named(dir, registry, keep, tags, variants, run)
+    let files = select_files(dir.as_ref(), registry, keep, tags, variants)?;
+    Ok(run_ron_named(files, run))
 }
 
-fn run_ron_named(
-    dir: impl AsRef<Path>,
-    registry: &Registry,
-    keep: impl Fn(&str) -> bool,
-    tags: &TagFilter,
-    variants: &[Variant],
-    mut run: impl FnMut(&Scenario) -> ScenarioReport,
-) -> Result<Vec<FileResult>, LoadError> {
-    let mut results = Vec::new();
-    for path in ron_files(dir)? {
-        let Some(stem) = path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-        else {
-            continue;
-        };
+struct RonFile<'a> {
+    path: PathBuf,
+    loaded: Result<Scenario, LoadError>,
+    wanted: Vec<(&'a Variant, String)>,
+}
+
+/// Lazy, so each file is read just before it plays.
+fn select_files<'a>(
+    dir: &Path,
+    registry: &'a Registry,
+    keep: impl Fn(&str) -> bool + 'a,
+    tags: &'a TagFilter,
+    variants: &'a [Variant],
+) -> Result<impl Iterator<Item = RonFile<'a>>, LoadError> {
+    Ok(ron_files(dir)?.into_iter().filter_map(move |path| {
+        let stem = path.file_stem()?.to_string_lossy().into_owned();
         let wanted: Vec<(&Variant, String)> = variants
             .iter()
             .map(|variant| (variant, variant.label(&stem)))
@@ -209,15 +210,42 @@ fn run_ron_named(
             .collect();
         // A file the filter leaves nothing of may be broken; do not read it.
         if wanted.is_empty() {
-            continue;
+            return None;
         }
         let loaded = load_ron_file(&path, registry);
         if loaded
             .as_ref()
             .is_ok_and(|scenario| !tags.matches(scenario.tag_names()))
         {
-            continue;
+            return None;
         }
+        Some(RonFile {
+            path,
+            loaded,
+            wanted,
+        })
+    }))
+}
+
+impl RonFile<'_> {
+    fn is_disabled(&self) -> bool {
+        self.loaded
+            .as_ref()
+            .is_ok_and(|scenario| scenario.disabled().is_some())
+    }
+}
+
+fn run_ron_named<'a>(
+    files: impl Iterator<Item = RonFile<'a>>,
+    mut run: impl FnMut(&Scenario) -> ScenarioReport,
+) -> Vec<FileResult> {
+    let mut results = Vec::new();
+    for RonFile {
+        path,
+        loaded,
+        wanted,
+    } in files
+    {
         let should_fail = loaded
             .as_ref()
             .ok()
@@ -242,20 +270,30 @@ fn run_ron_named(
             });
         }
     }
-    Ok(results)
+    results
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+enum ListFormat {
+    #[default]
+    Pretty,
+    Terse,
 }
 
 #[derive(Debug, Default, PartialEq)]
-struct NameFilter {
+struct TestArgs {
     filters: Vec<String>,
     skips: Vec<String>,
     exact: bool,
+    list: bool,
+    ignored: bool,
+    format: ListFormat,
 }
 
-impl NameFilter {
+impl TestArgs {
     /// Takes the arguments of a test binary, without the program name.
     fn from_args(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
-        let mut names = Self::default();
+        let mut parsed = Self::default();
         let mut args = args.into_iter();
         while let Some(argument) = args.next() {
             let (flag, inline) = match argument.split_once('=') {
@@ -263,23 +301,30 @@ impl NameFilter {
                 None => (argument.as_str(), None),
             };
             match flag {
-                "--exact" => names.exact = true,
-                "--skip" => names.skips.push(
+                "--exact" => parsed.exact = true,
+                "--list" => parsed.list = true,
+                "--ignored" => parsed.ignored = true,
+                "-q" | "--quiet" => parsed.format = ListFormat::Terse,
+                "--format" => {
+                    if inline.or_else(|| args.next()).as_deref() == Some("terse") {
+                        parsed.format = ListFormat::Terse;
+                    }
+                }
+                "--skip" => parsed.skips.push(
                     inline
                         .or_else(|| args.next())
                         .ok_or("--skip needs a value")?,
                 ),
-                "--color" | "--format" | "--logfile" | "--shuffle-seed" | "--test-threads"
-                | "-Z" => {
+                "--color" | "--logfile" | "--shuffle-seed" | "--test-threads" | "-Z" => {
                     if inline.is_none() {
                         args.next();
                     }
                 }
-                _ if !argument.starts_with('-') => names.filters.push(argument),
+                _ if !argument.starts_with('-') => parsed.filters.push(argument),
                 _ => {}
             }
         }
-        Ok(names)
+        Ok(parsed)
     }
 
     fn keeps(&self, name: &str) -> bool {
@@ -296,7 +341,8 @@ impl NameFilter {
 }
 
 /// Takes `cargo test`'s name filters, `--skip` and `--exact`, matched against
-/// the file name.
+/// the file name. `--list` names the tests and plays none; `--ignored` keeps
+/// only the skip and fixme ones, which are never played.
 pub fn run_ron_tests(
     dir: impl AsRef<Path>,
     registry: &Registry,
@@ -313,8 +359,8 @@ pub fn run_ron_tests_with_variants(
     variants: &[Variant],
     run: impl FnMut(&Scenario) -> ScenarioReport,
 ) -> ExitCode {
-    let names = match NameFilter::from_args(std::env::args().skip(1)) {
-        Ok(names) => names,
+    let args = match TestArgs::from_args(std::env::args().skip(1)) {
+        Ok(args) => args,
         Err(error) => {
             // A closed pipe is not worth failing over.
             writeln!(std::io::stderr().lock(), "{error}").ok();
@@ -324,7 +370,7 @@ pub fn run_ron_tests_with_variants(
     let all_passed = run_and_print(
         dir.as_ref(),
         registry,
-        &names,
+        &args,
         &TagFilter::from_env(),
         variants,
         run,
@@ -341,21 +387,51 @@ pub fn run_ron_tests_with_variants(
 fn run_and_print(
     dir: &Path,
     registry: &Registry,
-    names: &NameFilter,
+    args: &TestArgs,
     tags: &TagFilter,
     variants: &[Variant],
     run: impl FnMut(&Scenario) -> ScenarioReport,
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> bool {
-    let keep = |name: &str| names.keeps(name);
-    match run_ron_named(dir, registry, keep, tags, variants, run) {
-        Ok(results) => print_results(out, &results),
+    let keep = |name: &str| args.keeps(name);
+    match select_files(dir, registry, keep, tags, variants) {
+        Ok(files) => {
+            let files = files.filter(|file| !args.ignored || file.is_disabled());
+            if args.list {
+                print_list(out, files, args.format);
+                true
+            } else {
+                print_results(out, &run_ron_named(files, run))
+            }
+        }
         Err(error) => {
             // A closed pipe is not worth failing over.
             writeln!(err, "{error}").ok();
             false
         }
+    }
+}
+
+/// libtest's format, which test runners parse.
+fn print_list<'a>(
+    out: &mut impl Write,
+    files: impl Iterator<Item = RonFile<'a>>,
+    format: ListFormat,
+) {
+    // A closed pipe is not worth failing over.
+    let mut say = |line: String| writeln!(out, "{line}").ok();
+    let mut count = 0;
+    for (_, name) in files.flat_map(|file| file.wanted) {
+        say(format!("{name}: test"));
+        count += 1;
+    }
+    if format == ListFormat::Pretty {
+        if count > 0 {
+            say(String::new());
+        }
+        let plural = if count == 1 { "" } else { "s" };
+        say(format!("{count} test{plural}, 0 benchmarks"));
     }
 }
 
@@ -451,7 +527,7 @@ mod tests {
         let passed = run_and_print(
             dir,
             &Registry::default(),
-            &NameFilter::from_args(Some(filter.to_owned()).filter(|word| !word.is_empty()))
+            &TestArgs::from_args(Some(filter.to_owned()).filter(|word| !word.is_empty()))
                 .expect("parses"),
             tags,
             variants,
@@ -478,16 +554,23 @@ mod tests {
         );
     }
 
-    fn parse(line: &str) -> Result<NameFilter, String> {
-        NameFilter::from_args(line.split_whitespace().map(str::to_owned))
+    fn parse(line: &str) -> Result<TestArgs, String> {
+        TestArgs::from_args(line.split_whitespace().map(str::to_owned))
     }
 
-    fn filtering(filters: &[&str], skips: &[&str]) -> NameFilter {
+    fn terse(args: TestArgs) -> TestArgs {
+        TestArgs {
+            format: ListFormat::Terse,
+            ..args
+        }
+    }
+
+    fn filtering(filters: &[&str], skips: &[&str]) -> TestArgs {
         let owned = |words: &[&str]| words.iter().map(ToString::to_string).collect();
-        NameFilter {
+        TestArgs {
             filters: owned(filters),
             skips: owned(skips),
-            exact: false,
+            ..TestArgs::default()
         }
     }
 
@@ -504,11 +587,11 @@ mod tests {
             ("--test-threads 1 narrow", filtering(&["narrow"], &[])),
             (
                 "--color never --format terse -Z unstable-options --logfile log --shuffle-seed 3 narrow",
-                filtering(&["narrow"], &[]),
+                terse(filtering(&["narrow"], &[])),
             ),
             (
                 "-Zunstable-options --nocapture -q narrow",
-                filtering(&["narrow"], &[]),
+                terse(filtering(&["narrow"], &[])),
             ),
         ] {
             assert_eq!(parse(line), Ok(expected), "{line:?}");
@@ -534,6 +617,95 @@ mod tests {
                 .collect();
             assert_eq!(left, kept, "{line:?}");
         }
+    }
+
+    #[test]
+    fn the_arguments_say_whether_to_list_and_what_to_keep() {
+        use ListFormat::{Pretty, Terse};
+        for (line, list, ignored, format) in [
+            ("", false, false, Pretty),
+            ("--list", true, false, Pretty),
+            ("--list --format terse --ignored", true, true, Terse),
+            ("--list --format=terse", true, false, Terse),
+            ("--list -q", true, false, Terse),
+            ("--list --format pretty", true, false, Pretty),
+            ("--include-ignored", false, false, Pretty),
+        ] {
+            let args = parse(line).expect("parses");
+            assert_eq!(
+                (args.list, args.ignored, args.format),
+                (list, ignored, format),
+                "{line:?}"
+            );
+            assert!(args.filters.is_empty(), "{line:?}");
+        }
+    }
+
+    fn print_args(dir: &Path, line: &str, variants: &[Variant]) -> (bool, String) {
+        let mut out = Vec::new();
+        let passed = run_and_print(
+            dir,
+            &Registry::default(),
+            &parse(line).expect("parses"),
+            &TagFilter::default(),
+            variants,
+            |scenario| {
+                assert!(!line.contains("--list"), "played while listing");
+                assert!(!line.contains("--ignored"), "played an enabled scenario");
+                scenario.run_headless()
+            },
+            &mut out,
+            &mut Vec::new(),
+        );
+        (passed, String::from_utf8(out).expect("text"))
+    }
+
+    fn write_annotated(dir: &Path) {
+        write_scenario(dir, "a_skipped", &failing("a_skipped").skip("flaky"));
+        write_scenario(dir, "b_fixme", &failing("b_fixme").fixme("not built"));
+        write_scenario(dir, "c_fine", &Scenario::new("c_fine").step(Step::wait(1)));
+    }
+
+    #[test]
+    fn listing_names_every_selected_test_and_plays_none() {
+        let dir = scratch_dir("list");
+        write_annotated(&dir);
+        fs::write(dir.join("d_broken.ron"), "this is not a scenario").expect("writes");
+        let variants = [
+            Variant::default(),
+            Variant::new("narrow").window_size(640, 480),
+        ];
+        let (passed, out) = print_args(&dir, "--list --format terse --skip narrow", &variants);
+        assert!(passed, "{out}");
+        assert_eq!(
+            out,
+            "a_skipped: test\nb_fixme: test\nc_fine: test\nd_broken: test\n"
+        );
+        let (_, out) = print_args(&dir, "--list c_fine", &variants);
+        assert_eq!(
+            out,
+            "c_fine: test\nc_fine [narrow]: test\n\n2 tests, 0 benchmarks\n"
+        );
+        let (_, out) = print_args(&dir, "--list nothing", &variants);
+        assert_eq!(out, "0 tests, 0 benchmarks\n");
+    }
+
+    #[test]
+    fn ignored_only_keeps_skip_and_fixme_scenarios_and_plays_none() {
+        let dir = scratch_dir("ignored_only");
+        write_annotated(&dir);
+        fs::write(dir.join("d_broken.ron"), "this is not a scenario").expect("writes");
+        let variants = [Variant::default()];
+        let (passed, out) = print_args(&dir, "--list --ignored --format terse", &variants);
+        assert!(passed, "{out}");
+        assert_eq!(out, "a_skipped: test\nb_fixme: test\n");
+        let (passed, out) = print_args(&dir, "--ignored", &variants);
+        assert!(passed, "{out}");
+        assert!(out.contains("running 2 tests"), "{out}");
+        assert!(
+            out.contains("test result: ok. 0 passed; 0 failed; 1 ignored; 1 fixme; 0 skipped"),
+            "{out}"
+        );
     }
 
     #[test]

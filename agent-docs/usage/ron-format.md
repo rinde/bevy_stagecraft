@@ -105,7 +105,10 @@ let scenario = Scenario::from_ron_with(include_str!("x.ron"), &registry)?
 `scenario.to_ron()` / `export_ron(&script)` write pretty RON. A test target
 with `harness = false` calling `run_ron_tests(dir, &registry, run)` turns
 every `.ron` file in a directory into one test named after the file. It takes
-`cargo test`'s name filters, `--skip` and `--exact`, and ignores other flags.
+`cargo test`'s name filters, `--skip`, `--exact`, `--list` and `--ignored`, and
+ignores other flags. `--list` names the tests without playing any, as
+`cargo nextest` needs. `--ignored` keeps only [skip and fixme](annotations.md)
+scenarios, which stay unplayed.
 `run_ron_tests_with_variants` plays every file once per variant; see [variants.md](variants.md).
 
 ## Named groups of steps
