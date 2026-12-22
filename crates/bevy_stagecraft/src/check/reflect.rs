@@ -291,7 +291,23 @@ pub(super) fn check_comparison(
             )));
         }
     }
+    if let Comparison::Between(low, high) = comparison
+        && low.captured_name().is_none()
+        && high.captured_name().is_none()
+    {
+        let low_read = read_value(types, registration, low)?;
+        let high_read = read_value(types, registration, high)?;
+        if order(low_read.as_ref(), high_read.as_ref()) == Some(Ordering::Greater) {
+            return Err(reversed(low, high));
+        }
+    }
     Ok(())
+}
+
+fn reversed(low: &Value, high: &Value) -> Problem {
+    Problem::Other(format!(
+        "`Between({low}, {high})` can never hold: the first bound is above the second"
+    ))
 }
 
 pub(super) fn check_count(comparison: &Comparison) -> Result<(), Problem> {
@@ -303,6 +319,12 @@ pub(super) fn check_count(comparison: &Comparison) -> Result<(), Problem> {
             value: value.to_string(),
             message,
         })?;
+    }
+    if let Comparison::Between(low, high) = comparison
+        && let (Ok(low_count), Ok(high_count)) = (Counted::read(low), Counted::read(high))
+        && low_count > high_count
+    {
+        return Err(reversed(low, high));
     }
     Ok(())
 }
