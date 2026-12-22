@@ -17,7 +17,7 @@ use bevy_stagecraft::{
     Check, HeadlessPlugins, NoiseFilter, NotUnderTest, Outcome, Picked, Scenario, Step, Target,
     WidgetRole, checks_that_hold, tree_snapshot,
 };
-use common::{registry, spawn_ui};
+use common::spawn_ui;
 
 const TOOLBAR: &str = "Toolbar";
 
@@ -162,14 +162,8 @@ fn a_tree_that_cannot_be_read_is_refused_when_the_script_loads() {
 }
 
 #[test]
-fn a_tree_check_round_trips_through_ron() {
-    let snapshot = "- panel \"Toolbar\":\n  - button \"Say \\\"hi\\\"\"\n  - slider [value=0.5]";
-    let check = Check::tree(toolbar(), snapshot);
-    let scenario = Scenario::new("tree").steps([Step::check(check.clone())]);
-    let ron = scenario.to_ron().unwrap();
-    let loaded = Scenario::from_ron_with(&ron, &registry()).unwrap();
-    assert_eq!(loaded.to_script(), scenario.to_script());
-    assert_eq!(loaded.to_ron().unwrap(), ron, "export is stable");
+fn a_tree_check_is_named_after_its_target() {
+    let check = Check::tree(toolbar(), "- panel");
     assert_eq!(check.to_string(), "tree of Name(\"Toolbar\") matches");
 }
 
@@ -352,17 +346,6 @@ fn the_selected_check_holds_only_for_the_selected_item() {
         Check::selected(Target::text("Canada")).to_string(),
         "Text(\"Canada\") is selected"
     );
-}
-
-#[test]
-fn a_selected_check_round_trips_through_ron() {
-    let scenario =
-        Scenario::new("selected").steps([Step::check(!Check::selected(Target::text("Belgium")))]);
-    let ron = scenario.to_ron().unwrap();
-    assert!(ron.contains("Selected(Text(\"Belgium\"))"), "{ron}");
-    let loaded = Scenario::from_ron_with(&ron, &registry()).unwrap();
-    assert_eq!(loaded.to_script(), scenario.to_script());
-    assert_eq!(loaded.to_ron().unwrap(), ron, "export is stable");
 }
 
 #[test]

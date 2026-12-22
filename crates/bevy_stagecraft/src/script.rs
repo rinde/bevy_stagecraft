@@ -140,6 +140,22 @@ impl Script {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn assert_round_trips(script: &Script) -> Script {
+    let text = script.to_ron();
+    let read = text.as_ref().map(|text| Script::from_ron(text));
+    assert!(
+        matches!(&read, Ok(Ok(read)) if read == script),
+        "wrote {script:?}\nas {text:?}\nand read {read:?}"
+    );
+    let read = read
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_else(|| script.clone());
+    assert_eq!(read.to_ron(), text, "export is stable");
+    read
+}
+
 pub(crate) fn ron_options() -> Options {
     Options::default().with_default_extension(Extensions::IMPLICIT_SOME)
 }

@@ -176,7 +176,7 @@ fn every_kind() -> Scenario {
 }
 
 #[test]
-fn checks_round_trip_through_ron_and_an_app_check_is_written_inside_app() {
+fn an_app_check_is_written_inside_app_and_a_built_in_one_by_name() {
     let ron = every_kind().to_ron().unwrap();
     for written in [
         "Check(App(ActivatedOnce))",
@@ -188,9 +188,6 @@ fn checks_round_trip_through_ron_and_an_app_check_is_written_inside_app() {
     ] {
         assert!(ron.contains(written), "{written} in {ron}");
     }
-    let loaded = Scenario::from_ron_with(&ron, &registry()).unwrap();
-    assert_eq!(loaded.to_script(), every_kind().to_script());
-    assert_eq!(loaded.to_ron().unwrap(), ron, "export is stable");
 }
 
 #[test]

@@ -155,17 +155,6 @@ fn activated_once() -> Check {
 }
 
 #[test]
-fn a_scenario_with_checks_writes_out_and_reads_back_the_same() {
-    let scenario = click_pause()
-        .expect_check(activated_once())
-        .expect_check(Check::app(PadCheck::DraggedRight(200.0)))
-        .expect_check(!Check::app(PadCheck::ShortcutHeld));
-    let text = scenario.to_ron().expect("every check is data");
-    let read = Scenario::from_ron(&text).expect("the file reads back");
-    assert_eq!(read.to_script(), scenario.to_script());
-}
-
-#[test]
 fn clicking_a_button_by_its_text_activates_it() {
     let report = click_pause().expect_check(activated_once()).run_headless();
     assert!(report.passed(), "{:?}", report.failures());
