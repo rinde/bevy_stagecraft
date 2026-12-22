@@ -607,28 +607,9 @@ impl ScenarioRecording {
     /// Why [`Self::failed`]; empty when it passed.
     #[must_use]
     pub fn failures(&self) -> Vec<String> {
-        if self.passed() {
-            return Vec::new();
-        }
         match &self.outcome {
             RecordingOutcome::Played { report, .. } => {
-                if self.status() == ScenarioStatus::PassedUnexpectedly {
-                    return self
-                        .should_fail
-                        .iter()
-                        .map(|reason| {
-                            format!(
-                                "expected to fail ({reason}) but passed: the bug is fixed, \
-                                 remove should_fail"
-                            )
-                        })
-                        .collect();
-                }
-                let mut failures = report.failures();
-                if failures.is_empty() {
-                    failures.push("the scenario did not finish".into());
-                }
-                failures
+                report.failure_lines(self.should_fail.as_deref())
             }
             RecordingOutcome::Errored(error) => vec![error.to_string()],
             RecordingOutcome::Skipped | RecordingOutcome::Disabled(_) => Vec::new(),
