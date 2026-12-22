@@ -49,7 +49,10 @@ use crate::{
     index,
     input::SyntheticInput,
     overlay::{CursorOverlayPlugin, OverlayRoot, TargetDescriptions, current_step_text},
-    player::{Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, ScenarioSystems},
+    player::{
+        Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, ScenarioSystems,
+        catch_panics, sync_error_handler, with_panics,
+    },
     scenario::Scenario,
     trace::ScenarioTrace,
     variant::Variant,
@@ -768,39 +771,48 @@ impl Recorder {
         app.finish();
         app.cleanup();
 
-        scenario.fit_rem_size(app.world_mut());
-        let setup = refused.map_or_else(|| scenario.run_setup(app.world_mut()), Err);
-        if setup.is_ok()
-            && let Err(error) = scenario.run_view(app.world_mut())
-        {
-            bevy::log::warn!("scenario `{name}`: the view could not be arranged: {error}");
-        }
-        self.settle_app(&mut app, &name)?;
-
-        if capture {
-            if let Some(mut captures) = app.world_mut().get_resource_mut::<Captures>() {
-                captures.every = self.every;
-                captures.enabled = true;
+        let ((setup, settled), panics) = catch_panics(&mut app, |app| {
+            scenario.fit_rem_size(app.world_mut());
+            let setup = refused.map_or_else(|| scenario.run_setup(app.world_mut()), Err);
+            if setup.is_ok()
+                && let Err(error) = scenario.run_view(app.world_mut())
+            {
+                bevy::log::warn!("scenario `{name}`: the view could not be arranged: {error}");
             }
-            request_capture(
-                app.world_mut(),
-                CaptureMeta {
-                    frame: 0,
-                    steps: Vec::new(),
-                    step_text: String::new(),
-                    checks_text: String::new(),
-                    caption: None,
-                    failed: false,
-                },
-            );
-            app.update();
+            let settled = self.settle_app(app, &name);
+
+            if capture {
+                if let Some(mut captures) = app.world_mut().get_resource_mut::<Captures>() {
+                    captures.every = self.every;
+                    captures.enabled = true;
+                }
+                request_capture(
+                    app.world_mut(),
+                    CaptureMeta {
+                        frame: 0,
+                        steps: Vec::new(),
+                        step_text: String::new(),
+                        checks_text: String::new(),
+                        caption: None,
+                        failed: false,
+                    },
+                );
+                app.update();
+            }
+            (setup, settled)
+        });
+        // A panic can keep the app from settling; report the panic then.
+        if panics.is_none() {
+            settled?;
         }
         if let Some(mut player) = app.world_mut().get_resource_mut::<ScenarioPlayer>() {
             if capture {
                 player.enable_trace(self.noise.clone());
             }
-            player.start_after_setup(scenario.clone(), setup);
+            player.start_after_setup(scenario.clone(), with_panics(setup, panics));
         }
+        // A panic in the first update should be caught too.
+        sync_error_handler(app.world_mut());
         let mut frames = 0;
         while app
             .world()
@@ -813,6 +825,7 @@ impl Recorder {
             }
             app.update();
         }
+        sync_error_handler(app.world_mut());
         Self::drain(&mut app, &name)?;
         let report = app
             .world()

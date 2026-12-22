@@ -3,7 +3,7 @@
     clippy::panic,
     clippy::indexing_slicing,
     clippy::disallowed_methods,
-    reason = "tests may panic on a broken setup"
+    reason = "tests may panic on a broken setup, and the app under test panics on purpose"
 )]
 
 mod common;
@@ -150,6 +150,56 @@ fn gpu_recording_a_plain_ui_scenario_writes_a_filmstrip_a_gif_and_an_index() {
         .find("id=\"click-the-pause-button\"")
         .expect("passed card");
     assert!(failed < passed, "failures come first");
+}
+
+#[derive(Resource)]
+struct Explosive;
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_panic_before_the_first_step_fails_only_its_own_scenario() {
+    let explosive = click_pause("explosive", false).setup(|world| {
+        spawn_ui(world);
+        world.insert_resource(Explosive);
+    });
+    let checked = Recorder::new(|app| {
+        app.add_systems(
+            Update,
+            (|| panic!("update blew up")).run_if(resource_exists::<Explosive>),
+        );
+    })
+    .scenario(explosive)
+    .scenario(click_pause("calm", false))
+    .check()
+    .expect("checking works");
+
+    let failures: Vec<_> = checked
+        .scenarios
+        .iter()
+        .map(|scenario| scenario.report.setup_failure.is_some())
+        .collect();
+    assert_eq!(failures, [true, false]);
+    assert!(
+        checked.scenarios[0].report.failures()[0].contains("update blew up"),
+        "{:?}",
+        checked.scenarios[0].report
+    );
+    assert!(checked.scenarios[1].passed());
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_panic_that_keeps_the_app_from_settling_is_reported() {
+    let checked = Recorder::new(|app| {
+        app.add_systems(Startup, || panic!("startup blew up"));
+    })
+    .settle(|_| false)
+    .scenario(click_pause("never settles", false))
+    .check()
+    .expect("the panic is the result, not an error");
+
+    let failures = checked.scenarios[0].report.failures();
+    assert!(failures[0].contains("startup blew up"), "{failures:?}");
 }
 
 #[test]

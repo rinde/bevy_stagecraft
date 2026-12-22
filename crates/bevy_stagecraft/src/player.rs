@@ -1,6 +1,6 @@
 //! Plays a scenario through [`SyntheticInput`] and records what happened.
 
-use alloc::collections::{BTreeMap, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use bevy::{
     app::{App, First, Last, Plugin, PreUpdate},
@@ -275,6 +275,11 @@ impl ScenarioPlayer {
         }
     }
 
+    fn drop_run(&mut self) {
+        self.pending = None;
+        self.running = None;
+    }
+
     pub fn stop(&mut self) {
         self.pending = None;
         self.running = None;
@@ -363,12 +368,40 @@ fn catching(player: Option<bevy::ecs::system::Res<ScenarioPlayer>>) -> bool {
     player.is_some_and(|player| player.previous_handler.is_some())
 }
 
-fn sync_error_handler(world: &mut World) {
+pub(crate) fn sync_error_handler(world: &mut World) {
     let Some(mut player) = world.remove_resource::<ScenarioPlayer>() else {
         return;
     };
     player.sync_error_handler(world);
     world.insert_resource(player);
+}
+
+/// For the frames before [`ScenarioPlayer::start_after_setup`], which must not be active:
+/// returns what `frames` returns and the app's panics meanwhile.
+pub(crate) fn catch_panics<T>(
+    app: &mut App,
+    frames: impl FnOnce(&mut App) -> T,
+) -> (T, Option<String>) {
+    let previous = catch::install(app.world_mut());
+    let value = frames(app);
+    let mut caught = catch::take();
+    catch::restore(app.world_mut(), previous);
+    // A system that panics every frame says the same each time.
+    let mut seen = BTreeSet::new();
+    caught.retain(|message| seen.insert(message.clone()));
+    let panics = (!caught.is_empty()).then(|| caught.join("; "));
+    (value, panics)
+}
+
+pub(crate) fn with_panics(
+    setup: Result<bool, String>,
+    panics: Option<String>,
+) -> Result<bool, String> {
+    match (setup, panics) {
+        (setup, None) => setup,
+        (Ok(_), Some(panics)) => Err(panics),
+        (Err(failure), Some(panics)) => Err(format!("{failure}; {panics}")),
+    }
 }
 
 fn fail_caught_errors(world: &mut World) {
@@ -396,7 +429,7 @@ fn fail_caught_errors(world: &mut World) {
                 fail_step(&mut report, index, message);
             }
         } else {
-            report.setup_failure = Some(message);
+            report.setup_failure.get_or_insert(message);
             report.finished = true;
             player.running = None;
         }
@@ -1375,15 +1408,23 @@ impl Scenario {
         }
         self.fit_primary_window(app.world_mut());
         let rem_before = self.fit_rem_size(app.world_mut());
-        let setup = self.run_setup(app.world_mut());
-        for _ in 0..SETTLE_FRAMES {
-            app.update();
+        // An earlier run's handler would take the panics of the frames below.
+        if let Some(mut player) = app.world_mut().get_resource_mut::<ScenarioPlayer>() {
+            player.drop_run();
         }
+        sync_error_handler(app.world_mut());
+        let (setup, panics) = catch_panics(app, |app| {
+            let setup = self.run_setup(app.world_mut());
+            for _ in 0..SETTLE_FRAMES {
+                app.update();
+            }
+            setup
+        });
         if let Some(mut player) = app.world_mut().get_resource_mut::<ScenarioPlayer>() {
             if let Some(filter) = filter {
                 player.enable_trace(filter);
             }
-            player.start_after_setup(self.clone(), setup);
+            player.start_after_setup(self.clone(), with_panics(setup, panics));
         }
         // A panic in the first update should be caught too.
         sync_error_handler(app.world_mut());

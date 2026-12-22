@@ -63,6 +63,10 @@ that is not catching, goes to Bevy's default. A `Last` system turns what was
 kept into a failed step: the step last started, which aborts the script like
 any failed step. `run_in` syncs the handler around its own loop too.
 
+The frames before the player starts (the setup and settling) run under
+`player::catch_panics`, in `run_in` and the recorder. What it catches joins the
+setup result given to `start_after_setup`, since starting replaces the report.
+
 ## How a check ends
 
 `Check::poll` gives `Option<Outcome>`: `None` while a `Within` still waits.

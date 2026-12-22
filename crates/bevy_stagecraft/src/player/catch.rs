@@ -51,7 +51,14 @@ pub(super) fn install(world: &mut World) -> ErrorHandler {
 
 pub(super) fn restore(world: &mut World, previous: ErrorHandler) {
     CAUGHT.with(|caught| *caught.borrow_mut() = None);
-    world.insert_resource(FallbackErrorHandler(previous));
+    // A handler the app set while ours was installed stays.
+    let installed: ErrorHandler = catch;
+    let ours = world
+        .get_resource::<FallbackErrorHandler>()
+        .is_some_and(|fallback| core::ptr::fn_addr_eq(fallback.0, installed));
+    if ours {
+        world.insert_resource(FallbackErrorHandler(previous));
+    }
 }
 
 pub(super) fn take() -> Vec<String> {
