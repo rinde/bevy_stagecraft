@@ -46,7 +46,7 @@ use crate::{
     player::Outcome,
     probe::{Probe, check_hover},
     scenario::CheckResult,
-    targets::{Lookup, Target, resolve},
+    targets::{Lookup, NotActionable, Target, find},
 };
 
 /// What a check asks of the world.
@@ -742,16 +742,10 @@ impl Check {
                 Err(format!("no UI node shows \"{text}\""))
             }),
             Self::Hovered(target) => {
-                if !matches!(
-                    target,
-                    Target::Screen(_) | Target::World(_) | Target::App(_)
-                ) && let Lookup::Ambiguous(message) = widget::node(world, target)
-                {
-                    return Err(message);
-                }
-                let resolved = match resolve(world, target) {
+                let resolved = match find(world, target) {
                     Ok(resolved) => resolved,
-                    Err(message) => return Ok(Err(message)),
+                    Err(NotActionable::Yet(message)) => return Ok(Err(message)),
+                    Err(NotActionable::Never(message)) => return Err(message),
                 };
                 let widget = resolved.widget.ok_or_else(|| {
                     format!("{target:?} is a position, not a widget, so it cannot be hovered")
