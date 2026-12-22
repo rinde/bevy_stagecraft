@@ -571,8 +571,10 @@ fn fail_caught_errors(world: &mut World) {
             }
             (index, _) => {
                 fail_with_panics(&mut report, &caught);
-                if index.is_none() {
-                    player.running = None;
+                if index.is_none()
+                    && let Some(run) = player.running.take()
+                {
+                    run.record_expects(&mut report);
                 }
             }
         }
@@ -1421,22 +1423,27 @@ impl Running {
             self.expected = Some(outcomes);
             return false;
         }
-        for (expect, outcome) in expects.iter().zip(outcomes.iter()) {
-            if let Some(outcome) = outcome {
-                record_check(
-                    report,
-                    &expect.to_string(),
-                    CheckKind::Expect,
-                    outcome.clone(),
-                );
-            }
-        }
+        self.expected = Some(outcomes);
+        self.record_expects(report);
         report.finished = true;
         true
     }
 }
 
 impl Running {
+    /// Records one that has no outcome yet as skipped.
+    fn record_expects(&self, report: &mut ScenarioReport) {
+        let outcomes = self.expected.as_deref().unwrap_or_default();
+        for (index, expect) in self.scenario.expects().iter().enumerate() {
+            let outcome = outcomes
+                .get(index)
+                .cloned()
+                .flatten()
+                .unwrap_or(Outcome::Skipped);
+            record_check(report, &expect.to_string(), CheckKind::Expect, outcome);
+        }
+    }
+
     /// `None` while the picture is on its way: poll again after a frame, without
     /// counting it as waiting for a check to hold.
     fn poll_checks(

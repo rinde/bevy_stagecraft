@@ -167,6 +167,7 @@ fn an_error_while_scenes_load_is_a_run_error_and_plays_no_step() {
     let report = Scenario::new("error while loading")
         .setup(spawn_outer)
         .step(Step::check(Check::count::<Outer>().eq(1)))
+        .expect_check(Check::count::<Outer>().eq(1))
         .run_in(&mut app);
     assert_eq!(report.setup_failure, None, "{report:?}");
     assert!(report.run_error.is_some(), "{report:?}");
@@ -177,6 +178,8 @@ fn an_error_while_scenes_load_is_a_run_error_and_plays_no_step() {
             .all(|step| step.outcome == Outcome::Skipped),
         "{report:?}"
     );
+    let checks: Vec<_> = report.checks.iter().map(|check| &check.outcome).collect();
+    assert_eq!(checks, [&Outcome::Skipped], "{report:?}");
     assert_eq!(report.status(true), ScenarioStatus::FailedAsExpected);
 }
 
