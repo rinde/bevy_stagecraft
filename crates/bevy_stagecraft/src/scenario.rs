@@ -459,6 +459,69 @@ impl Step {
                 | Self::Type { into: Some(_), .. }
         )
     }
+
+    /// A check's targets are not among these.
+    pub(crate) fn targets(&self) -> Vec<&Target> {
+        match self {
+            Self::MoveTo(target)
+            | Self::Glide { target, .. }
+            | Self::Type {
+                into: Some(target), ..
+            }
+            | Self::TouchDown { at: target, .. }
+            | Self::TouchMove { to: target, .. }
+            | Self::TouchTap(target) => vec![target],
+            Self::Drag { from, to, .. } | Self::TouchDrag { from, to, .. } => vec![from, to],
+            Self::Capture { value, .. } => value.target().into_iter().collect(),
+            Self::Timeout(_, inner) | Self::Force(inner) => inner.targets(),
+            Self::Group { steps, .. } => steps.iter().flat_map(Self::targets).collect(),
+            Self::MoveBurst(_)
+            | Self::Press(_)
+            | Self::Release(_)
+            | Self::Click(_)
+            | Self::TouchUp { .. }
+            | Self::TouchCancel { .. }
+            | Self::Wheel { .. }
+            | Self::Key { .. }
+            | Self::KeyUp { .. }
+            | Self::Tap { .. }
+            | Self::Type { into: None, .. }
+            | Self::Wait(_)
+            | Self::Check(_)
+            | Self::Caption(_) => Vec::new(),
+        }
+    }
+
+    pub(crate) fn targets_mut(&mut self) -> Vec<&mut Target> {
+        match self {
+            Self::MoveTo(target)
+            | Self::Glide { target, .. }
+            | Self::Type {
+                into: Some(target), ..
+            }
+            | Self::TouchDown { at: target, .. }
+            | Self::TouchMove { to: target, .. }
+            | Self::TouchTap(target) => vec![target],
+            Self::Drag { from, to, .. } | Self::TouchDrag { from, to, .. } => vec![from, to],
+            Self::Capture { value, .. } => value.target_mut().into_iter().collect(),
+            Self::Timeout(_, inner) | Self::Force(inner) => inner.targets_mut(),
+            Self::Group { steps, .. } => steps.iter_mut().flat_map(Self::targets_mut).collect(),
+            Self::MoveBurst(_)
+            | Self::Press(_)
+            | Self::Release(_)
+            | Self::Click(_)
+            | Self::TouchUp { .. }
+            | Self::TouchCancel { .. }
+            | Self::Wheel { .. }
+            | Self::Key { .. }
+            | Self::KeyUp { .. }
+            | Self::Tap { .. }
+            | Self::Type { into: None, .. }
+            | Self::Wait(_)
+            | Self::Check(_)
+            | Self::Caption(_) => Vec::new(),
+        }
+    }
 }
 
 type HookFn = dyn Fn(&mut World) + Send + Sync;
