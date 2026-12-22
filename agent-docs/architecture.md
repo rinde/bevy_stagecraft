@@ -78,7 +78,8 @@ finished report with `player::fail_with_panics`.
 `Check::poll` gives `Option<Outcome>`: `None` while a `Within` still waits.
 Underneath, one frame yields a `Verdict`: holds, fails, pending, broken or
 unavailable. Broken is a check that cannot run at all (an ambiguous target)
-and fails even inside `Not` or `Any`. Unavailable is a check that cannot run
+or must not be retried or inverted (a screenshot without a baseline), and fails
+even inside `Within`, `Not` or `Any`. Unavailable is a check that cannot run
 here (a screenshot without a renderer): wrappers pass it through and it ends
 as `Outcome::Skipped`. `ScenarioReport::passed` fails on a failed check only,
 while a skipped step still fails the scenario.

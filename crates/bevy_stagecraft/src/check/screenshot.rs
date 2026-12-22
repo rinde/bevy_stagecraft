@@ -533,8 +533,9 @@ fn judge(
     match outcome {
         Ok(Compared::Matched) => (Judgement::Holds, Some(record(ScreenshotResult::Matched))),
         Ok(Compared::Updated) => (Judgement::Holds, Some(record(ScreenshotResult::Updated))),
+        // Not `Fails`: `Within` would retry against the new file and `Not` would pass.
         Ok(Compared::Created) => (
-            Judgement::Fails(format!(
+            Judgement::Broken(format!(
                 "there is no baseline `{}`: this picture was written there; look at it, and run \
                  again to compare",
                 baseline.display()
@@ -1073,6 +1074,32 @@ mod flow {
             second.screenshots.first().map(|record| &record.result),
             Some(ScreenshotResult::Matched)
         ));
+    }
+
+    #[test]
+    fn a_missing_baseline_fails_inside_wrappers() {
+        let wrapped = [
+            ("within", Check::within(5, Check::screenshot("home"))),
+            ("not", !Check::screenshot("home")),
+            (
+                "any",
+                Check::any([Check::screenshot("home"), !Check::shows("absent")]),
+            ),
+        ];
+        for (test, check) in wrapped {
+            let dir = directory(&format!("missing-{test}"));
+            let report = run(&dir, &check, [10, 20, 30, 255], false);
+            assert!(!report.passed(), "{check}");
+            assert!(dir.join("home-screen/home.png").exists(), "{check}");
+            assert!(
+                matches!(
+                    report.screenshots.first().map(|record| &record.result),
+                    Some(ScreenshotResult::Created)
+                ),
+                "{check}: {:?}",
+                report.screenshots
+            );
+        }
     }
 
     #[test]
