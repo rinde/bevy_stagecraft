@@ -6,6 +6,9 @@
     reason = "tests may panic on a broken setup"
 )]
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use bevy::{
     app::AppExit,
     input::{
@@ -14,6 +17,7 @@ use bevy::{
         mouse::{MouseButton, MouseButtonInput, MouseScrollUnit, MouseWheel},
         touch::{TouchInput, TouchPhase, Touches},
     },
+    log::{tracing, tracing_subscriber},
     picking::events::PointerOver,
     picking::input::PointerInputSettings,
     prelude::*,
@@ -22,7 +26,9 @@ use bevy::{
         ComputedNode, ComputedUiTargetCamera, OverflowAxis, ScrollPosition, UiGlobalTransform, px,
     },
     ui_widgets::{Activate, Button},
-    window::{CursorMoved, PrimaryWindow, WindowEvent, WindowResolution},
+    window::{
+        CursorMoved, ExitSystems, PrimaryWindow, WindowEvent, WindowResolution, exit_on_all_closed,
+    },
 };
 use bevy_stagecraft::gallery::GalleryPhase;
 use bevy_stagecraft::{
@@ -38,6 +44,7 @@ use bevy_stagecraft::{
     player::ScenarioReport,
     script::Setup,
 };
+use std::{io, sync::Mutex};
 
 #[derive(Resource, Default, Reflect)]
 #[reflect(Resource)]
@@ -775,10 +782,7 @@ fn closing_the_scenarios_window_ends_the_app() {
     let second = scenarios_window(&mut app);
     app.world_mut().despawn(second);
     app.update();
-    assert!(
-        app.should_exit().is_some(),
-        "the app exits with the gallery"
-    );
+    assert_eq!(app.should_exit(), Some(AppExit::Success));
 }
 
 #[test]
@@ -787,7 +791,7 @@ fn closing_the_app_window_ends_the_app() {
     let first = primary(&mut app);
     app.world_mut().despawn(first);
     app.update();
-    assert!(app.should_exit().is_some(), "the app exits with its window");
+    assert_eq!(app.should_exit(), Some(AppExit::Success));
 }
 
 #[test]
@@ -2448,6 +2452,161 @@ fn the_tag_filter_limits_a_run_to_the_entries_carrying_the_tag() {
         .map(|o| o.name.as_str())
         .collect();
     assert_eq!(skipped, ["add 3", "add 4"], "{}", report.summary());
+}
+
+/// The exit and the status line of a run-all that is expected to end by itself.
+fn run_to_exit(plugin: GalleryPlugin) -> (AppExit, String) {
+    let mut app = app_with(plugin.with_reset(reset_app).with_run_all());
+    for _ in 0..2_000 {
+        if let Some(exit) = exit_asked(&app) {
+            let status = app.world().resource::<GalleryState>().status().to_owned();
+            return (exit, status);
+        }
+        app.update();
+    }
+    panic!("the run never ended");
+}
+
+#[test]
+fn running_an_empty_gallery_exits_with_an_error() {
+    let (exit, status) = run_to_exit(GalleryPlugin::new(Gallery::new()));
+    assert_eq!(exit, AppExit::error());
+    assert_eq!(status, "The gallery has no scenarios to run");
+}
+
+fn missing_directory() -> Gallery {
+    let dir = std::env::temp_dir().join(format!("rin-gallery-missing-{}", std::process::id()));
+    Gallery::new().directory("Missing", dir, &Registry::default())
+}
+
+#[test]
+fn running_a_directory_that_cannot_be_read_exits_with_an_error() {
+    let (exit, status) = run_to_exit(GalleryPlugin::new(missing_directory()));
+    assert_eq!(exit, AppExit::error());
+    assert_eq!(status, "The gallery has no scenarios to run");
+}
+
+#[test]
+fn a_directory_that_cannot_be_read_does_not_fail_a_run_with_other_scenarios() {
+    let gallery = missing_directory().group("All", [adds(2)]);
+    let (exit, _) = run_to_exit(GalleryPlugin::new(gallery));
+    assert_eq!(exit, AppExit::Success);
+}
+
+#[derive(Clone, Default)]
+struct Logged(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Logged {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().expect("the log").extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn the_error_of_the_first_directory_scan_is_logged() {
+    let logged = Logged::default();
+    let writer = logged.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let mut app = App::new();
+        app.add_plugins(HeadlessPlugins::default())
+            .add_plugins(GalleryPlugin::new(missing_directory()));
+        app.finish();
+    });
+    let text = String::from_utf8_lossy(&logged.0.lock().expect("the log")).into_owned();
+    assert!(
+        text.contains("a gallery directory could not be read"),
+        "{text}"
+    );
+    assert!(text.contains("rin-gallery-missing"), "{text}");
+}
+
+#[test]
+fn a_filter_and_a_tag_with_nothing_in_common_fail_the_run() {
+    let gallery = Gallery::new().group("All", [adds(2).tags(["bridge"]), adds(3)]);
+    let (exit, status) = run_to_exit(
+        GalleryPlugin::new(gallery)
+            .with_tag("bridge")
+            .with_filter("add 3"),
+    );
+    assert_eq!(exit, AppExit::error());
+    assert_eq!(
+        status,
+        "No scenario matches the filter \"add 3\" and the tag \"bridge\""
+    );
+}
+
+#[test]
+fn a_run_with_every_scenario_skipped_on_purpose_succeeds() {
+    let gallery = Gallery::new().group("All", [adds(2).skip("flaky"), adds(3).fixme("later")]);
+    let (exit, _) = run_to_exit(GalleryPlugin::new(gallery));
+    assert_eq!(exit, AppExit::Success);
+
+    let gallery = Gallery::new()
+        .group("All", [adds(2).variants(["absent"])])
+        .variants(default_and_large());
+    let (exit, _) = run_to_exit(GalleryPlugin::new(gallery));
+    assert_eq!(exit, AppExit::Success);
+}
+
+fn running_all_app() -> App {
+    let mut app = app_with(
+        GalleryPlugin::new(gallery())
+            .with_reset(reset_app)
+            .with_run_all(),
+    );
+    app.update();
+    assert!(
+        app.world().resource::<GalleryState>().is_running_all(),
+        "the run is still going"
+    );
+    assert!(app.should_exit().is_none(), "nothing has ended the app");
+    app
+}
+
+#[test]
+fn closing_the_scenarios_window_during_a_run_fails_it() {
+    let mut app = running_all_app();
+    let second = scenarios_window(&mut app);
+    app.world_mut().despawn(second);
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::error()));
+}
+
+#[test]
+fn closing_the_app_window_during_a_run_fails_it() {
+    let mut app = running_all_app();
+    let first = primary(&mut app);
+    app.world_mut().despawn(first);
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::error()));
+}
+
+#[test]
+fn closing_both_windows_at_once_during_a_run_fails_it() {
+    let mut app = running_all_app();
+    let close_both = |mut commands: Commands, windows: Query<Entity, With<Window>>| {
+        for window in &windows {
+            commands.entity(window).despawn();
+        }
+    };
+    // What `DefaultPlugins` adds, and `HeadlessPlugins` leaves out.
+    app.add_systems(
+        Last,
+        (
+            close_both.before(ExitSystems),
+            exit_on_all_closed.in_set(ExitSystems),
+        ),
+    );
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::error()));
 }
 
 fn type_text(app: &mut App, window: Entity, text: &str) {

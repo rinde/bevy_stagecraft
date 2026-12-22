@@ -122,6 +122,24 @@ fn hidden_by_tag(gallery: &Gallery, state: &GalleryState, scenario: &Scenario) -
         .is_some_and(|tag| !scenario.tag_names().iter().any(|own| own == tag))
 }
 
+/// Why the filter and the tag leave no entry for a run-all.
+fn nothing_to_play(gallery: &Gallery, state: &GalleryState) -> Option<String> {
+    if gallery.is_empty() {
+        return Some("The gallery has no scenarios to run".to_owned());
+    }
+    let any = gallery
+        .matching(&state.filter)
+        .into_iter()
+        .filter_map(|index| gallery.get(index))
+        .any(|entry| !hidden_by_tag(gallery, state, &entry.scenario));
+    (!any).then(|| {
+        let tag = state
+            .tag_in_force(gallery)
+            .map_or_else(String::new, |tag| format!(" and the tag {tag:?}"));
+        format!("No scenario matches the filter {:?}{tag}", state.filter)
+    })
+}
+
 fn select(world: &mut World, state: &mut GalleryState, index: usize) {
     let Some(entry) = world
         .get_resource::<Gallery>()
@@ -950,28 +968,27 @@ fn run_next(world: &mut World, state: &mut GalleryState) {
         return;
     }
     let report = state.run_all.take().unwrap_or_default();
-    let unmatched = report.outcomes.is_empty() && !state.filter.trim().is_empty();
-    if unmatched {
-        error!("no scenario matches the filter {:?}", state.filter);
-    } else if report.outcomes.is_empty() {
-        warn!("the gallery has no scenarios to run");
-    } else if report.passed() {
-        info!("{}", report.summary());
+    // A file that does not load is reported as a failure whatever the tag.
+    let nothing = world
+        .get_resource::<Gallery>()
+        .and_then(|gallery| nothing_to_play(gallery, state))
+        .filter(|_| report.passed());
+    let exit = if let Some(why) = nothing {
+        error!("{why}");
+        state.status = why;
+        AppExit::error()
     } else {
-        error!("{}", report.summary());
-    }
-    state.status = if unmatched {
-        format!("No scenario matches {:?}", state.filter)
-    } else {
-        format!(
+        state.status = format!(
             "Done: {}",
             report.summary().lines().next().unwrap_or_default()
-        )
-    };
-    let exit = if report.passed() && !unmatched {
-        AppExit::Success
-    } else {
-        AppExit::error()
+        );
+        if report.passed() {
+            info!("{}", report.summary());
+            AppExit::Success
+        } else {
+            error!("{}", report.summary());
+            AppExit::error()
+        }
     };
     world.insert_resource(report);
     if world.write_message(exit).is_none() {
