@@ -1,7 +1,7 @@
 //! Screenshot checks: a frame, or one node's rectangle, against a baseline PNG.
 //! Without the recorder (feature `record`) the check is skipped, not failed.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{string::String, vec, vec::Vec};
 use core::fmt;
 use std::{fs, path::Path, path::PathBuf};
 
@@ -368,24 +368,52 @@ enum Judgement {
     Broken(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Readiness {
     Waiting,
-    Ready,
+    /// Per check: whether it is held back until a baseline can be written.
+    Ready(Vec<bool>),
 }
 
+/// A baseline written inside [`Check::Within`] is the picture of the last frame
+/// of the wait, so the check is not asked before then.
+fn holds_back(check: &Check, waited: u32, within: u16, folder: &Path, update: bool) -> bool {
+    match check {
+        Check::Within(frames, inner) => {
+            holds_back(inner, waited, within.max(*frames), folder, update)
+        }
+        Check::Not(inner) => holds_back(inner, waited, within, folder, update),
+        Check::All(checks) | Check::Any(checks) => checks
+            .iter()
+            .any(|inner| holds_back(inner, waited, within, folder, update)),
+        Check::Screenshot {
+            name, tolerance, ..
+        } => {
+            waited < u32::from(within)
+                && name_problem(name).is_none()
+                && tolerance.problem().is_none()
+                && (update || !folder.join(format!("{name}.png")).exists())
+        }
+        _ => false,
+    }
+}
+
+/// One picture serves all the checks: asked one by one, each would take the next
+/// one's and starve it.
 pub(crate) fn prepare(
     world: &mut World,
-    check: &Check,
+    checks: &[&Check],
+    waited: u32,
     directory: Option<&Path>,
     scenario: &str,
     records: &mut Vec<ScreenshotRecord>,
 ) -> Readiness {
-    if !check.has_screenshot() {
-        return Readiness::Ready;
+    let none_held = Readiness::Ready(vec![false; checks.len()]);
+    if !checks.iter().any(|check| check.has_screenshot()) {
+        return none_held;
     }
     let Some(mut pictures) = world.get_resource_mut::<Pictures>() else {
-        return Readiness::Ready;
+        return none_held;
     };
     let Some(picture) = pictures.advance() else {
         return Readiness::Waiting;
@@ -397,8 +425,15 @@ pub(crate) fn prepare(
         .unwrap_or_else(|| Path::new("."))
         .join(directory_name(scenario));
     let claim = claim_directory(&folder, scenario);
+    let held: Vec<bool> = checks
+        .iter()
+        .map(|check| {
+            picture.is_ok() && claim.is_ok() && holds_back(check, waited, 0, &folder, update)
+        })
+        .collect();
     let mut judgements = Vec::new();
-    for part in check.parts() {
+    let asked = checks.iter().zip(&held).filter(|(_, held)| !**held);
+    for part in asked.flat_map(|(check, _)| check.parts()) {
         let Check::Screenshot {
             name,
             of,
@@ -437,7 +472,7 @@ pub(crate) fn prepare(
     if let Some(mut pictures) = world.get_resource_mut::<Pictures>() {
         pictures.judgements = judgements;
     }
-    Readiness::Ready
+    Readiness::Ready(held)
 }
 
 fn is_created(records: &[ScreenshotRecord], name: &str) -> bool {
@@ -1048,8 +1083,30 @@ mod flow {
     use super::*;
     use crate::{Outcome, Scenario, player::ScenarioSystems};
 
+    /// Frames after which the UI has settled: past the first picture, well
+    /// within the waits below.
+    const SETTLES_AFTER: u32 = 8;
+    const WAIT: u16 = 20;
+    const UNSETTLED: [u8; 4] = [90, 90, 90, 255];
+    const SETTLED: [u8; 4] = [10, 20, 30, 255];
+
     #[derive(Resource)]
     struct Paint([u8; 4]);
+
+    #[derive(Resource)]
+    struct Settling {
+        frames: u32,
+        settled: [u8; 4],
+    }
+
+    fn settle(settling: Option<ResMut<Settling>>, mut paint: ResMut<Paint>) {
+        if let Some(mut settling) = settling {
+            settling.frames += 1;
+            if settling.frames > SETTLES_AFTER {
+                paint.0 = settling.settled;
+            }
+        }
+    }
 
     fn fake_renderer(paint: Res<Paint>, mut pictures: ResMut<Pictures>) {
         if let Some(token) = pictures.begin_taking() {
@@ -1081,6 +1138,20 @@ mod flow {
         color: [u8; 4],
         update: bool,
     ) -> crate::ScenarioReport {
+        play(dir, checks, color, None, update)
+    }
+
+    fn run_settling(dir: &Path, checks: &[Check], update: bool) -> crate::ScenarioReport {
+        play(dir, checks, UNSETTLED, Some(SETTLED), update)
+    }
+
+    fn play(
+        dir: &Path,
+        checks: &[Check],
+        color: [u8; 4],
+        settled: Option<[u8; 4]>,
+        update: bool,
+    ) -> crate::ScenarioReport {
         let mut scenario = Scenario::new("Home screen")
             .with_base_dir(dir)
             .setup(|world| {
@@ -1105,7 +1176,15 @@ mod flow {
         app.init_resource::<Pictures>()
             .insert_resource(ScreenshotSettings { update })
             .insert_resource(Paint(color))
-            .add_systems(Last, fake_renderer.after(ScenarioSystems::Trace));
+            .add_systems(
+                Last,
+                (settle, fake_renderer)
+                    .chain()
+                    .after(ScenarioSystems::Trace),
+            );
+        if let Some(settled) = settled {
+            app.insert_resource(Settling { frames: 0, settled });
+        }
         scenario.run_in(&mut app)
     }
 
@@ -1309,6 +1388,86 @@ mod flow {
         assert!(updated.passed(), "{:?}", updated.failures());
         let matched = run(&dir, &check, [200, 20, 30, 255], false);
         assert!(matched.passed(), "{:?}", matched.failures());
+    }
+
+    fn first_pixel(path: &Path) -> Option<[u8; 4]> {
+        let picture = png::decode(&fs::read(path).ok()?).ok()?;
+        picture.pixel(0, 0)?.try_into().ok()
+    }
+
+    #[test]
+    fn a_missing_baseline_inside_within_is_the_picture_of_the_last_frame_of_the_wait() {
+        let screenshot = || Check::screenshot("home");
+        let wrapped = [
+            ("bare", Check::within(WAIT, screenshot())),
+            (
+                "nested",
+                Check::within(WAIT, Check::within(0, screenshot())),
+            ),
+            ("not", Check::within(WAIT, !screenshot())),
+            (
+                "any",
+                Check::within(WAIT, Check::any([screenshot(), !Check::shows("absent")])),
+            ),
+        ];
+        for (test, check) in wrapped {
+            let dir = directory(&format!("settled-{test}"));
+            let first = run_settling(&dir, core::slice::from_ref(&check), false);
+            assert!(!first.passed(), "{check}");
+            assert_eq!(
+                first_pixel(&dir.join("home-screen/home.png")),
+                Some(SETTLED),
+                "{check}"
+            );
+        }
+    }
+
+    #[test]
+    fn updating_inside_within_writes_the_picture_of_the_last_frame_of_the_wait() {
+        let dir = directory("settled-update");
+        let check = Check::within(WAIT, Check::screenshot("home"));
+        let report = run_settling(&dir, core::slice::from_ref(&check), true);
+        assert!(report.passed(), "{:?}", report.failures());
+        assert_eq!(
+            first_pixel(&dir.join("home-screen/home.png")),
+            Some(SETTLED)
+        );
+    }
+
+    #[test]
+    fn a_missing_baseline_outside_within_is_the_first_picture() {
+        let dir = directory("unsettled");
+        run_settling(&dir, &[Check::screenshot("home")], false);
+        assert_eq!(
+            first_pixel(&dir.join("home-screen/home.png")),
+            Some(UNSETTLED)
+        );
+    }
+
+    #[test]
+    fn expectations_waiting_together_each_write_their_settled_baseline() {
+        let dir = directory("settled-two");
+        let checks = ["one", "two"].map(|name| Check::within(WAIT, Check::screenshot(name)));
+        let report = run_settling(&dir, &checks, false);
+        assert_eq!(report.checks.len(), 2);
+        for name in ["one", "two"] {
+            let baseline = dir.join(format!("home-screen/{name}.png"));
+            assert_eq!(first_pixel(&baseline), Some(SETTLED), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_screenshot_that_never_matches_does_not_starve_the_next_one() {
+        let dir = directory("starved");
+        let names = ["one", "two"];
+        let checks = names.map(|name| Check::within(WAIT, Check::screenshot(name)));
+        for check in &checks {
+            run(&dir, check, UNSETTLED, false);
+        }
+        let report = play(&dir, &checks, SETTLED, None, false);
+        assert!(report.finished);
+        assert_eq!(report.checks.len(), 2);
+        assert!(!report.passed());
     }
 
     #[test]

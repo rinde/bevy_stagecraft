@@ -905,8 +905,9 @@ impl Running {
         waited: u32,
     ) -> bool {
         let name = check.to_string();
-        let result = match self.poll_check(world, report, &check, waited) {
-            Polled::Waiting => {
+        let polled = self.poll_checks(world, report, &[&check], waited);
+        let result = match polled.map(|outcomes| outcomes.into_iter().flatten().next()) {
+            None => {
                 // A picture on its way is not waiting for the check to hold.
                 self.ops.push_front(Op::Check {
                     step,
@@ -915,7 +916,7 @@ impl Running {
                 });
                 return true;
             }
-            Polled::Done(None) => {
+            Some(None) => {
                 self.ops.push_front(Op::Check {
                     step,
                     check,
@@ -923,7 +924,7 @@ impl Running {
                 });
                 return true;
             }
-            Polled::Done(Some(result)) => result,
+            Some(Some(result)) => result,
         };
         record_step_check(trace, report, step, &name, result);
         false
@@ -1393,22 +1394,27 @@ impl Running {
             .expected
             .take()
             .unwrap_or_else(|| vec![None; expects.len()]);
+        let mut pictured = Vec::new();
         for (expect, outcome) in expects.iter().zip(outcomes.iter_mut()) {
             if outcome.is_some() {
                 continue;
             }
-            *outcome = if self.aborted {
-                Some(Outcome::Skipped)
+            if self.aborted {
+                *outcome = Some(Outcome::Skipped);
+            } else if expect.has_screenshot() {
+                pictured.push((expect, outcome));
             } else {
-                match self.poll_check(world, report, expect, waited) {
-                    Polled::Waiting => {
-                        // A picture is on its way: the other expectations keep their place.
-                        self.expected = Some(outcomes);
-                        return false;
-                    }
-                    Polled::Done(outcome) => outcome,
-                }
-            };
+                *outcome = expect.poll(world, &self.captures, waited);
+            }
+        }
+        let checks: Vec<&Check> = pictured.iter().map(|(expect, _)| *expect).collect();
+        let Some(polled) = self.poll_checks(world, report, &checks, waited) else {
+            // A picture is on its way: the other expectations keep their place.
+            self.expected = Some(outcomes);
+            return false;
+        };
+        for ((_, outcome), result) in pictured.into_iter().zip(polled) {
+            *outcome = result;
         }
         if outcomes.iter().any(Option::is_none) {
             self.expect_waited += 1;
@@ -1430,33 +1436,40 @@ impl Running {
     }
 }
 
-enum Polled {
-    /// Poll again after a frame, without counting it as waiting for the check to hold.
-    Waiting,
-    Done(Option<Outcome>),
-}
-
 impl Running {
-    fn poll_check(
+    /// `None` while the picture is on its way: poll again after a frame, without
+    /// counting it as waiting for a check to hold.
+    fn poll_checks(
         &self,
         world: &mut World,
         report: &mut ScenarioReport,
-        check: &Check,
+        checks: &[&Check],
         waited: u32,
-    ) -> Polled {
+    ) -> Option<Vec<Option<Outcome>>> {
         let readiness = screenshot::prepare(
             world,
-            check,
+            checks,
+            waited,
             self.scenario.base_dir(),
             self.scenario.name(),
             &mut report.screenshots,
         );
-        if readiness == Readiness::Waiting {
-            return Polled::Waiting;
-        }
-        let outcome = check.poll(world, &self.captures, waited);
+        let Readiness::Ready(held) = readiness else {
+            return None;
+        };
+        let outcomes = checks
+            .iter()
+            .zip(held)
+            .map(|(check, held)| {
+                if held {
+                    None
+                } else {
+                    check.poll(world, &self.captures, waited)
+                }
+            })
+            .collect();
         screenshot::forget(world);
-        Polled::Done(outcome)
+        Some(outcomes)
     }
 }
 

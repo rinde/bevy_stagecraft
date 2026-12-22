@@ -115,6 +115,11 @@ than the share `pixels` (default 0, so none) of the pixels differ.
 - A missing baseline fails the first time, inside `Within`, `Not` and `Any`
   too, and is written, for you to look at, commit and run again. Later checks
   of that name in the same run fail too, and the report keeps it as new.
+- A baseline written inside `Within(n, ..)` (missing, or being updated) is the
+  picture of the last frame of the wait: the check is not asked before then, so
+  such a run takes all `n` frames even if it would have held earlier. To
+  picture something that goes away again, wait for it in a check of its own
+  and put the screenshot after, outside `Within`.
 - On a mismatch the picture taken (`<name>.actual.png`) and one of what
   differs (`<name>.diff.png`, differing pixels magenta, the rest dimmed) are
   written in `.diagnostics/` inside the baseline directory (a name may not
