@@ -604,12 +604,12 @@ impl Check {
 
     pub(crate) fn problem(&self, types: &TypeRegistry) -> Result<(), Problem> {
         match self {
-            Self::Count { with, is } => {
-                self.shape_problem().map_err(Problem::Other)?;
+            Self::Count { with, .. } => {
+                self.shape_problem()?;
                 for name in with {
                     find_type(types, name, Role::Counted)?;
                 }
-                reflect::check_count(is)
+                Ok(())
             }
             Self::Resource { path, is, unit } => {
                 let field = field_registration(types, path, Role::Resource)?;
@@ -629,24 +629,22 @@ impl Check {
                 let registration = find_type(types, state, Role::State)?;
                 reflect::read_value(types, registration, value).map(|_| ())
             }
-            _ => self.shape_problem().map_err(Problem::Other),
+            _ => self.shape_problem(),
         }
     }
 
-    pub(crate) fn shape_problem(&self) -> Result<(), String> {
+    pub(crate) fn shape_problem(&self) -> Result<(), Problem> {
         match self {
-            Self::Count { with, .. } if with.is_empty() => {
-                Err("a count needs at least one component".into())
-            }
-            Self::Count { is, .. } => {
-                reflect::check_count_bounds(is).map_err(|problem| problem.message())
-            }
-            Self::Tree { matches, .. } => tree::parse(matches).map(|_| ()),
+            Self::Count { with, .. } if with.is_empty() => Err(Problem::Other(
+                "a count needs at least one component".into(),
+            )),
+            Self::Count { is, .. } => reflect::check_count(is),
+            Self::Tree { matches, .. } => tree::parse(matches).map(|_| ()).map_err(Problem::Other),
             Self::Screenshot {
                 name, tolerance, ..
             } => screenshot::name_problem(name)
                 .or_else(|| tolerance.problem())
-                .map_or(Ok(()), Err),
+                .map_or(Ok(()), |message| Err(Problem::Other(message))),
             _ => Ok(()),
         }
     }

@@ -6,7 +6,8 @@
 
 use bevy::{input::keyboard::KeyCode, prelude::*};
 use bevy_stagecraft::{
-    Check, Measure, Outcome, Registry, Scenario, Step, Target, check::screenshot::Tolerance,
+    Check, Comparison, Measure, Outcome, Registry, Scenario, Step, Target, Value,
+    check::screenshot::Tolerance,
 };
 
 #[derive(Component, Reflect, Debug)]
@@ -93,9 +94,7 @@ fn capturing_a_name_twice_is_refused() {
 
 #[test]
 fn using_a_captured_value_before_it_is_taken_is_refused() {
-    let check = Check::count::<Ghost>().is(bevy_stagecraft::Comparison::Eq(
-        bevy_stagecraft::Value::captured("a"),
-    ));
+    let check = Check::count::<Ghost>().is(Comparison::Eq(Value::captured("a")));
     let message = refused(&steps([Step::check(check), count_ghosts("a")]));
     assert!(
         message.starts_with("step 0: nothing is captured as \"a\""),
@@ -153,6 +152,28 @@ fn a_count_over_no_components_is_refused() {
     let check = Check::count_of(Vec::<String>::new()).eq(0);
     let message = refused(&steps([Step::check(check)]));
     assert_eq!(message, "step 0: a count needs at least one component");
+}
+
+#[test]
+fn capturing_a_count_over_no_components_is_refused() {
+    let capture = Step::capture("n", Measure::count_of(Vec::<String>::new()));
+    let message = refused(&steps([Step::wait(1), capture]));
+    assert_eq!(message, "step 1: a count needs at least one component");
+}
+
+#[test]
+fn a_count_compared_with_what_is_not_a_count_is_refused() {
+    let check = Check::Count {
+        with: vec!["Ghost".into()],
+        is: Comparison::Eq(Value::of(&"x".to_owned())),
+    };
+    let message = refused(&steps([Step::wait(1), Step::check(!check.clone())]));
+    assert_eq!(
+        message,
+        r#"step 1: `"x"` does not fit: `"x"` is not a count"#
+    );
+    let message = refused(&steps([Step::wait(1)]).expect_check(check));
+    assert!(message.starts_with("the expect list: `\"x\"`"), "{message}");
 }
 
 #[test]
