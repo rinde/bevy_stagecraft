@@ -13,11 +13,11 @@ mod common;
 use bevy::{
     prelude::*,
     ui::{ComputedNode, UiGlobalTransform, px},
-    ui_widgets::{Activate, Button, Checkbox},
+    ui_widgets::{Activate, Button, Checkbox, MenuButton, MenuItem, RadioButton},
 };
 use bevy_stagecraft::{
     Check, HeadlessPlugins, LoadError, Outcome, Registry, Scenario, ScenarioReport, Step, Target,
-    WidgetRole, target_alternatives,
+    WidgetRole, entity_of, target_alternatives,
 };
 use common::UiCheck;
 
@@ -596,4 +596,30 @@ fn a_bevy_ui_button_is_no_button_role_and_a_widgets_button_is() {
     };
     assert!(!fits(ui_button), "bevy_ui's Button is deprecated");
     assert!(fits(widget_button));
+}
+
+#[test]
+fn radio_buttons_and_menu_widgets_are_found_by_their_own_role() {
+    let mut world = World::new();
+    let radio = world.spawn(RadioButton).id();
+    let item = world.spawn(MenuItem).id();
+    // A `MenuButton` requires a `Button`, so it is both.
+    let menu = world.spawn(MenuButton).id();
+    let button = world.spawn(Button).id();
+    let found = |role| entity_of(&world, &Target::of_role(role));
+
+    assert_eq!(found(WidgetRole::RadioButton), Ok(radio));
+    assert_eq!(found(WidgetRole::MenuItem), Ok(item));
+    assert_eq!(found(WidgetRole::MenuButton), Ok(menu));
+    assert!(world.get::<Button>(menu).is_some(), "it is a button too");
+    let buttons = found(WidgetRole::Button).expect_err("both are buttons");
+    assert!(buttons.contains("matches 2 widgets"), "{buttons}");
+    for (entity, role) in [
+        (radio, WidgetRole::RadioButton),
+        (item, WidgetRole::MenuItem),
+        (menu, WidgetRole::MenuButton),
+        (button, WidgetRole::Button),
+    ] {
+        assert_eq!(WidgetRole::of(&world.entity(entity)), Some(role));
+    }
 }
