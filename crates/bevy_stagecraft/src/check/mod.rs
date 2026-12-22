@@ -46,7 +46,7 @@ use crate::{
     player::Outcome,
     probe::{Probe, check_hover},
     scenario::CheckResult,
-    targets::{Lookup, NotActionable, Target, find},
+    targets::{Lookup, NotActionable, Target, find, require_ui_node},
 };
 
 /// What a check asks of the world.
@@ -779,7 +779,9 @@ impl Check {
                     Lookup::Missing(message) => return Ok(Err(message)),
                     Lookup::Ambiguous(message) | Lookup::NotANode(message) => return Err(message),
                 };
-                let text = widget::text_of(world, widget::widget(world, node));
+                let widget = widget::widget(world, node);
+                require_ui_node(world, target, widget)?;
+                let text = widget::text_of(world, widget);
                 Ok(if matching.matches(&text) {
                     Ok(())
                 } else {
@@ -792,6 +794,7 @@ impl Check {
                     Lookup::Missing(message) => return Ok(Err(message)),
                     Lookup::Ambiguous(message) | Lookup::NotANode(message) => return Err(message),
                 };
+                require_ui_node(world, of, node)?;
                 let expected = tree::parse(matches)?;
                 Ok(expected.compare(world, node).map_err(|diff| {
                     format!("the tree of {of:?} differs (- expected, + actual):\n{diff}")
@@ -972,7 +975,10 @@ pub(crate) fn label_of(world: &World, entity: Entity) -> String {
 /// Says why when `target` names no one node.
 pub fn tree_snapshot(world: &World, target: &Target) -> Result<String, String> {
     match widget::node(world, target) {
-        Lookup::Found(node) => Ok(tree::snapshot(world, node)),
+        Lookup::Found(node) => {
+            require_ui_node(world, target, node)?;
+            Ok(tree::snapshot(world, node))
+        }
         Lookup::Missing(message) | Lookup::Ambiguous(message) | Lookup::NotANode(message) => {
             Err(message)
         }
@@ -1152,22 +1158,27 @@ fn compare(
 /// `Visible` and `OnTop` are about the named node itself; the other states
 /// climb to the widget.
 fn widget_state(world: &World, target: &Target, state: WidgetState) -> Result<CheckResult, String> {
-    match widget::node(world, target) {
-        Lookup::Found(node) => Ok(widget::in_state(
-            world,
-            if state.is_about_the_node() {
-                node
-            } else if state == WidgetState::OnTop {
-                widget::painted_subject(world, node)
-            } else {
-                widget::widget(world, node)
-            },
-            state,
-            &format!("{target:?}"),
-        )),
-        Lookup::Missing(message) => Ok(Err(message)),
-        Lookup::Ambiguous(message) | Lookup::NotANode(message) => Err(message),
+    let node = match widget::node(world, target) {
+        Lookup::Found(node) => node,
+        Lookup::Missing(message) => return Ok(Err(message)),
+        Lookup::Ambiguous(message) | Lookup::NotANode(message) => return Err(message),
+    };
+    let subject = if state.is_about_the_node() {
+        node
+    } else if state == WidgetState::OnTop {
+        widget::painted_subject(world, node)
+    } else {
+        widget::widget(world, node)
+    };
+    if state != WidgetState::Exists {
+        require_ui_node(world, target, subject)?;
     }
+    Ok(widget::in_state(
+        world,
+        subject,
+        state,
+        &format!("{target:?}"),
+    ))
 }
 
 fn self_and_ancestors(world: &World, entity: Entity) -> Vec<Entity> {

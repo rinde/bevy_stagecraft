@@ -333,12 +333,7 @@ fn resolve_node(
     // Hit the button around a label, not the label.
     let widget = enclosing_button(world, node).unwrap_or(node);
     // `Name`, `Component` and `Role` can match entities no layout places, such as a camera.
-    if !is_ui_node(world, widget) {
-        return Err(NotActionable::Never(format!(
-            "{target:?} names {} ({widget}), which is not a UI node",
-            describe_entity(world, widget)
-        )));
-    }
+    require_ui_node(world, target, widget).map_err(NotActionable::Never)?;
     let (Some(computed), Some(transform)) = (
         world.get::<ComputedNode>(widget),
         world.get::<UiGlobalTransform>(widget),
@@ -350,6 +345,21 @@ fn resolve_node(
     // The transform is in physical pixels; pointer positions are logical.
     let position = transform.affine().translation * computed.inverse_scale_factor;
     Ok(ResolvedTarget::on_widget(position, widget))
+}
+
+pub(crate) fn require_ui_node(
+    world: &World,
+    target: &Target,
+    entity: Entity,
+) -> Result<(), String> {
+    if is_ui_node(world, entity) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{target:?} names {} ({entity}), which is not a UI node",
+            describe_entity(world, entity)
+        ))
+    }
 }
 
 /// A `ScrollbarThumb` has a `ComputedNode` and transform but no `Node`: adding one would make it

@@ -268,6 +268,61 @@ fn a_hovered_target_that_can_never_be_looked_up_fails_even_inside_not() {
 }
 
 #[test]
+fn a_check_of_the_ui_over_an_entity_outside_it_fails_even_inside_not() {
+    let lens = || Target::name("lens");
+    let checks = [
+        Check::disabled(lens()),
+        Check::checked(lens()),
+        Check::selected(lens()),
+        Check::pressed(lens()),
+        Check::focused(lens()),
+        Check::visible(lens()),
+        Check::on_top(lens()),
+        Check::text_of(lens(), bevy_stagecraft::TextMatch::exact("x")),
+        Check::tree(lens(), "- button"),
+    ];
+    for check in checks.into_iter().flat_map(|check| [!check.clone(), check]) {
+        let scenario = Scenario::new("outside the UI")
+            .setup(|world: &mut World| {
+                world.spawn(Name::new("lens"));
+            })
+            .step(Step::check(check.clone()));
+        let (outcomes, message) = {
+            let report = scenario.run_in(&mut app());
+            (outcomes(&report), report.failures().join("\n"))
+        };
+        assert!(
+            matches!(outcomes.as_slice(), [Outcome::Fail(_)])
+                && message.contains("which is not a UI node"),
+            "{check}: {message}"
+        );
+    }
+}
+
+#[test]
+fn exists_holds_for_an_entity_outside_the_ui() {
+    let scenario = Scenario::new("outside the UI")
+        .setup(|world: &mut World| {
+            world.spawn(Name::new("lens"));
+        })
+        .step(Step::check(Check::exists(Target::name("lens"))));
+    let report = scenario.run_in(&mut app());
+    assert!(report.passed(), "{:?}", report.failures());
+}
+
+#[test]
+fn a_bare_entity_below_a_widget_is_judged_as_the_widget() {
+    let scenario = Scenario::new("part of a widget")
+        .setup(|world: &mut World| {
+            let go = world.spawn(button("Go")).id();
+            world.spawn((Name::new("part"), ChildOf(go)));
+        })
+        .step(Step::check(!Check::disabled(Target::name("part"))));
+    let report = scenario.run_in(&mut app());
+    assert!(report.passed(), "{:?}", report.failures());
+}
+
+#[test]
 fn not_hovered_over_a_target_that_is_only_missing_still_holds() {
     let scenario = Scenario::new("absent")
         .setup(spawn)

@@ -175,28 +175,17 @@ fn spawn_unlaid_go(world: &mut World) {
 }
 
 #[test]
-fn a_widget_that_is_never_laid_out_is_not_on_top() {
-    let scenario = Scenario::new("unlaid")
-        .setup(spawn_unlaid_go)
-        .step(Step::wait(SETTLE_FRAMES));
-    let message = failure_of(scenario, Check::on_top(Target::text("Go")))
-        .expect("OnTop should fail for a widget without layout");
-    assert!(
-        message.contains("is not on top: it has not been laid out yet"),
-        "{message}"
-    );
-}
-
-#[test]
-fn not_on_top_holds_for_a_widget_that_is_never_laid_out() {
-    let report = Scenario::new("unlaid not")
-        .setup(spawn_unlaid_go)
-        .steps([
-            Step::wait(SETTLE_FRAMES),
-            Step::check(!Check::on_top(Target::text("Go"))),
-        ])
-        .run_headless();
-    assert!(report.passed(), "{:?}", report.failures());
+fn on_top_of_a_widget_without_a_node_fails_even_inside_not() {
+    for check in [
+        Check::on_top(Target::text("Go")),
+        !Check::on_top(Target::text("Go")),
+    ] {
+        let scenario = Scenario::new("unlaid")
+            .setup(spawn_unlaid_go)
+            .step(Step::wait(SETTLE_FRAMES));
+        let message = failure_of(scenario, check).expect("a widget without a `Node` is not UI");
+        assert!(message.contains("which is not a UI node"), "{message}");
+    }
 }
 
 fn spawn_clipped_go(world: &mut World) {
