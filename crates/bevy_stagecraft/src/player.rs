@@ -1,6 +1,6 @@
 //! Plays a scenario through [`SyntheticInput`] and records what happened.
 
-use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
+use alloc::collections::{BTreeMap, VecDeque};
 
 use bevy::{
     app::{App, First, Last, Plugin, PreUpdate},
@@ -270,6 +270,8 @@ pub struct ScenarioPlayer {
     halt_before: Option<usize>,
     halted: bool,
     previous_handler: Option<ErrorHandler>,
+    /// The panics so far of frames that run before a `start` still to come.
+    held: Option<Vec<String>>,
 }
 
 impl ScenarioPlayer {
@@ -278,6 +280,7 @@ impl ScenarioPlayer {
         self.running = None;
         self.pending = Some(scenario);
         self.setup_failure = None;
+        self.held = None;
     }
 
     pub fn start_after_setup(&mut self, scenario: Scenario, setup: Result<bool, String>) {
@@ -303,14 +306,38 @@ impl ScenarioPlayer {
     }
 
     fn sync_error_handler(&mut self, world: &mut World) {
-        match (self.is_active(), self.previous_handler) {
+        match (
+            self.is_active() || self.held.is_some(),
+            self.previous_handler,
+        ) {
             (true, None) => self.previous_handler = Some(catch::install(world)),
-            (false, Some(previous)) => {
-                catch::restore(world, previous);
-                self.previous_handler = None;
-            }
+            (false, Some(_)) => self.restore_handler(world),
             (true, Some(_)) | (false, None) => {}
         }
+    }
+
+    fn restore_handler(&mut self, world: &mut World) {
+        if let Some(previous) = self.previous_handler.take() {
+            catch::restore(world, previous);
+        }
+    }
+
+    /// Catches the app's panics from now until [`ScenarioPlayer::release_panics`].
+    #[cfg(feature = "gallery")]
+    pub(crate) fn hold_panics(&mut self, world: &mut World) {
+        // Installs anew: the app may have replaced the handler, and what was caught is stale.
+        self.restore_handler(world);
+        self.held = Some(Vec::new());
+        self.sync_error_handler(world);
+    }
+
+    /// Returns what was held. Call [`sync_error_handler`] after the start that follows.
+    #[cfg(feature = "gallery")]
+    pub(crate) fn release_panics(&mut self, world: &mut World) -> Vec<String> {
+        let mut panics = self.held.take().unwrap_or_default();
+        keep_new(&mut panics, catch::take());
+        self.restore_handler(world);
+        panics
     }
 
     fn drop_run(&mut self) {
@@ -324,6 +351,7 @@ impl ScenarioPlayer {
         self.setup_failure = None;
         self.halt_before = None;
         self.halted = false;
+        self.held = None;
     }
 
     /// Needs [`ScenarioPlayerPlugin`], which takes the points.
@@ -422,12 +450,20 @@ pub(crate) fn catch_panics<T>(
 ) -> (T, Vec<String>) {
     let previous = catch::install(app.world_mut());
     let value = frames(app);
-    let mut caught = catch::take();
+    let caught = catch::take();
     catch::restore(app.world_mut(), previous);
-    // A system that panics every frame says the same each time.
-    let mut seen = BTreeSet::new();
-    caught.retain(|message| seen.insert(message.clone()));
-    (value, caught)
+    let mut panics = Vec::new();
+    keep_new(&mut panics, caught);
+    (value, panics)
+}
+
+/// A system that panics every frame says the same each time.
+fn keep_new(panics: &mut Vec<String>, caught: Vec<String>) {
+    for panic in caught {
+        if !panics.contains(&panic) {
+            panics.push(panic);
+        }
+    }
 }
 
 fn add_panics(message: &mut String, panics: &[String]) {
@@ -488,7 +524,9 @@ fn fail_caught_errors(world: &mut World) {
     let Some(mut player) = world.remove_resource::<ScenarioPlayer>() else {
         return;
     };
-    if let Some(mut report) = world.get_resource_mut::<ScenarioReport>() {
+    if let Some(held) = player.held.as_mut() {
+        keep_new(held, caught);
+    } else if let Some(mut report) = world.get_resource_mut::<ScenarioReport>() {
         match (last_started_step(&report), player.running.as_mut()) {
             (Some(index), Some(run)) => {
                 let message = step_failure(&report, index, &caught);
