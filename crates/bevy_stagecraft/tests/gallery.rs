@@ -31,8 +31,8 @@ use bevy_stagecraft::{
     AppSetup, Check, Gallery, GalleryAction, GalleryEntry, GalleryPlugin, GalleryRunReport,
     GalleryState, GalleryTab, HeadlessPlugins, Measure, NoiseFilter, NoisePreset, Outcome, Probe,
     RECORDING_WINDOW_SIZE, ReflectAppSetup, Registry, Scenario, ScenarioOutcome, ScenarioPlayer,
-    ScenarioResult, ScenariosCamera, ScenariosWindow, Script, SessionHooks, Speed, Step, Target,
-    TraceWorld, Variant, WidgetRole,
+    ScenarioResult, ScenariosCamera, ScenariosWindow, Script, SessionHooks, SessionRecorder, Speed,
+    Step, Target, TraceWorld, Variant, WidgetRole,
     overlay::{
         OverlayCheckpointFlash, OverlayFinger, OverlayPickOutline, OverlayRoot, OverlayTouchMark,
         PickHighlight,
@@ -1263,6 +1263,47 @@ fn recording_can_be_started_and_stopped_without_the_buttons_and_reports_where_it
         };
         assert!(status.contains(&name), "{status}");
     }
+}
+
+#[test]
+fn a_recording_that_cannot_be_written_is_saved_by_retry_save() {
+    let dir = fresh_dir("gallery-record-retry");
+    let mut app = recording_app(&dir);
+    let retry_shown = |app: &mut App| {
+        let button = button_entity(app, "Retry save");
+        app.world().get::<Node>(button).expect("a button").display != Display::None
+    };
+    app.update();
+    assert!(!retry_shown(&mut app), "nothing to retry yet");
+
+    ask(&mut app, GalleryAction::Record);
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::write(&dir, "in the way").expect("a file where the directory was");
+    ask(&mut app, GalleryAction::StopRecording);
+    ask(&mut app, GalleryAction::RetrySave);
+    app.update();
+    let unsaved = app.world().resource::<SessionRecorder>().unsaved();
+    assert_eq!(unsaved.len(), 1);
+    let path = unsaved.first().expect("kept").path.clone();
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.suggestions().is_none());
+    assert!(state.status().contains("Retry save"), "{}", state.status());
+    assert!(retry_shown(&mut app));
+
+    std::fs::remove_file(&dir).expect("out of the way");
+    let second = scenarios_window(&mut app);
+    let retry = center_of_button_with(&mut app, "Retry save");
+    real_move(&mut app, second, retry);
+    app.update();
+    app.update();
+    real_click(&mut app, second);
+    app.update();
+    assert_eq!(app.world().resource::<SessionRecorder>().unsaved(), []);
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.suggestions().is_some(), "the checklist appears");
+    assert!(state.status().starts_with("Saved"), "{}", state.status());
+    assert!(path.exists());
+    assert!(!retry_shown(&mut app));
 }
 
 #[test]

@@ -117,18 +117,28 @@ impl Plugin for SessionPlugin {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SessionError(String);
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum SessionError {
+    Failed(String),
+    /// The session ended but its file was not written; [`SavedSession::save`] tries again.
+    Unsaved {
+        reason: String,
+        session: Box<SavedSession>,
+    },
+}
 
 impl SessionError {
     fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
+        Self::Failed(message.into())
     }
 }
 
 impl fmt::Display for SessionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        match self {
+            Self::Failed(reason) | Self::Unsaved { reason, .. } => f.write_str(reason),
+        }
     }
 }
 
@@ -159,13 +169,22 @@ pub struct SavedSession {
 }
 
 impl SavedSession {
+    /// Writes the script to `path`, creating its directory. Change `path` to write elsewhere;
+    /// files the setup captured next to the first one are not moved along.
+    /// # Errors
+    ///
+    /// [`SessionError`] when the script or file cannot be written.
+    pub fn save(&self) -> Result<(), SessionError> {
+        write_script(&self.path, &self.script)
+    }
+
     /// The checkpoints' checks stay as they are.
     /// # Errors
     ///
     /// [`SessionError`] when the script or file cannot be written.
     pub fn save_expect(&mut self, expect: Vec<Check>) -> Result<(), SessionError> {
         self.script.expect = expect;
-        write_script(&self.path, &self.script)
+        self.save()
     }
 
     /// A checkpoint with no entry in `at_checkpoints` gets no checks.
@@ -179,7 +198,7 @@ impl SavedSession {
     ) -> Result<(), SessionError> {
         self.script.steps = with_checks(&self.recorded, &self.checkpoints, at_checkpoints);
         self.script.expect = expect;
-        write_script(&self.path, &self.script)
+        self.save()
     }
 }
 
@@ -212,7 +231,9 @@ fn write_script(path: &std::path::Path, script: &Script) -> Result<(), SessionEr
     let ron = script
         .to_ron()
         .map_err(|error| SessionError::new(error.to_string()))?;
-    fs::write(path, format!("{HEADER}{ron}\n"))
+    path.parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::write(path, format!("{HEADER}{ron}\n")))
         .map_err(|error| SessionError::new(format!("cannot write {}: {error}", path.display())))
 }
 
@@ -249,6 +270,9 @@ pub struct SessionRecorder {
     active: Option<Active>,
     request: Option<Request>,
     last: Option<Result<SavedSession, SessionError>>,
+    unsaved: Vec<SavedSession>,
+    /// Kept after [`Self::take_unsaved`]: a new session must not take a name a retry may write.
+    unsaved_stems: Vec<String>,
     cursors: Cursors,
 }
 
@@ -330,9 +354,40 @@ impl SessionRecorder {
             .map_or(0, |active| active.checkpoints.len())
     }
 
+    /// The last stop or failed start.
     #[must_use]
     pub const fn last(&self) -> Option<&Result<SavedSession, SessionError>> {
         self.last.as_ref()
+    }
+
+    /// Sessions whose file could not be written, oldest first.
+    #[must_use]
+    pub fn unsaved(&self) -> &[SavedSession] {
+        &self.unsaved
+    }
+
+    /// Hands over [`Self::unsaved`], for a caller that writes them itself.
+    pub fn take_unsaved(&mut self) -> Vec<SavedSession> {
+        core::mem::take(&mut self.unsaved)
+    }
+
+    /// Writes each of [`Self::unsaved`] and returns those written, which leave the list.
+    /// # Errors
+    ///
+    /// The last failure, when any session stays unwritten; the others are still written.
+    pub fn save_unsaved(&mut self) -> (Vec<SavedSession>, Result<(), SessionError>) {
+        let mut written = Vec::new();
+        let mut result = Ok(());
+        for session in self.take_unsaved() {
+            match session.save() {
+                Ok(()) => written.push(session),
+                Err(error) => {
+                    result = Err(error);
+                    self.unsaved.push(session);
+                }
+            }
+        }
+        (written, result)
     }
 }
 
@@ -390,7 +445,9 @@ pub fn add_check(world: &mut World, check: Check) -> Result<(), SessionError> {
 
 /// # Errors
 ///
-/// [`SessionError`] when no session is on or the file cannot be written.
+/// [`SessionError`] when no session is on, the plugin is not added, or, as
+/// [`SessionError::Unsaved`], the file cannot be written; the session then also joins
+/// [`SessionRecorder::unsaved`].
 pub fn stop(world: &mut World) -> Result<SavedSession, SessionError> {
     with_recorder(world, |world, recorder, config| {
         recorder.finish(world, config)
@@ -724,7 +781,7 @@ impl SessionRecorder {
         fs::create_dir_all(&config.dir).map_err(|error| {
             SessionError::new(format!("cannot create {}: {error}", config.dir.display()))
         })?;
-        let stem = free_stem(&config.dir, name)
+        let stem = free_stem(&config.dir, name, &self.unsaved_stems)
             .map_err(|error| SessionError::new(format!("no file name could be chosen: {error}")))?;
         let setup = capture_setup(world, &config.dir, &stem).map_err(|error| {
             SessionError::new(format!("the app's setup could not be captured: {error}"))
@@ -884,7 +941,6 @@ impl SessionRecorder {
             expect: candidates.clone(),
         };
         let path = config.dir.join(format!("{}.ron", active.stem));
-        write_script(&path, &script)?;
         let saved = SavedSession {
             path,
             script,
@@ -892,8 +948,19 @@ impl SessionRecorder {
             checkpoints,
             recorded: logged.steps,
         };
-        self.last = Some(Ok(saved.clone()));
-        Ok(saved)
+        let result = match saved.save() {
+            Ok(()) => Ok(saved),
+            Err(error) => {
+                self.unsaved_stems.push(active.stem);
+                self.unsaved.push(saved.clone());
+                Err(SessionError::Unsaved {
+                    reason: error.to_string(),
+                    session: Box::new(saved),
+                })
+            }
+        };
+        self.last = Some(result.clone());
+        result
     }
 }
 
@@ -909,7 +976,11 @@ const HEADER: &str = "\
 ";
 
 /// No file in `dir` starts with `"{stem}."`, so an orphaned saved world or capture file is safe too.
-fn free_stem(dir: &std::path::Path, name: &str) -> Result<String, crate::save::SaveError> {
+fn free_stem(
+    dir: &std::path::Path,
+    name: &str,
+    held: &[String],
+) -> Result<String, crate::save::SaveError> {
     let stem: String = name
         .chars()
         .map(|c| {
@@ -925,7 +996,7 @@ fn free_stem(dir: &std::path::Path, name: &str) -> Result<String, crate::save::S
     } else {
         stem
     };
-    crate::save::free_session_stem(dir, &stem)
+    crate::save::free_session_stem(dir, &stem, held)
 }
 
 impl Active {

@@ -32,7 +32,9 @@ use crate::{
     save,
     scenario::Scenario,
     script::check_scale_factor,
-    session::{self, DEFAULT_CHECKPOINT_KEY, SessionConfig, SessionRecorder},
+    session::{
+        self, DEFAULT_CHECKPOINT_KEY, SavedSession, SessionConfig, SessionError, SessionRecorder,
+    },
     variant::Variant,
 };
 
@@ -394,17 +396,43 @@ fn new_recording(world: &mut World, state: &mut GalleryState, empty: bool) {
 
 fn stop_recording(world: &mut World, state: &mut GalleryState) {
     match session::stop(world) {
-        Ok(saved) => {
-            let suggestions = Suggestions::new(saved);
-            let (ticked, all) = suggestions.tally();
-            state.status = format!(
-                "{}, {}",
-                suggestions.session().describe(),
-                suggested(ticked, all)
-            );
-            state.suggestions = Some(suggestions);
-        }
+        Ok(saved) => show_saved(state, saved),
+        Err(error @ SessionError::Unsaved { .. }) => state.status = cannot_save(&error),
         Err(error) => state.status = format!("Cannot save the recording: {error}"),
+    }
+}
+
+fn show_saved(state: &mut GalleryState, saved: SavedSession) {
+    let suggestions = Suggestions::new(saved);
+    let (ticked, all) = suggestions.tally();
+    state.status = format!(
+        "{}, {}",
+        suggestions.session().describe(),
+        suggested(ticked, all)
+    );
+    state.suggestions = Some(suggestions);
+}
+
+fn cannot_save(error: &SessionError) -> String {
+    format!("Cannot save the recording: {error}. Press Retry save to try again")
+}
+
+fn retry_save(world: &mut World, state: &mut GalleryState, recording: bool) {
+    let Some(mut recorder) = world.get_resource_mut::<SessionRecorder>() else {
+        return;
+    };
+    let (mut written, result) = recorder.save_unsaved();
+    // A checklist would cover the panel of the recording that is on.
+    if let Some(saved) = written.pop() {
+        if recording {
+            state.status = saved.describe();
+        } else {
+            state.tab = GalleryTab::Scenario;
+            show_saved(state, saved);
+        }
+    }
+    if let Err(error) = result {
+        state.status = cannot_save(&error);
     }
 }
 
@@ -635,6 +663,7 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
             state.tab = GalleryTab::Scenario;
             stop_recording(world, state);
         }
+        GalleryAction::RetrySave => retry_save(world, state, recording),
         GalleryAction::ShowTab(tab) => show_tab(state, tab),
         GalleryAction::ToggleTraceFollow => toggle_trace_follow(world, state),
         GalleryAction::InspectStep(step) => state.trace_step = Some(step),
