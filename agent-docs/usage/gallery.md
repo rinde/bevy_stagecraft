@@ -18,8 +18,8 @@ Typing changes what the catalogue shows only, not what **Run all** plays.
 
 `GalleryPlugin::with_filter("text")` starts with the field set to `text`. One match is
 selected and plays at once; several are listed with nothing selected; none warns and
-shows an empty list. With `.with_run_all()` the run plays only the matches, leaves the
-others out of the report, and exits with `AppExit::error()` when nothing matches.
+shows an empty list. With `.with_run_all()` the run plays only the matches and leaves the
+others out of the report.
 
 `GalleryPlugin::with_recording_only()` opens the window at `RECORDING_WINDOW_SIZE` (360x240) with
 only the Record / Stop recording button (and Retry save after a failed write) and the status line,
@@ -119,7 +119,18 @@ Every entry is reset, set up and played once, in order, with the controls off.
 A failing scenario does not stop the rest. At the end the outcome is logged
 (a `PASS` or `FAIL` line per scenario, the failed steps and checks under each
 failure, then a closing list of the failed scenarios), kept in the `GalleryRunReport` resource, and the app exits, closing
-both windows: `AppExit::Success` if everything passed, else `AppExit::error()`,
-which `App::run` returns, so a `main` that returns it gives a non-zero exit code.
+both windows. `App::run` returns the `AppExit`, so a `main` that returns it gives
+a non-zero exit code on failure. Run-all fails with `AppExit::error()` when:
+
+- a scenario fails, its setup fails, or its file does not load;
+- there is nothing to play: the gallery has no scenarios (a missing or unreadable
+  directory adds none), or none matches both the filter and the tag;
+- either window is closed before the run is done (closing one at any other time
+  is a success).
+
+Scenarios skipped on purpose, by annotation or variant, do not fail the run, even
+when that is all of them. A directory that cannot be read is logged, but does not
+fail a run that has other scenarios to play.
+
 The gallery feature turns on the windowing backends and the renderer that draws
 UI into a window, which a library test never needs.
