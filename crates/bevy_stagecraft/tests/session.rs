@@ -554,6 +554,7 @@ fn a_session_moves_away_from_a_directory_that_cannot_be_written() {
     session.save().expect("saved elsewhere");
     assert!(session.path.exists());
     assert!(other.join("away.setup.txt").exists());
+    fs::remove_file(&dir).expect("out of the way for the next run");
 }
 
 #[test]
