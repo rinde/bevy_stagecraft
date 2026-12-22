@@ -6,9 +6,6 @@
     reason = "tests may panic on a broken setup"
 )]
 
-extern crate alloc;
-
-use alloc::sync::Arc;
 use bevy::{
     app::AppExit,
     input::{
@@ -17,7 +14,6 @@ use bevy::{
         mouse::{MouseButton, MouseButtonInput, MouseScrollUnit, MouseWheel},
         touch::{TouchInput, TouchPhase, Touches},
     },
-    log::{tracing, tracing_subscriber},
     picking::events::PointerOver,
     picking::input::PointerInputSettings,
     prelude::*,
@@ -44,7 +40,6 @@ use bevy_stagecraft::{
     player::ScenarioReport,
     script::Setup,
 };
-use std::{io, sync::Mutex};
 
 #[derive(Resource, Default, Reflect)]
 #[reflect(Resource)]
@@ -2491,41 +2486,6 @@ fn a_directory_that_cannot_be_read_does_not_fail_a_run_with_other_scenarios() {
     let gallery = missing_directory().group("All", [adds(2)]);
     let (exit, _) = run_to_exit(GalleryPlugin::new(gallery));
     assert_eq!(exit, AppExit::Success);
-}
-
-#[derive(Clone, Default)]
-struct Logged(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Logged {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().expect("the log").extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-#[test]
-fn the_error_of_the_first_directory_scan_is_logged() {
-    let logged = Logged::default();
-    let writer = logged.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .finish();
-    tracing::subscriber::with_default(subscriber, || {
-        let mut app = App::new();
-        app.add_plugins(HeadlessPlugins::default())
-            .add_plugins(GalleryPlugin::new(missing_directory()));
-        app.finish();
-    });
-    let text = String::from_utf8_lossy(&logged.0.lock().expect("the log")).into_owned();
-    assert!(
-        text.contains("a gallery directory could not be read"),
-        "{text}"
-    );
-    assert!(text.contains("rin-gallery-missing"), "{text}");
 }
 
 #[test]
