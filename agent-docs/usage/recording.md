@@ -113,7 +113,8 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   distinct names and move or regenerate the baselines
   (`RIN_UPDATE_SNAPSHOTS=1`).
 - A missing baseline fails the first time, inside `Within`, `Not` and `Any`
-  too, and is written, for you to look at, commit and run again.
+  too, and is written, for you to look at, commit and run again. Later checks
+  of that name in the same run fail too, and the report keeps it as new.
 - On a mismatch the picture taken (`<name>.actual.png`) and one of what
   differs (`<name>.diff.png`, differing pixels magenta, the rest dimmed) are
   written in `.diagnostics/` inside the baseline directory (a name may not

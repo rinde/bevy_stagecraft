@@ -409,6 +409,11 @@ pub(crate) fn prepare(
         };
         let judgement = match &picture {
             Ok(_) if claim.is_err() => Judgement::Broken(claim.clone().err().unwrap_or_default()),
+            // Comparing with the file this run wrote would pass and drop `Created`.
+            Ok(_) if is_created(records, name) => Judgement::Broken(format!(
+                "there was no baseline `{name}` before this run: look at the picture the first \
+                 check wrote, and run again to compare"
+            )),
             Ok(picture) => {
                 let (judgement, record) = judge(
                     world,
@@ -433,6 +438,12 @@ pub(crate) fn prepare(
         pictures.judgements = judgements;
     }
     Readiness::Ready
+}
+
+fn is_created(records: &[ScreenshotRecord], name: &str) -> bool {
+    records
+        .iter()
+        .any(|record| record.name == name && record.result == ScreenshotResult::Created)
 }
 
 pub(crate) fn forget(world: &mut World) {
@@ -1061,7 +1072,16 @@ mod flow {
     }
 
     fn run(dir: &Path, check: &Check, color: [u8; 4], update: bool) -> crate::ScenarioReport {
-        let scenario = Scenario::new("Home screen")
+        run_all(dir, core::slice::from_ref(check), color, update)
+    }
+
+    fn run_all(
+        dir: &Path,
+        checks: &[Check],
+        color: [u8; 4],
+        update: bool,
+    ) -> crate::ScenarioReport {
+        let mut scenario = Scenario::new("Home screen")
             .with_base_dir(dir)
             .setup(|world| {
                 world.spawn(Camera2d);
@@ -1077,8 +1097,10 @@ mod flow {
                     },
                     BackgroundColor(Color::WHITE),
                 ));
-            })
-            .expect_check(check.clone());
+            });
+        for check in checks {
+            scenario = scenario.expect_check(check.clone());
+        }
         let mut app: App = scenario.headless_app();
         app.init_resource::<Pictures>()
             .insert_resource(ScreenshotSettings { update })
@@ -1163,6 +1185,38 @@ mod flow {
                 ),
                 "{check}: {:?}",
                 report.screenshots
+            );
+        }
+    }
+
+    #[test]
+    fn a_later_check_of_a_new_baseline_does_not_pass_against_it() {
+        let home = || Check::screenshot("home");
+        let cases = [
+            ("again", vec![home(), home()]),
+            ("wrapped", vec![home(), Check::all([home()])]),
+            ("negated", vec![home(), !home()]),
+        ];
+        for (test, checks) in cases {
+            let dir = directory(&format!("twice-{test}"));
+            let report = run_all(&dir, &checks, [10, 20, 30, 255], false);
+            assert_eq!(report.checks.len(), 2, "{test}");
+            assert!(
+                report
+                    .checks
+                    .iter()
+                    .all(|check| matches!(check.outcome, Outcome::Fail(_))),
+                "{test}: {:?}",
+                report.checks
+            );
+            assert_eq!(
+                report
+                    .screenshots
+                    .iter()
+                    .map(|record| &record.result)
+                    .collect::<Vec<_>>(),
+                vec![&ScreenshotResult::Created],
+                "{test}"
             );
         }
     }
