@@ -17,10 +17,7 @@ use bevy::{
     window::{PrimaryWindow, Window},
 };
 
-use super::{
-    Action, Lookup, NotActionable, ResolvedTarget, Target, enclosing_button, is_tooling,
-    is_ui_node, locate, resolve,
-};
+use super::{Action, Lookup, NotActionable, ResolvedTarget, Target, is_tooling, locate};
 use crate::probe::{describe_entity, is_within};
 
 /// One second at 60 frames per second.
@@ -60,10 +57,11 @@ pub(super) fn pressable(
     receives_pointer(world, widget, at, label)
 }
 
-fn find(world: &World, target: &Target) -> Result<ResolvedTarget, NotActionable> {
+pub(super) fn find(world: &World, target: &Target) -> Result<ResolvedTarget, NotActionable> {
     match target {
-        Target::Screen(_) | Target::World(_) => {
-            resolve(world, target).map_err(NotActionable::Never)
+        Target::Screen(position) => Ok(ResolvedTarget::at(*position)),
+        Target::World(position) => {
+            super::resolve_world(world, *position).map_err(NotActionable::Never)
         }
         Target::App(value) => value.resolve(world).map_err(NotActionable::Yet),
         Target::Text(_)
@@ -72,16 +70,7 @@ fn find(world: &World, target: &Target) -> Result<ResolvedTarget, NotActionable>
         | Target::Role { .. }
         | Target::Within(..)
         | Target::Nth(..) => match locate(world, target) {
-            Lookup::Found(node) => {
-                let widget = enclosing_button(world, node).unwrap_or(node);
-                if !is_ui_node(world, widget) {
-                    return Err(NotActionable::Never(format!(
-                        "{target:?} names {} ({widget}), which is not a UI node",
-                        describe_entity(world, widget)
-                    )));
-                }
-                super::resolve_node(world, target, node).map_err(NotActionable::Yet)
-            }
+            Lookup::Found(node) => super::resolve_node(world, target, node),
             Lookup::Missing(message) => Err(NotActionable::Yet(message)),
             Lookup::Ambiguous(message) | Lookup::NotANode(message) => {
                 Err(NotActionable::Never(message))

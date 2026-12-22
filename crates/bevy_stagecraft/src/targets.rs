@@ -299,22 +299,12 @@ pub(crate) fn is_tooling(world: &World, entity: Entity) -> bool {
 ///
 /// Why the target cannot be found now: no match, several matches, or not a laid-out UI node.
 pub fn resolve(world: &World, target: &Target) -> Result<ResolvedTarget, String> {
-    match target {
-        Target::Screen(position) => Ok(ResolvedTarget::at(*position)),
-        Target::World(position) => resolve_world(world, *position),
-        Target::App(value) => value.resolve(world),
-        Target::Text(_)
-        | Target::Component(_)
-        | Target::Name(_)
-        | Target::Role { .. }
-        | Target::Within(..)
-        | Target::Nth(..) => match locate(world, target) {
-            Lookup::Found(node) => resolve_node(world, target, node),
-            Lookup::Missing(message) | Lookup::Ambiguous(message) | Lookup::NotANode(message) => {
-                Err(message)
-            }
-        },
-    }
+    find(world, target)
+        .map_err(|(NotActionable::Yet(message) | NotActionable::Never(message))| message)
+}
+
+pub(crate) fn find(world: &World, target: &Target) -> Result<ResolvedTarget, NotActionable> {
+    actionable::find(world, target)
 }
 
 /// The entity `target` names, which need not be a UI node: a bare entity holding a component
@@ -335,21 +325,27 @@ pub fn entity_of(world: &World, target: &Target) -> Result<Entity, String> {
     }
 }
 
-fn resolve_node(world: &World, target: &Target, node: Entity) -> Result<ResolvedTarget, String> {
+fn resolve_node(
+    world: &World,
+    target: &Target,
+    node: Entity,
+) -> Result<ResolvedTarget, NotActionable> {
     // Hit the button around a label, not the label.
     let widget = enclosing_button(world, node).unwrap_or(node);
     // `Name`, `Component` and `Role` can match entities no layout places, such as a camera.
     if !is_ui_node(world, widget) {
-        return Err(format!(
+        return Err(NotActionable::Never(format!(
             "{target:?} names {} ({widget}), which is not a UI node",
             describe_entity(world, widget)
-        ));
+        )));
     }
     let (Some(computed), Some(transform)) = (
         world.get::<ComputedNode>(widget),
         world.get::<UiGlobalTransform>(widget),
     ) else {
-        return Err(format!("{target:?} has not been laid out yet"));
+        return Err(NotActionable::Yet(format!(
+            "{target:?} has not been laid out yet"
+        )));
     };
     // The transform is in physical pixels; pointer positions are logical.
     let position = transform.affine().translation * computed.inverse_scale_factor;
