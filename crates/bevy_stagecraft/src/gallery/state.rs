@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use bevy::{ecs::resource::Resource, text::RemSize};
 
+use super::Gallery;
 use crate::{
     check::{Check, pick::Picked, suggest::NoiseFilter},
     session::{SavedSession, SessionError},
@@ -119,14 +120,15 @@ impl HiddenList {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GalleryAction {
     Select(usize),
     /// Plays again in the new variant when an entry is selected.
     SelectVariant(usize),
-    /// A run of everything skips the entries the tag hides.
-    SelectTag(Option<usize>),
+    /// A run of everything skips the entries the tag hides. A tag no entry
+    /// carries hides nothing, and the status line says so.
+    SelectTag(Option<String>),
     FocusFilter,
     /// Plays one frame per update at any speed.
     JumpTo(usize),
@@ -452,7 +454,8 @@ pub struct GalleryState {
     pub(crate) jump: Option<usize>,
     pub(crate) pending: Vec<GalleryAction>,
     pub(crate) variant: usize,
-    pub(crate) tag: Option<usize>,
+    /// Kept while no entry carries it, so it applies again when one does.
+    pub(crate) tag: Option<String>,
     pub(crate) filter: String,
     pub(super) filter_focus: FilterFocus,
     /// Restored where a variant or scenario sets nothing.
@@ -627,8 +630,13 @@ impl GalleryState {
     }
 
     #[must_use]
-    pub const fn tag(&self) -> Option<usize> {
-        self.tag
+    pub fn tag(&self) -> Option<&str> {
+        self.tag.as_deref()
+    }
+
+    /// The chosen tag, unless no entry carries it any more.
+    pub(super) fn tag_in_force(&self, gallery: &Gallery) -> Option<&str> {
+        self.tag().filter(|tag| gallery.has_tag(tag))
     }
 
     #[must_use]

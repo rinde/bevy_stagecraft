@@ -101,7 +101,6 @@ pub(super) enum Control {
     NewFromCurrent,
     Entry(usize),
     Variant(usize),
-    Tag(Option<usize>),
     JumpTo(usize),
     Suggestion(usize),
     /// The checkpoint and the check's index in its list.
@@ -151,6 +150,13 @@ pub(super) struct Panels;
 
 #[derive(Component, Debug, Clone, Copy)]
 pub(super) struct TabRow;
+
+#[derive(Component, Debug, Clone, Copy)]
+pub(super) struct TagFilterRow;
+
+/// Holds the name, so a button keeps its tag when the tags change around it.
+#[derive(Component, Debug, Clone)]
+pub(super) struct TagButton(Option<String>);
 
 fn font() -> TextFont {
     TextFont {
@@ -224,7 +230,6 @@ fn control_text(control: Control, state: &GalleryState) -> String {
         Control::Entry(_)
         | Control::NoiseType(_)
         | Control::Variant(_)
-        | Control::Tag(_)
         | Control::InspectStep(_)
         | Control::JumpTo(_)
         | Control::Suggestion(_)
@@ -264,7 +269,6 @@ const fn control_action(control: Control, state: &GalleryState) -> GalleryAction
         Control::NewFromCurrent => GalleryAction::NewFromCurrent,
         Control::Entry(index) => GalleryAction::Select(index),
         Control::Variant(index) => GalleryAction::SelectVariant(index),
-        Control::Tag(tag) => GalleryAction::SelectTag(tag),
         Control::JumpTo(step) => GalleryAction::JumpTo(step),
         Control::Suggestion(index) => GalleryAction::ToggleSuggestion(index),
         Control::CheckpointSuggestion(checkpoint, index) => {
@@ -292,9 +296,28 @@ fn button(parent: &mut ChildSpawnerCommands<'_>, control: Control, state: &Galle
 
 /// Kept up to date by [`update_labels`] only when `live`.
 fn button_with(parent: &mut ChildSpawnerCommands<'_>, control: Control, text: String, live: bool) {
+    let label = clickable(parent, control, text, move |state| {
+        control_action(control, state)
+    });
+    if live {
+        parent
+            .commands()
+            .entity(label)
+            .insert(ControlLabel(control));
+    }
+}
+
+/// Returns the label's entity.
+fn clickable(
+    parent: &mut ChildSpawnerCommands<'_>,
+    marker: impl Bundle,
+    text: String,
+    action: impl Fn(&GalleryState) -> GalleryAction + Send + Sync + 'static,
+) -> Entity {
+    let mut text_entity = Entity::PLACEHOLDER;
     parent
         .spawn((
-            control,
+            marker,
             NotUnderTest,
             Node {
                 padding: UiRect::axes(px(PADDING * 2.0), px(PADDING)),
@@ -306,20 +329,42 @@ fn button_with(parent: &mut ChildSpawnerCommands<'_>, control: Control, text: St
         .observe(
             move |click: On<PointerClick>, mut state: ResMut<GalleryState>| {
                 if click.button == PointerButton::Primary {
-                    let action = control_action(control, &state);
+                    let action = action(&state);
                     state.request(action);
                 }
             },
         )
-        .with_children(|button| {
-            let entity = label(button, text, TEXT);
-            if live {
-                button
-                    .commands()
-                    .entity(entity)
-                    .insert(ControlLabel(control));
-            }
-        });
+        .with_children(|button| text_entity = label(button, text, TEXT));
+    text_entity
+}
+
+fn tag_button(parent: &mut ChildSpawnerCommands<'_>, tag: Option<String>, text: String) {
+    clickable(parent, TagButton(tag.clone()), text, move |_| {
+        GalleryAction::SelectTag(tag.clone())
+    });
+}
+
+/// Stays while a tag is chosen, so "all" can drop one no entry carries.
+fn tag_row_node(tags: &[String], state: &GalleryState) -> Node {
+    Node {
+        display: if tags.is_empty() && state.tag().is_none() {
+            bevy::ui::Display::None
+        } else {
+            bevy::ui::Display::Flex
+        },
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: px(GAP),
+        row_gap: px(GAP),
+        ..Node::default()
+    }
+}
+
+fn spawn_tag_buttons(row: &mut ChildSpawnerCommands<'_>, tags: Vec<String>) {
+    label(row, "Tag", DIM);
+    tag_button(row, None, "all".into());
+    for tag in tags {
+        tag_button(row, Some(tag.clone()), tag);
+    }
 }
 
 fn row(parent: &mut ChildSpawnerCommands<'_>, fill: impl FnOnce(&mut ChildSpawnerCommands<'_>)) {
@@ -389,15 +434,8 @@ fn spawn_controls(root: &mut ChildSpawnerCommands<'_>, state: &GalleryState, gal
         });
     }
     let tags = gallery.tags();
-    if !tags.is_empty() {
-        row(root, |row| {
-            label(row, "Tag", DIM);
-            button_with(row, Control::Tag(None), "all".into(), false);
-            for (index, tag) in tags.into_iter().enumerate() {
-                button_with(row, Control::Tag(Some(index)), tag, false);
-            }
-        });
-    }
+    root.spawn((TagFilterRow, NotUnderTest, tag_row_node(&tags, state)))
+        .with_children(|row| spawn_tag_buttons(row, tags));
     row(root, |row| {
         button(row, Control::Play, state);
         button(row, Control::StepFrame, state);
@@ -556,7 +594,9 @@ fn spawn_panels(root: &mut ChildSpawnerCommands<'_>, gallery: &Gallery, state: &
 
 pub(super) fn rebuild_catalogue(
     gallery: Res<Gallery>,
+    state: Res<GalleryState>,
     catalogues: Query<Entity, With<Catalogue>>,
+    tag_rows: Query<Entity, With<TagFilterRow>>,
     mut commands: Commands,
     mut shown: Local<u32>,
 ) {
@@ -569,6 +609,14 @@ pub(super) fn rebuild_catalogue(
             .entity(catalogue)
             .despawn_children()
             .with_children(|list| spawn_catalogue(list, &gallery));
+    }
+    for row in &tag_rows {
+        let tags = gallery.tags();
+        commands
+            .entity(row)
+            .insert(tag_row_node(&tags, &state))
+            .despawn_children()
+            .with_children(|row| spawn_tag_buttons(row, tags));
     }
 }
 
@@ -660,8 +708,21 @@ const fn is_disabled(control: Control, state: &GalleryState) -> bool {
 
 pub(super) fn style_controls(
     state: Res<GalleryState>,
+    gallery: Res<Gallery>,
     mut buttons: Query<(&Control, &mut BackgroundColor), Without<StaticShade>>,
+    mut tag_buttons: Query<(&TagButton, &mut BackgroundColor), Without<Control>>,
 ) {
+    let tag = state.tag_in_force(&gallery);
+    for (TagButton(own), mut color) in &mut tag_buttons {
+        let wanted = if own.as_deref() == tag {
+            BUTTON_ON
+        } else {
+            BUTTON
+        };
+        if color.0 != wanted {
+            color.0 = wanted;
+        }
+    }
     for (control, mut color) in &mut buttons {
         let on = match control {
             Control::Play => state.is_playing(),
@@ -671,7 +732,6 @@ pub(super) fn style_controls(
             Control::Record => state.is_recording(),
             Control::Entry(index) => state.selected() == Some(*index),
             Control::Variant(index) => state.variant() == *index,
-            Control::Tag(tag) => state.tag() == *tag,
             Control::Suggestion(index) => state
                 .suggestions()
                 .is_some_and(|suggestions| suggestions.is_ticked(*index)),
@@ -732,12 +792,11 @@ pub(super) fn filter_entries(
     mut entries: Query<(&Control, &mut Node), Without<GroupHeading>>,
     mut headings: Query<(&GroupHeading, &mut Node)>,
 ) {
-    let tags = gallery.tags();
-    let wanted = state.tag().and_then(|index| tags.get(index));
+    let wanted = state.tag_in_force(&gallery);
     let matching = gallery.matching(state.filter());
     let shown = |index: usize| {
         gallery.get(index).is_some_and(|entry| {
-            wanted.is_none_or(|tag| entry.scenario.tag_names().contains(tag))
+            wanted.is_none_or(|tag| entry.scenario.tag_names().iter().any(|own| own == tag))
                 && matching.contains(&index)
         })
     };
@@ -822,7 +881,11 @@ pub(super) fn update_labels(
         }
         color.0 = tint;
     }
-    let line = status_text(&state, &report, &gallery);
+    let mut line = status_text(&state, &report, &gallery);
+    // Not written to `state.status`, which a restart or the next action replaces.
+    if let Some(tag) = state.tag().filter(|tag| !gallery.has_tag(tag)) {
+        line = format!("No scenario is tagged #{tag}, showing all. {line}");
+    }
     for mut text in &mut status {
         if text.0 != line {
             text.0.clone_from(&line);

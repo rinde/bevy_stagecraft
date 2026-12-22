@@ -37,7 +37,9 @@ In code: `Scenario::tags([..])`, `skip(reason)`, `fixme(reason)`,
 * The gallery shows tags beside each entry, dims skipped and fixme entries with
   their reason, and has a **Tag** row of buttons that shows only the entries
   with that tag (a run of the whole catalogue plays only those too;
-  `GalleryPlugin::with_tag("bridge")` starts filtered).
+  `GalleryPlugin::with_tag("bridge")` starts filtered). The row follows the
+  watched files. While no entry carries the chosen tag, every entry is shown
+  and the status line says so.
 * The recorder's `index.html` shows tags on the cards, lists skipped and fixme
   scenarios last, dimmed, with their reason, and judges `should_fail`
   scenarios as above. `Recorder::with_tag_filter(TagFilter)` limits what is
