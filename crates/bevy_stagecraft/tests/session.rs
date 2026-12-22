@@ -500,7 +500,61 @@ fn a_directory_deleted_during_the_session_is_created_again() {
     session::start(app.world_mut(), "gone").expect("starts");
     fs::remove_dir_all(&dir).expect("deleted");
     let saved = session::stop(app.world_mut()).expect("saved");
-    assert!(saved.path.exists());
+    let (report, _) = play(&saved.path).expect("the file plays");
+    assert!(report.passed(), "{:?}", report.failures());
+}
+
+#[test]
+fn a_moved_session_takes_copies_of_the_setup_files_along() {
+    let dir = dir("session-moved");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "moved").expect("starts");
+    let mut saved = session::stop(app.world_mut()).expect("saved");
+    fs::remove_dir_all(&dir).expect("deleted");
+
+    saved.path = dir.join("elsewhere").join("renamed.ron");
+    saved.save().expect("saved");
+    let copy = dir.join("elsewhere").join("moved.setup.txt");
+    assert_eq!(fs::read_to_string(&copy).expect("copied"), "0");
+    let (report, _) = play(&saved.path).expect("the file plays");
+    assert!(report.passed(), "{:?}", report.failures());
+    saved.save().expect("its own copies are no obstacle");
+
+    fs::write(&copy, "7").expect("changed");
+    let error = saved.save().expect_err("not replaced");
+    assert!(error.to_string().contains("will not replace"), "{error}");
+    assert_eq!(fs::read_to_string(&copy).expect("read"), "7");
+}
+
+#[test]
+fn a_setup_file_changed_after_the_capture_is_left_as_it_is() {
+    let dir = dir("session-setup-changed");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "changed").expect("starts");
+    let file = dir.join("changed.setup.txt");
+    fs::write(&file, "7").expect("the app saves over it");
+    session::stop(app.world_mut()).expect("saved");
+    assert_eq!(fs::read_to_string(&file).expect("read"), "7");
+}
+
+#[test]
+fn a_session_moves_away_from_a_directory_that_cannot_be_written() {
+    let dir = dir("session-move-away");
+    let other = self::dir("session-move-away-to");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "away").expect("starts");
+    fs::remove_dir_all(&dir).expect("deleted");
+    fs::write(&dir, "in the way").expect("a file where the directory was");
+    let error = session::stop(app.world_mut()).expect_err("nowhere to write");
+    let SessionError::Unsaved { mut session, .. } = error else {
+        panic!("the session is handed back: {error:?}");
+    };
+
+    session.path = other.join("away.ron");
+    session.save().expect("saved elsewhere");
+    assert!(session.path.exists());
+    assert!(other.join("away.setup.txt").exists());
+    fs::remove_file(&dir).expect("out of the way for the next run");
 }
 
 #[test]

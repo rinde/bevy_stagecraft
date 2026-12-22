@@ -3,7 +3,10 @@
 //! Only the primary window is recorded, and nothing carrying [`crate::NotUnderTest`] is named as a target.
 
 use core::{fmt, time::Duration};
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use bevy::{
     app::{App, Plugin, PreUpdate},
@@ -29,10 +32,13 @@ use bevy::{
 
 mod hooks;
 mod log;
+mod setup_files;
 mod target;
 
 pub use hooks::{DEFAULT_CHECKPOINT_KEY, SessionHooks};
 pub use log::{LoggedSteps, RecordedEvent, RecordedKind, StepOptions, read_log, steps_from_events};
+
+use setup_files::SetupFiles;
 
 use crate::{
     check::Check,
@@ -166,15 +172,20 @@ pub struct SavedSession {
     pub checkpoints: Vec<Checkpoint>,
     /// The steps without any checkpoint's checks, which [`Self::save_checks`] puts back.
     recorded: Vec<Step>,
+    setup_files: SetupFiles,
 }
 
 impl SavedSession {
-    /// Writes the script to `path`, creating its directory. Change `path` to write elsewhere;
-    /// files the setup captured next to the first one are not moved along.
+    /// Writes the script to `path`, creating its directory, after the files the setup captured:
+    /// those gone from the recording's directory are written again, and a changed `path` gets
+    /// copies next to it.
     /// # Errors
     ///
-    /// [`SessionError`] when the script or file cannot be written.
+    /// [`SessionError`] when the script or a file cannot be written, or `path`'s directory holds
+    /// a different file of a captured file's name.
     pub fn save(&self) -> Result<(), SessionError> {
+        let dir = self.path.parent().unwrap_or_else(|| Path::new(""));
+        self.setup_files.restore(dir).map_err(SessionError::new)?;
         write_script(&self.path, &self.script)
     }
 
@@ -227,7 +238,7 @@ fn with_checks(steps: &[Step], checkpoints: &[Checkpoint], checks: &[Vec<Check>]
     out
 }
 
-fn write_script(path: &std::path::Path, script: &Script) -> Result<(), SessionError> {
+fn write_script(path: &Path, script: &Script) -> Result<(), SessionError> {
     let ron = script
         .to_ron()
         .map_err(|error| SessionError::new(error.to_string()))?;
@@ -249,6 +260,7 @@ struct Active {
     stem: String,
     window_size: Option<(u32, u32)>,
     setup: Option<Setup>,
+    setup_files: SetupFiles,
     view: Option<View>,
     before: WorldSnapshot,
     checkpoints: Vec<Vec<Check>>,
@@ -786,6 +798,13 @@ impl SessionRecorder {
         let setup = capture_setup(world, &config.dir, &stem).map_err(|error| {
             SessionError::new(format!("the app's setup could not be captured: {error}"))
         })?;
+        let setup_files = if setup.is_some() {
+            SetupFiles::read(&config.dir, &stem).map_err(|error| {
+                SessionError::new(format!("the setup's files could not be read: {error}"))
+            })?
+        } else {
+            SetupFiles::default()
+        };
         let view = current_view(world)
             .map_err(|error| SessionError::new(format!("the app's view is unknown: {error}")))?;
         let before = config.hooks.snapshot(world);
@@ -809,6 +828,7 @@ impl SessionRecorder {
             stem,
             window_size,
             setup,
+            setup_files,
             view,
             before,
             checkpoints: Vec::new(),
@@ -947,6 +967,7 @@ impl SessionRecorder {
             candidates,
             checkpoints,
             recorded: logged.steps,
+            setup_files: active.setup_files,
         };
         let result = match saved.save() {
             Ok(()) => Ok(saved),
@@ -976,11 +997,7 @@ const HEADER: &str = "\
 ";
 
 /// No file in `dir` starts with `"{stem}."`, so an orphaned saved world or capture file is safe too.
-fn free_stem(
-    dir: &std::path::Path,
-    name: &str,
-    held: &[String],
-) -> Result<String, crate::save::SaveError> {
+fn free_stem(dir: &Path, name: &str, held: &[String]) -> Result<String, crate::save::SaveError> {
     let stem: String = name
         .chars()
         .map(|c| {
