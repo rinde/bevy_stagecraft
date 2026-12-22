@@ -263,6 +263,56 @@ fn a_recorded_session_plays_back_to_the_same_end_state() {
     assert_eq!(count, 3, "playback reaches the same end state");
 }
 
+fn real_drag(app: &mut App, from: Vec2, to: Vec2) {
+    let window = primary(app);
+    let button = |app: &mut App, state| {
+        let input = MouseButtonInput {
+            button: MouseButton::Left,
+            state,
+            window,
+        };
+        app.world_mut().write_message(WindowEvent::from(input));
+        app.world_mut().write_message(input);
+        app.update();
+    };
+    real_move(app, from);
+    button(app, ButtonState::Pressed);
+    for frame in 1..=10_u8 {
+        real_move(app, from.lerp(to, f32::from(frame) / 10.0));
+    }
+    button(app, ButtonState::Released);
+}
+
+#[test]
+fn a_session_with_two_drags_plays_back_in_the_frames_it_was_recorded_in() {
+    let dir = dir("session-drags");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "Two drags").expect("recording starts");
+    let (left, right) = (Vec2::new(50.0, 300.0), Vec2::new(250.0, 300.0));
+    let mut recorded = 0;
+    for (from, to) in [(left, right), (right, left)] {
+        real_drag(&mut app, from, to);
+        for _ in 0..25 {
+            app.update();
+        }
+        // The move, the press, ten moves and the release, then the pause.
+        recorded += 13 + 25;
+    }
+    let saved = session::stop(app.world_mut()).expect("the session is saved");
+    let drags = saved
+        .script
+        .steps
+        .iter()
+        .filter(|step| matches!(step, Step::Drag { .. }))
+        .count();
+    assert_eq!(drags, 2, "{:?}", saved.script.steps);
+
+    let (report, _) = play(&saved.path).expect("the file plays");
+    assert!(report.passed(), "{:?}", report.failures());
+    let empty = Scenario::new("empty").run_headless().frames;
+    assert_eq!(report.frames - empty, recorded, "{:?}", saved.script.steps);
+}
+
 #[test]
 fn the_recorded_file_reads_as_a_few_labeled_steps() {
     let dir = dir("session-readable");
