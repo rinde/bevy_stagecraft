@@ -152,7 +152,7 @@ pub enum Step {
     Press(MouseButton),
     Release(MouseButton),
     Click(MouseButton),
-    /// Takes `frames + 2` frames.
+    /// Takes `frames + 3` frames: move there, press, glide, release.
     Drag {
         from: Target,
         to: Target,
@@ -354,6 +354,42 @@ impl Step {
     #[must_use]
     pub const fn touch_drag(from: Target, to: Target, frames: u16) -> Self {
         Self::TouchDrag { from, to, frames }
+    }
+
+    /// Frames the step takes when it does not have to wait.
+    #[must_use]
+    pub fn frames(&self) -> u32 {
+        match self {
+            Self::MoveTo(_)
+            | Self::MoveBurst(_)
+            | Self::Press(_)
+            | Self::Release(_)
+            | Self::Click(_)
+            | Self::TouchDown { .. }
+            | Self::TouchMove { .. }
+            | Self::TouchUp { .. }
+            | Self::TouchCancel { .. }
+            | Self::Wheel { .. }
+            | Self::Key { .. }
+            | Self::KeyUp { .. }
+            | Self::Tap { .. } => 1,
+            Self::TouchTap(_) => 2,
+            Self::Glide { frames, .. } => u32::from((*frames).max(1)),
+            Self::TouchDrag { frames, .. } => u32::from((*frames).max(1)) + 2,
+            Self::Drag { frames, .. } => u32::from((*frames).max(1)) + 3,
+            Self::Type { text, into } => {
+                let click = if into.is_some() { 2 } else { 0 };
+                u32::try_from(text.chars().count())
+                    .unwrap_or(u32::MAX)
+                    .saturating_add(click)
+            }
+            Self::Wait(frames) => u32::from(*frames),
+            Self::Check(_) | Self::Capture { .. } | Self::Caption(_) => 0,
+            Self::Timeout(_, step) | Self::Force(step) => step.frames(),
+            Self::Group { steps, .. } => {
+                steps.iter().map(Self::frames).fold(0, u32::saturating_add)
+            }
+        }
     }
 
     /// The same touch step for another finger; other steps are unchanged.
