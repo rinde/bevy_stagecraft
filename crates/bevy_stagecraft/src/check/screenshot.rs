@@ -14,7 +14,7 @@ use bevy::{
 use serde::{Deserialize, Serialize};
 
 use super::{Check, Verdict, widget};
-use crate::targets::{Lookup, Target};
+use crate::targets::{Lookup, Target, require_ui_node};
 
 pub(crate) const UPDATE_ENV: &str = "RIN_UPDATE_SNAPSHOTS";
 pub(crate) const DEFAULT_COLOR_TOLERANCE: u8 = 2;
@@ -506,6 +506,9 @@ fn judge(
                 return (Judgement::Broken(message), None);
             }
         };
+        if let Err(message) = require_ui_node(world, target, node) {
+            return (Judgement::Broken(message), None);
+        }
         let Some((left_top, size)) = node_rectangle(world, node) else {
             return (
                 Judgement::Fails(format!("{target:?} has no place on screen yet")),
@@ -767,6 +770,25 @@ mod tests {
             node_rectangle(&world, node),
             Some((UVec2::new(180, 60), UVec2::new(40, 80)))
         );
+    }
+
+    #[test]
+    fn a_screenshot_of_an_entity_outside_the_ui_is_broken() {
+        let mut world = World::new();
+        world.spawn(Name::new("lens"));
+        let (judgement, record) = judge(
+            &world,
+            &Picture::filled(4, 4, [0; 4]),
+            "lens",
+            Some(&Target::name("lens")),
+            Tolerance::default(),
+            Path::new("unused"),
+            false,
+        );
+        assert!(
+            matches!(&judgement, Judgement::Broken(message) if message.ends_with("not a UI node")),
+        );
+        assert!(record.is_none());
     }
 
     fn laid_out_child_rectangle(

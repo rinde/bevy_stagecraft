@@ -156,7 +156,11 @@ component, an entity that is not a UI node, a position, or a `World(..)` with
 no active camera. "Hierarchy order" is depth first, roots by `Entity` and
 children by their index: stable from run to run, but not the order on screen. A
 `Name`, `Component` or `Role` that matches an entity outside the UI (a named
-camera, say) is reported as not a UI node. A UI node is an entity with a `Node`, or with both a `ComputedNode`
+camera, say) is reported as not a UI node by a step and by every check of what
+the UI shows (the widget states, `TextOf`, `Tree` and `Screenshot`), even
+inside `Not(..)`. All but `Visible`, `OnTop`, `Tree` and `Screenshot` ask it of
+the widget, so a bare entity below a button is judged as that button. `Exists`
+and `Component(..)` accept any entity. A UI node is an entity with a `Node`, or with both a `ComputedNode`
 and a `UiGlobalTransform`: `bevy_ui_widgets`' `ScrollbarThumb` has no `Node`
 (its `Scrollbar` places it after the layout), and a step such as
 `Drag(from: Name("ScrollThumb"), ..)` still finds it.
