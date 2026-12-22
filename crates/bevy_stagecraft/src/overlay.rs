@@ -9,6 +9,7 @@ use bevy::{
     camera::{Camera, visibility::Visibility},
     color::{Alpha, Color},
     ecs::{
+        change_detection::{DetectChangesMut, Mut},
         component::Component,
         entity::Entity,
         message::MessageReader,
@@ -722,6 +723,22 @@ fn logical_rect(
     Some((center - size / 2.0, size))
 }
 
+// Compare before writing: Bevy lays out a changed `Node` and measures a changed `Text` again.
+fn place(node: &mut Mut<Node>, corner: Vec2) {
+    node.reborrow()
+        .map_unchanged(|node| &mut node.left)
+        .set_if_neq(px(corner.x));
+    node.reborrow()
+        .map_unchanged(|node| &mut node.top)
+        .set_if_neq(px(corner.y));
+}
+
+fn write_text(text: &mut Mut<Text>, wanted: &str) {
+    if text.0 != wanted {
+        wanted.clone_into(&mut text.0);
+    }
+}
+
 fn show_pick_outlines(
     highlight: Res<PickHighlight>,
     theme: Res<OverlayTheme>,
@@ -747,44 +764,44 @@ fn show_pick_outlines(
             }
         };
         let Some((corner, size)) = entity.and_then(|entity| logical_rect(&nodes, entity)) else {
-            if *visibility != Visibility::Hidden {
-                *visibility = Visibility::Hidden;
-            }
+            visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
         // Drawn just outside the node, so the node itself stays readable.
         let out = PICK_OUTLINE_WIDTH + gap;
-        node.left = px(corner.x - out);
-        node.top = px(corner.y - out);
-        node.width = px(2.0f32.mul_add(out, size.x));
-        node.height = px(2.0f32.mul_add(out, size.y));
-        *border = BorderColor::all(color);
-        *visibility = Visibility::Inherited;
+        place(&mut node, corner - out);
+        node.reborrow()
+            .map_unchanged(|node| &mut node.width)
+            .set_if_neq(px(2.0f32.mul_add(out, size.x)));
+        node.reborrow()
+            .map_unchanged(|node| &mut node.height)
+            .set_if_neq(px(2.0f32.mul_add(out, size.y)));
+        border.set_if_neq(BorderColor::all(color));
+        visibility.set_if_neq(Visibility::Inherited);
         if *kind == PickOutlineKind::Hovered {
             hovered_top = Some((corner.y - out, 2.0f32.mul_add(out, size.y)));
         }
     }
     let shown = hovered_top.filter(|_| !highlight.tag.is_empty());
-    for (mut node, mut visibility, mut background) in &mut tags {
+    for (node, mut visibility, mut background) in &mut tags {
         let Some((top, height)) = shown else {
-            *visibility = Visibility::Hidden;
+            visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
         // Above the outline, or below it where there is no room above. An
         // absolute child is placed from inside its parent's border.
-        node.top = if top >= PICK_TAG_HEIGHT {
+        let tag_top = if top >= PICK_TAG_HEIGHT {
             px(-(PICK_TAG_HEIGHT + PICK_OUTLINE_WIDTH))
         } else {
             px(height - PICK_OUTLINE_WIDTH)
         };
-        background.0 = theme.pick_tag_background;
-        *visibility = Visibility::Inherited;
+        node.map_unchanged(|node| &mut node.top).set_if_neq(tag_top);
+        background.set_if_neq(BackgroundColor(theme.pick_tag_background));
+        visibility.set_if_neq(Visibility::Inherited);
     }
     for (mut text, mut color) in &mut texts {
-        if text.0 != highlight.tag {
-            text.0.clone_from(&highlight.tag);
-        }
-        color.0 = theme.pick_tag_text;
+        write_text(&mut text, &highlight.tag);
+        color.set_if_neq(TextColor(theme.pick_tag_text));
     }
 }
 
@@ -874,23 +891,25 @@ fn move_cursor(
         }
     };
     for (mut node, mut image, mut shown) in &mut cursor {
-        *shown = visibility(position.is_some());
+        shown.set_if_neq(visibility(position.is_some()));
         if let Some(position) = position {
-            node.left = px(position.x);
-            node.top = px(position.y);
+            place(&mut node, position);
         }
-        image.color = if down {
+        let color = if down {
             theme.cursor_held
         } else {
             theme.cursor
         };
+        image
+            .reborrow()
+            .map_unchanged(|image| &mut image.color)
+            .set_if_neq(color);
     }
     for (mut node, mut shown, mut border) in &mut held {
-        *shown = visibility(position.is_some() && down);
-        *border = BorderColor::all(theme.held_ring);
+        shown.set_if_neq(visibility(position.is_some() && down));
+        border.set_if_neq(BorderColor::all(theme.held_ring));
         if let Some(position) = position {
-            node.left = px(position.x - HELD_SIZE / 2.0);
-            node.top = px(position.y - HELD_SIZE / 2.0);
+            place(&mut node, position - HELD_SIZE / 2.0);
         }
     }
 }
@@ -1023,9 +1042,8 @@ fn show_fingers(
         };
         seen.push(*id);
         let at = touch.position();
-        node.left = px(at.x - FINGER_SIZE / 2.0);
-        node.top = px(at.y - FINGER_SIZE / 2.0);
-        color.0 = theme.finger;
+        place(&mut node, at - FINGER_SIZE / 2.0);
+        color.set_if_neq(BackgroundColor(theme.finger));
     }
     for touch in touches.iter() {
         if seen.contains(&touch.id()) {
@@ -1098,13 +1116,14 @@ fn update_trail(
     for (dot, mut node, mut color) in &mut dots {
         // Index 0 is where the arrow is now, so the dots start behind it.
         let Some(at) = history.0.get(usize::from(dot.0) + 1) else {
-            *color = BackgroundColor(theme.trail.with_alpha(0.0));
+            color.set_if_neq(BackgroundColor(theme.trail.with_alpha(0.0)));
             continue;
         };
         let fade = 1.0 - (f32::from(dot.0) / f32::from(TRAIL_LENGTH));
-        node.left = px(at.x - TRAIL_DOT_SIZE / 2.0);
-        node.top = px(at.y - TRAIL_DOT_SIZE / 2.0);
-        *color = BackgroundColor(theme.trail.with_alpha(theme.trail.alpha() * fade));
+        place(&mut node, *at - TRAIL_DOT_SIZE / 2.0);
+        color.set_if_neq(BackgroundColor(
+            theme.trail.with_alpha(theme.trail.alpha() * fade),
+        ));
     }
 }
 
@@ -1134,12 +1153,14 @@ fn show_checkpoint(
     for (mut color, mut visibility) in &mut flash {
         if let Some(age) = fading {
             let left = 1.0 - f32::from(age) / f32::from(CHECKPOINT_FLASH_FRAMES);
-            color.0 = theme
-                .checkpoint_flash
-                .with_alpha(theme.checkpoint_flash.alpha() * left);
-            *visibility = Visibility::Inherited;
-        } else if *visibility != Visibility::Hidden {
-            *visibility = Visibility::Hidden;
+            color.set_if_neq(BackgroundColor(
+                theme
+                    .checkpoint_flash
+                    .with_alpha(theme.checkpoint_flash.alpha() * left),
+            ));
+            visibility.set_if_neq(Visibility::Inherited);
+        } else {
+            visibility.set_if_neq(Visibility::Hidden);
         }
     }
     // The prompt takes the line for as long as it is open.
@@ -1154,10 +1175,8 @@ fn show_checkpoint(
             .map_or("", |(_, caption)| caption.as_str())
     });
     for (mut text, mut color) in &mut line {
-        if text.0 != caption {
-            caption.clone_into(&mut text.0);
-        }
-        color.0 = theme.checkpoint_text;
+        write_text(&mut text, caption);
+        color.set_if_neq(TextColor(theme.checkpoint_text));
     }
 }
 
@@ -1199,25 +1218,26 @@ fn update_caption(
         .iter()
         .any(|check| matches!(check.outcome, Outcome::Fail(_)));
     for mut text in &mut caption {
-        text.0
-            .clone_from(report.caption.as_ref().unwrap_or(&String::new()));
+        write_text(&mut text, report.caption.as_deref().unwrap_or_default());
     }
     for mut text in &mut step {
-        text.0.clone_from(&step_text);
+        write_text(&mut text, &step_text);
     }
     for (mut text, mut color) in &mut checks {
-        text.0.clone_from(&checks_text);
-        color.0 = if failed {
+        write_text(&mut text, &checks_text);
+        color.set_if_neq(TextColor(if failed {
             theme.fail_text
         } else {
             theme.pass_text
-        };
+        }));
     }
-    for mut node in &mut strip {
-        node.display = if step_text.is_empty() && checks_text.is_empty() && notice.shown.is_none() {
-            Display::None
-        } else {
-            Display::Flex
-        };
+    let display = if step_text.is_empty() && checks_text.is_empty() && notice.shown.is_none() {
+        Display::None
+    } else {
+        Display::Flex
+    };
+    for node in &mut strip {
+        node.map_unchanged(|node| &mut node.display)
+            .set_if_neq(display);
     }
 }
