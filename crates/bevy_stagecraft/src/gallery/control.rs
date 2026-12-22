@@ -880,7 +880,7 @@ fn run_frames(world: &mut World, state: &mut GalleryState) {
             .and_then(|mut player| player.take_trace())
         {
             state.trace = Some(trace);
-            state.revision = state.revision.wrapping_add(1);
+            state.trace_revision = state.trace_revision.wrapping_add(1);
         }
         if state.is_running_all() {
             record_outcome(world, state);

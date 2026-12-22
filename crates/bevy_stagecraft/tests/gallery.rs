@@ -286,16 +286,20 @@ fn real_move(app: &mut App, window: Entity, position: Vec2) {
     app.world_mut().write_message(moved);
 }
 
+fn real_button(app: &mut App, window: Entity, state: ButtonState) {
+    let input = MouseButtonInput {
+        button: MouseButton::Left,
+        state,
+        window,
+    };
+    app.world_mut().write_message(WindowEvent::from(input));
+    app.world_mut().write_message(input);
+    app.update();
+}
+
 fn real_click(app: &mut App, window: Entity) {
     for state in [ButtonState::Pressed, ButtonState::Released] {
-        let input = MouseButtonInput {
-            button: MouseButton::Left,
-            state,
-            window,
-        };
-        app.world_mut().write_message(WindowEvent::from(input));
-        app.world_mut().write_message(input);
-        app.update();
+        real_button(app, window, state);
     }
 }
 
@@ -1371,6 +1375,18 @@ fn new_from_an_empty_world_resets_the_app_drops_the_selection_and_records_from_n
         .iter(app.world())
         .count();
     assert_eq!(left, 0, "nothing of the old scenario is left");
+    assert!(shows(
+        &mut app,
+        "Pick a scenario to see its checks and steps"
+    ));
+    let left_over: Vec<String> = texts(&mut app)
+        .into_iter()
+        .filter(|text| text.contains("Glide to"))
+        .collect();
+    assert!(
+        left_over.is_empty(),
+        "the old steps are gone: {left_over:?}"
+    );
     assert!(
         !app.world().resource::<GalleryState>().input_is_scripted(),
         "the real mouse and keyboard have the app window"
@@ -1907,6 +1923,136 @@ fn a_jump_is_refused_while_recording() {
     let state = app.world().resource::<GalleryState>();
     assert!(state.is_recording(), "the recording went on");
     assert_eq!(state.jumping_to(), None);
+}
+
+/// The text entity and the button around it of the `number`th step, from 1.
+fn step_row(app: &mut App, number: usize) -> (Entity, Entity) {
+    let wanted = format!(" {number}. ");
+    let world = app.world_mut();
+    let line = world
+        .query::<(Entity, &Text)>()
+        .iter(world)
+        .find(|(_, shown)| shown.0.contains(&wanted))
+        .expect("a step row")
+        .0;
+    (line, world.get::<ChildOf>(line).expect("a button").parent())
+}
+
+fn text_of(app: &App, entity: Entity) -> String {
+    app.world()
+        .get::<Text>(entity)
+        .expect("still there")
+        .0
+        .clone()
+}
+
+/// A step's outcome is set as it starts, so this is the boundary after the glide.
+fn second_step_started(world: &World) -> bool {
+    world
+        .resource::<ScenarioReport>()
+        .steps
+        .get(1)
+        .is_some_and(|step| step.outcome.is_pass())
+}
+
+#[test]
+fn a_step_row_keeps_its_entity_while_the_script_plays() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    app.update();
+    let row = step_row(&mut app, 2);
+    let before = text_of(&app, row.0);
+    let start = frames(app.world());
+    run_until(&mut app, 100, second_step_started);
+    app.update();
+    assert!(
+        frames(app.world()) > start + 3,
+        "several frames were played"
+    );
+    assert_eq!(step_row(&mut app, 2), row);
+    assert_ne!(text_of(&app, row.0), before, "its mark changed in place");
+}
+
+#[test]
+fn a_real_click_on_a_step_row_jumps_to_it_across_a_step_boundary_during_playback() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 2);
+    let second = scenarios_window(&mut app);
+    let (line, _) = step_row(&mut app, 4);
+    let words = text_of(&app, line);
+    let row = center_of_button_with(&mut app, &words);
+    real_move(&mut app, second, row);
+    app.update();
+    app.update();
+    assert!(!second_step_started(app.world()), "pressed during step 1");
+    real_button(&mut app, second, ButtonState::Pressed);
+    run_until(&mut app, 100, second_step_started);
+    app.update();
+    assert!(app.world().resource::<GalleryState>().is_playing());
+    real_button(&mut app, second, ButtonState::Released);
+    run_until(&mut app, 500, |world| {
+        let state = world.resource::<GalleryState>();
+        state.jumping_to().is_none() && !state.is_playing()
+    });
+    let status = app.world().resource::<GalleryState>().status().to_owned();
+    assert!(status.contains("Paused before step 4"), "{status}");
+}
+
+#[test]
+fn a_click_held_across_the_end_of_a_run_jumps_because_the_row_survives() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 2);
+    let second = scenarios_window(&mut app);
+    let row = step_row(&mut app, 4);
+    let words = text_of(&app, row.0);
+    let center = center_of_button_with(&mut app, &words);
+    real_move(&mut app, second, center);
+    app.update();
+    app.update();
+    real_button(&mut app, second, ButtonState::Pressed);
+    assert!(!finished(app.world()), "pressed during the run");
+    run_until(&mut app, 500, finished);
+    app.update();
+    app.update();
+    assert_eq!(step_row(&mut app, 4), row);
+    real_button(&mut app, second, ButtonState::Released);
+    run_until(&mut app, 500, |world| {
+        let state = world.resource::<GalleryState>();
+        state.jumping_to().is_none() && !state.is_playing()
+    });
+    let status = app.world().resource::<GalleryState>().status().to_owned();
+    assert!(status.contains("Paused before step 4"), "{status}");
+}
+
+/// The text and color of each check line for `check`, leaving out its step row.
+fn check_lines_shown(app: &mut App, check: &str) -> Vec<(Entity, String, Color)> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Text, &TextColor)>()
+        .iter(world)
+        .filter(|(_, text, _)| text.0.ends_with(check) && !text.0.contains("Check:"))
+        .map(|(entity, text, color)| (entity, text.0.clone(), color.0))
+        .collect()
+}
+
+#[test]
+fn the_check_lines_change_mark_and_color_in_place_as_the_run_reaches_them() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    app.update();
+    let check = Check::resource::<Count>(".0").eq(2_u32).to_string();
+    let before = check_lines_shown(&mut app, &check);
+    assert_eq!(before.len(), 2, "the step check and the expect: {before:?}");
+    run_until(&mut app, 500, finished);
+    app.update();
+    assert!(app.world().resource::<ScenarioReport>().passed());
+    for (line, words, color) in before {
+        assert_ne!(text_of(&app, line), words, "the mark changed");
+        let now = app.world().get::<TextColor>(line).expect("still there").0;
+        assert_ne!(now, color, "and so did the color");
+    }
 }
 
 fn texts(app: &mut App) -> Vec<String> {

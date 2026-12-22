@@ -47,7 +47,9 @@ lands on the same frame and world as a straight run reaches before that step,
 which is the point `ScenarioTrace::before` reports. A jump is refused while
 recording.
 
-The details panel has two tabs, **Scenario** and **Trace**. Runs in the gallery
+The details panel has two tabs, **Scenario** and **Trace**. The Scenario tab
+lists the selected scenario's checks and steps, and marks them as the run goes;
+with nothing selected it says so. Runs in the gallery
 are traced (a run-all is not), and the Trace tab shows what the run did step by
 step, the same description as `trace.html` in a recording: the failure, what
 each target resolved to, each check, what changed in the world's state, and the

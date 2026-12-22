@@ -472,6 +472,8 @@ pub struct GalleryState {
     pub(crate) picking: Picking,
     pub(crate) picked: Option<Picked>,
     pub(crate) revision: u32,
+    /// Apart from `revision`, which respawns the Scenario tab's rows.
+    pub(crate) trace_revision: u32,
     pub(crate) setup: Result<bool, String>,
     /// Set while the whole catalog plays; the next entry follows the last finished.
     pub(crate) run_all: Option<GalleryRunReport>,
@@ -519,6 +521,7 @@ impl GalleryState {
             picking: Picking::Off,
             picked: None,
             revision: 0,
+            trace_revision: 0,
             setup: Ok(false),
             run_all: None,
             run_slot: 0,
