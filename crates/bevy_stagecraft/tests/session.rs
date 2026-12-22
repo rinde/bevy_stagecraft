@@ -16,6 +16,7 @@ use bevy::{
         touch::{TouchInput, TouchPhase},
     },
     prelude::*,
+    time::TimeUpdateStrategy,
     ui::{ComputedNode, UiGlobalTransform, px},
     ui_widgets::{Activate, Button},
     window::{CursorMoved, PrimaryWindow, WindowEvent},
@@ -24,6 +25,7 @@ use bevy_stagecraft::{
     AppSetup, AppTarget, AppView, Check, HeadlessPlugins, ReflectAppSetup, ReflectAppTarget,
     ReflectAppView, Registry, ResolvedTarget, Scenario, Script, SessionError, SessionPlugin,
     SessionRecorder, Step, Target, WidgetRole,
+    headless::FRAME_STEP,
     script::{Setup, View},
     session::{self, SessionConfig},
 };
@@ -183,18 +185,20 @@ fn real_move(app: &mut App, position: Vec2) {
     app.update();
 }
 
+fn real_button(app: &mut App, state: ButtonState) {
+    let input = MouseButtonInput {
+        button: MouseButton::Left,
+        state,
+        window: primary(app),
+    };
+    app.world_mut().write_message(WindowEvent::from(input));
+    app.world_mut().write_message(input);
+    app.update();
+}
+
 fn real_click(app: &mut App) {
-    let window = primary(app);
-    for state in [ButtonState::Pressed, ButtonState::Released] {
-        let input = MouseButtonInput {
-            button: MouseButton::Left,
-            state,
-            window,
-        };
-        app.world_mut().write_message(WindowEvent::from(input));
-        app.world_mut().write_message(input);
-        app.update();
-    }
+    real_button(app, ButtonState::Pressed);
+    real_button(app, ButtonState::Released);
 }
 
 fn center_of(app: &mut App, text: &str) -> Vec2 {
@@ -368,11 +372,11 @@ fn the_recorded_file_reads_as_a_few_labeled_steps() {
 }
 
 #[test]
-fn a_session_is_the_same_whatever_frame_rate_it_ran_at() {
+fn a_longer_pause_is_recorded_as_a_longer_wait() {
     let steps_for = |extra_updates: usize| {
-        let dir = dir(&format!("session-rate-{extra_updates}"));
+        let dir = dir(&format!("session-pause-{extra_updates}"));
         let mut app = app(&dir);
-        session::start(app.world_mut(), "rate").expect("starts");
+        session::start(app.world_mut(), "pause").expect("starts");
         let button = center_of(&mut app, "+1");
         real_glide(&mut app, Vec2::new(10.0, 10.0), button);
         real_click(&mut app);
@@ -397,6 +401,46 @@ fn a_session_is_the_same_whatever_frame_rate_it_ran_at() {
         wait(&slow) >= wait(&quick) + 15,
         "pauses are counted in frames of 1/60 s: {quick:?} vs {slow:?}"
     );
+}
+
+#[test]
+fn a_session_is_the_same_at_twice_the_frame_rate() {
+    let steps_at = |updates_per_frame: u32| {
+        let dir = dir(&format!("session-rate-{updates_per_frame}"));
+        let mut app = app(&dir);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(
+            FRAME_STEP / updates_per_frame,
+        ));
+        session::start(app.world_mut(), "rate").expect("starts");
+        // Leaves the last update of each frame to whatever happens in it.
+        let lead_in = |app: &mut App| {
+            for _ in 1..updates_per_frame {
+                app.update();
+            }
+        };
+        let button = center_of(&mut app, "+1");
+        for frame in 1..=12_u8 {
+            lead_in(&mut app);
+            let at = Vec2::new(10.0, 10.0).lerp(button, f32::from(frame) / 12.0);
+            real_move(&mut app, at);
+        }
+        for _ in 0..2 {
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                lead_in(&mut app);
+                real_button(&mut app, state);
+            }
+            for _ in 0..30 * updates_per_frame {
+                app.update();
+            }
+        }
+        session::stop(app.world_mut()).expect("saved").script.steps
+    };
+    let usual = steps_at(1);
+    assert!(
+        usual.iter().any(|step| matches!(step, Step::Wait(_))),
+        "there is a pause to measure: {usual:?}"
+    );
+    assert_eq!(steps_at(2), usual);
 }
 
 #[test]

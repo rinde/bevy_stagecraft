@@ -8,8 +8,8 @@
 use bevy::{
     input::{ButtonInput, keyboard::KeyCode},
     prelude::*,
-    ui::px,
-    ui_widgets::{Activate, Button},
+    ui::{ScrollPosition, px},
+    ui_widgets::{Activate, Button, ScrollArea},
 };
 use bevy_stagecraft::{
     AppCheck, AppTarget, AppTargetValue, Check, CheckResult, HeadlessPlugins, Modifiers, Outcome,
@@ -469,4 +469,91 @@ fn an_empty_group_plays_nothing() {
         .run_headless();
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(report.steps.len(), 1, "a group is not a step of its own");
+}
+
+#[test]
+fn a_wheel_step_over_a_scroll_area_scrolls_it_both_ways() {
+    let scenario = Scenario::new("wheel")
+        .setup(|world: &mut World| {
+            world.spawn(Camera2d);
+            world
+                .spawn((
+                    ScrollArea,
+                    Node {
+                        width: px(100),
+                        height: px(100),
+                        overflow: Overflow::scroll(),
+                        ..Node::default()
+                    },
+                ))
+                .with_child(Node {
+                    min_width: px(1000),
+                    min_height: px(1000),
+                    ..Node::default()
+                });
+        })
+        .steps([
+            Step::move_to(Target::screen(Vec2::new(50.0, 50.0))),
+            Step::wheel(-30.0, -40.0),
+        ]);
+    let mut app = scenario.headless_app();
+    let report = scenario.run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    let position = app
+        .world_mut()
+        .query_filtered::<&ScrollPosition, With<ScrollArea>>()
+        .iter(app.world())
+        .next()
+        .expect("the scroll area exists")
+        .0;
+    assert!(
+        position.distance(Vec2::new(30.0, 40.0)) < 0.01,
+        "scrolled to {position}"
+    );
+}
+
+#[derive(Resource, Default)]
+struct Buttons(Vec<(&'static str, PointerButton)>);
+
+#[test]
+fn a_right_button_step_arrives_as_the_secondary_pointer_button() {
+    let scenario = Scenario::new("right click")
+        .setup(|world: &mut World| {
+            world.init_resource::<Buttons>();
+            world.spawn(Camera2d);
+            world
+                .spawn(Node {
+                    width: px(100),
+                    height: px(100),
+                    ..Node::default()
+                })
+                .observe(|press: On<PointerPress>, mut seen: ResMut<Buttons>| {
+                    seen.0.push(("press", press.button));
+                })
+                .observe(|release: On<PointerRelease>, mut seen: ResMut<Buttons>| {
+                    seen.0.push(("release", release.button));
+                })
+                .observe(|click: On<PointerClick>, mut seen: ResMut<Buttons>| {
+                    seen.0.push(("click", click.button));
+                });
+        })
+        .steps([
+            Step::move_to(Target::screen(Vec2::new(50.0, 50.0))),
+            Step::Click(MouseButton::Right),
+            Step::Press(MouseButton::Right),
+            Step::Release(MouseButton::Right),
+        ]);
+    let mut app = scenario.headless_app();
+    let report = scenario.run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    let seen = &app.world().resource::<Buttons>().0;
+    assert!(
+        seen.iter()
+            .all(|(_, button)| *button == PointerButton::Secondary),
+        "{seen:?}"
+    );
+    for kind in ["press", "release", "click"] {
+        let count = seen.iter().filter(|(seen, _)| *seen == kind).count();
+        assert_eq!(count, 2, "{kind}: {seen:?}");
+    }
 }

@@ -16,8 +16,8 @@ use bevy::{
     prelude::*,
 };
 use bevy_stagecraft::{
-    CaptureMeta, Captures, Check, Frame, Recorder, RecorderPlugins, RecordingOutcome, Scenario,
-    ScenarioError, ScenarioReport, Step, Target, Variant,
+    CaptureMeta, Captures, Check, Frame, RecordError, Recorder, RecorderPlugins, RecordingOutcome,
+    Scenario, ScenarioError, ScenarioReport, Step, Target, Variant,
     overlay::{OverlayTheme, PickHighlight},
     recorder::request_capture,
 };
@@ -736,5 +736,37 @@ fn gpu_the_trace_page_and_the_index_name_the_group_of_each_step() {
     assert!(
         index.contains("grouped-click/trace.html#step-"),
         "the failed card lists its steps"
+    );
+}
+
+#[test]
+fn recording_into_a_file_is_an_io_error_naming_it() {
+    let dir = output_dir("recorder-into-a-file");
+    fs::write(&dir, "in the way").expect("a file");
+
+    let error = Recorder::new(|_app| {})
+        .record(&dir)
+        .expect_err("no directory can be made");
+
+    assert!(
+        matches!(&error, RecordError::Io(path, _) if *path == dir),
+        "{error:?}"
+    );
+    assert!(error.to_string().starts_with(&dir.display().to_string()));
+}
+
+#[test]
+fn an_index_that_cannot_be_written_is_an_io_error_naming_it() {
+    let dir = output_dir("recorder-unwritable-index");
+    let index = dir.join("index.html");
+    fs::create_dir_all(&index).expect("a directory in the way");
+
+    let error = Recorder::new(|_app| {})
+        .record(&dir)
+        .expect_err("the index is a directory");
+
+    assert!(
+        matches!(&error, RecordError::Io(path, _) if *path == index),
+        "{error:?}"
     );
 }

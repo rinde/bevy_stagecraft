@@ -714,6 +714,41 @@ mod tests {
 
     const LAYOUT_FRAMES: u8 = 3;
 
+    fn requested(pictures: &mut Pictures) -> u32 {
+        assert!(pictures.advance().is_none(), "asks for a picture");
+        pictures.begin_taking().unwrap_or_else(|| {
+            unreachable!("a picture was just asked for");
+        })
+    }
+
+    #[test]
+    fn a_picture_for_an_earlier_request_is_dropped() {
+        let mut pictures = Pictures::default();
+        let stopped = requested(&mut pictures);
+        pictures.reset();
+        let current = requested(&mut pictures);
+        let picture = |shade| Ok(Picture::filled(1, 1, [shade; 4]));
+
+        pictures.deliver(stopped, picture(1));
+        assert!(pictures.advance().is_none(), "the late one is not taken");
+        pictures.deliver(current, picture(2));
+        assert_eq!(pictures.advance(), Some(picture(2)));
+    }
+
+    #[test]
+    fn a_picture_that_never_comes_back_is_given_up_on() {
+        let mut pictures = Pictures::default();
+        requested(&mut pictures);
+        for frame in 1..=MAX_PICTURE_FRAMES {
+            assert!(pictures.advance().is_none(), "gave up after {frame} frames");
+        }
+        let gave_up = pictures.advance();
+        assert!(
+            matches!(&gave_up, Some(Err(message)) if message.contains("no picture came back")),
+            "{gave_up:?}"
+        );
+    }
+
     #[test]
     fn a_quarter_turn_swaps_the_width_and_height_of_the_crop() {
         let turned =

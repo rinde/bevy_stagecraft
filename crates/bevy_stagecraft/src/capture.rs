@@ -410,6 +410,10 @@ fn draw_number(frame: &mut Frame, number: u32, left: u32, top: u32) {
 
 #[cfg(test)]
 mod tests {
+    use bevy::{
+        asset::RenderAssetUsages,
+        render::render_resource::{Extent3d, TextureDimension},
+    };
     use image::{AnimationDecoder, codecs::gif::GifDecoder};
 
     use super::*;
@@ -428,6 +432,80 @@ mod tests {
             Frame::new(2, 2, vec![0; 16]).is_some(),
             "16 bytes is 2x2 RGBA"
         );
+    }
+
+    fn image(format: TextureFormat) -> Image {
+        Image::new(
+            Extent3d {
+                width: 2,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            vec![1, 2, 3, 4, 5, 6, 7, 8],
+            format,
+            RenderAssetUsages::MAIN_WORLD,
+        )
+    }
+
+    fn read(image: &Image) -> Result<Vec<u8>, String> {
+        Frame::from_image(image)
+            .map(|frame| {
+                assert_eq!((frame.width(), frame.height()), (2, 1), "the image's size");
+                frame.rgba
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn an_rgba_image_is_read_as_it_is_but_opaque() {
+        for format in [TextureFormat::Rgba8Unorm, TextureFormat::Rgba8UnormSrgb] {
+            assert_eq!(
+                read(&image(format)),
+                Ok(vec![1, 2, 3, 255, 5, 6, 7, 255]),
+                "{format:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bgra_image_has_red_and_blue_swapped() {
+        for format in [TextureFormat::Bgra8Unorm, TextureFormat::Bgra8UnormSrgb] {
+            assert_eq!(
+                read(&image(format)),
+                Ok(vec![3, 2, 1, 255, 7, 6, 5, 255]),
+                "{format:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_image_of_another_format_is_unsupported() {
+        let read = Frame::from_image(&image(TextureFormat::Rg16Uint));
+        assert!(
+            matches!(&read, Err(CaptureError::UnsupportedImage(why))
+                if why == "format Rg16Uint (4 bytes a pixel)"),
+            "{read:?}"
+        );
+    }
+
+    #[test]
+    fn an_image_without_pixel_data_is_unsupported() {
+        let mut image = image(TextureFormat::Rgba8Unorm);
+        image.data = None;
+        let read = Frame::from_image(&image);
+        assert!(
+            matches!(&read, Err(CaptureError::UnsupportedImage(why)) if why == "no pixel data"),
+            "{read:?}"
+        );
+    }
+
+    #[test]
+    fn an_image_whose_data_does_not_fill_it_is_the_wrong_size() {
+        let mut image = image(TextureFormat::Rgba8Unorm);
+        image.data = Some(vec![0; 4]);
+        let read = Frame::from_image(&image);
+        assert!(matches!(read, Err(CaptureError::BadSize)), "{read:?}");
     }
 
     #[test]

@@ -14,7 +14,7 @@ use bevy::{
 };
 use bevy_stagecraft::{
     Check, Comparison, HeadlessPlugins, LoadError, Outcome, Registry, Scenario, ScenarioReport,
-    Step, Target, TextMatch, Value,
+    Step, Target, TextMatch, Value, WidgetRole,
 };
 
 #[derive(Component, Reflect, Debug)]
@@ -601,4 +601,122 @@ fn installing_adds_state_type_data_to_a_state_the_app_registered_without_it() {
     registry.install(app.world_mut());
     let report = scenario.run_in(&mut app);
     assert_eq!(outcomes(&report), [Outcome::Pass]);
+}
+
+#[test]
+fn every_comparison_holds_only_on_its_side_of_the_value() {
+    // The app has 2 `Ghost`s and a zoom of 1.5; the script's value is above, at or below that.
+    const COUNTS: [usize; 3] = [3, 2, 1];
+    const ZOOMS: [f32; 3] = [2.0, 1.5, 1.0];
+    type Row = (
+        &'static str,
+        fn(usize) -> Check,
+        fn(f32) -> Check,
+        [bool; 3],
+    );
+    let count = Check::count::<Ghost>;
+    let zoom = || Check::resource::<Editor>(".zoom");
+    let rows: [Row; 6] = [
+        (
+            "Eq",
+            |n| Check::count::<Ghost>().eq(n),
+            |z| Check::resource::<Editor>(".zoom").eq(z),
+            [false, true, false],
+        ),
+        (
+            "Ne",
+            |n| Check::count::<Ghost>().ne(n),
+            |z| Check::resource::<Editor>(".zoom").ne(z),
+            [true, false, true],
+        ),
+        (
+            "Lt",
+            |n| Check::count::<Ghost>().lt(n),
+            |z| Check::resource::<Editor>(".zoom").lt(z),
+            [true, false, false],
+        ),
+        (
+            "Le",
+            |n| Check::count::<Ghost>().le(n),
+            |z| Check::resource::<Editor>(".zoom").le(z),
+            [true, true, false],
+        ),
+        (
+            "Gt",
+            |n| Check::count::<Ghost>().gt(n),
+            |z| Check::resource::<Editor>(".zoom").gt(z),
+            [false, false, true],
+        ),
+        (
+            "Ge",
+            |n| Check::count::<Ghost>().ge(n),
+            |z| Check::resource::<Editor>(".zoom").ge(z),
+            [false, true, true],
+        ),
+    ];
+    let mut cases = Vec::new();
+    for (name, of_count, of_zoom, holds) in rows {
+        for ((n, z), holds) in COUNTS.into_iter().zip(ZOOMS).zip(holds) {
+            cases.push((format!("count {name} {n}"), of_count(n), holds));
+            cases.push((format!("zoom {name} {z}"), of_zoom(z), holds));
+        }
+    }
+    for (low, high, holds) in [
+        (3, 4, false),
+        (2, 4, true),
+        (1, 3, true),
+        (0, 2, true),
+        (0, 1, false),
+    ] {
+        cases.push((
+            format!("count Between {low} {high}"),
+            count().between(low, high),
+            holds,
+        ));
+    }
+    for (low, high, holds) in [
+        (2.0_f32, 3.0_f32, false),
+        (1.5, 3.0, true),
+        (1.0, 2.0, true),
+        (0.0, 1.5, true),
+        (0.0, 1.0, false),
+    ] {
+        cases.push((
+            format!("zoom Between {low} {high}"),
+            zoom().between(low, high),
+            holds,
+        ));
+    }
+    assert_outcomes(cases);
+}
+
+#[test]
+fn every_text_match_holds_only_on_the_text_it_names() {
+    let label = |matching| Check::text_of(Target::role(WidgetRole::Button, "Later"), matching);
+    let cases = [
+        (TextMatch::exact("Later"), true),
+        (TextMatch::exact("Late"), false),
+        (TextMatch::contains("ate"), true),
+        (TextMatch::contains("Lay"), false),
+        (TextMatch::starts_with("Lat"), true),
+        (TextMatch::starts_with("ate"), false),
+    ]
+    .map(|(matching, holds)| (matching.to_string(), label(matching), holds));
+    assert_outcomes(cases.into());
+}
+
+fn assert_outcomes(cases: Vec<(String, Check, bool)>) {
+    let scenario = cases.iter().fold(
+        Scenario::new("comparisons").setup(spawn),
+        |scenario, (_, check, _)| scenario.expect_check(check.clone()),
+    );
+    let report = run(&scenario);
+    assert_eq!(report.checks.len(), cases.len(), "{:?}", report.failures());
+    let wrong: Vec<_> = cases
+        .iter()
+        .zip(&report.checks)
+        .filter(|((_, _, holds), record)| record.outcome.is_pass() != *holds)
+        .map(|((name, ..), record)| (name, &record.outcome))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

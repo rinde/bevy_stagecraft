@@ -10,8 +10,8 @@ mod common;
 
 use bevy::{input::keyboard::KeyCode, math::Vec2};
 use bevy_stagecraft::{
-    Check, Extension, FORMAT_VERSION, LoadError, Modifiers, Scenario, Script, Setup, Step, Target,
-    View, files::run_ron_files,
+    Check, Comparison, Extension, FORMAT_VERSION, LoadError, Modifiers, Scenario, Script, Setup,
+    Step, Target, Value, View, files::run_ron_files,
 };
 use common::{Activations, UiCheck, UiSetup, UiTarget, UiView, registry};
 
@@ -444,4 +444,22 @@ fn a_group_does_not_change_the_format_version() {
     let script = grouped().to_script();
     assert_eq!(script.format_version, FORMAT_VERSION);
     assert_eq!(FORMAT_VERSION, 3);
+}
+
+#[test]
+fn a_value_that_cannot_be_written_makes_exporting_fail_saying_why() {
+    // `plus` on a value that is not captured leaves it unusable.
+    let unusable = Value::of(&1_u32).plus(1.0);
+    let scenario = Scenario::new("unwritable")
+        .expect_check(Check::resource::<Activations>(".0").is(Comparison::Eq(unusable)));
+    let from_scenario = scenario.to_ron().expect_err("nothing to write");
+    let from_script = scenario.to_script().to_ron().expect_err("nothing to write");
+
+    assert_eq!(from_scenario, from_script);
+    let message = from_script.to_string();
+    assert!(
+        message.starts_with("cannot write the script as RON: ")
+            && message.contains("only a captured value takes `plus`"),
+        "{message}"
+    );
 }
