@@ -241,24 +241,7 @@ fn screen_steps(steps: &[Step]) -> Vec<(usize, Vec<String>)> {
 }
 
 fn aims_at_screen(step: &Step) -> bool {
-    match step {
-        Step::MoveBurst(_) => true,
-        Step::Timeout(_, inner) | Step::Force(inner) => aims_at_screen(inner),
-        other => step_targets(other).into_iter().any(has_screen),
-    }
-}
-
-fn step_targets(step: &Step) -> Vec<&Target> {
-    match step {
-        Step::MoveTo(target)
-        | Step::Glide { target, .. }
-        | Step::TouchDown { at: target, .. }
-        | Step::TouchMove { to: target, .. }
-        | Step::TouchTap(target) => vec![target],
-        Step::Drag { from, to, .. } | Step::TouchDrag { from, to, .. } => vec![from, to],
-        Step::Timeout(_, inner) | Step::Force(inner) => step_targets(inner),
-        _ => Vec::new(),
-    }
+    matches!(step.inner(), Step::MoveBurst(_)) || step.targets().into_iter().any(has_screen)
 }
 
 fn has_screen(target: &Target) -> bool {

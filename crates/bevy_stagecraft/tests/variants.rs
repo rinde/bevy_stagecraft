@@ -246,6 +246,21 @@ fn a_screen_position_inside_a_timeout_or_a_locator_is_found_too() {
 }
 
 #[test]
+fn typing_into_a_screen_position_is_refused_plain_and_inside_a_timeout() {
+    let into = Step::type_into("hello", Target::screen(Vec2::new(1.0, 1.0)));
+    let scenario = Scenario::new("fixed")
+        .app_setup(RowUi::Light)
+        .step(into.clone())
+        .step(into.with_timeout(3));
+    let error = Variant::new("narrow")
+        .window_size(640, 480)
+        .apply(&scenario)
+        .expect_err("refused");
+    assert!(error.to_string().contains("steps 0, 1"), "{error}");
+    assert!(Variant::default().apply(&scenario).is_ok());
+}
+
+#[test]
 fn a_screen_position_inside_a_group_is_refused_naming_the_group_path() {
     let scenario = Scenario::new("fixed")
         .app_setup(RowUi::Light)
