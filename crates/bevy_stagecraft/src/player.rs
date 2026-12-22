@@ -1470,8 +1470,8 @@ impl Running {
                     check.poll(world, &self.captures, waited)
                 }
             })
-            .collect();
-        screenshot::forget(world);
+            .collect::<Vec<_>>();
+        screenshot::conclude(world, &outcomes, &mut report.screenshots);
         Some(outcomes)
     }
 }
