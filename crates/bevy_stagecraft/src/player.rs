@@ -38,7 +38,7 @@ use crate::{
     probe::check_hover,
     scenario::restore_rem_size,
     scenario::{ORIGIN, Scenario, Step, flatten, with_group_path},
-    script::check_scale_factor,
+    script::{check_scale_factor, check_structure},
     targets::{Action, NotActionable, ResolvedTarget, Target, actionable, pressable, resolve},
     trace::{ScenarioTrace, TargetTrace, TraceCaptured, TraceCheck, TracePoint},
 };
@@ -529,7 +529,12 @@ impl ScenarioPlayer {
                 .collect(),
             ..ScenarioReport::default()
         };
-        if let Some(message) = self.setup_failure.take() {
+        let invalid = || {
+            check_structure(scenario.script(), &scenario.expects())
+                .err()
+                .map(|error| error.to_string())
+        };
+        if let Some(message) = self.setup_failure.take().or_else(invalid) {
             report.setup_failure = Some(message);
             report.frames = 1;
             report.finished = true;
@@ -1003,7 +1008,9 @@ impl Running {
             | Step::Tap { .. }
             | Step::Timeout(..)
             | Step::Force(_)
-            | Step::Group { .. } => {}
+            | Step::Group { .. } => {
+                self.abort(report, index, format!("{step:?} cannot be played wrapped"));
+            }
             Step::Check(check) => self.ops.push_back(Op::Check {
                 step: index,
                 check,
@@ -1332,14 +1339,11 @@ impl Running {
     }
 }
 
-/// Returns the frames it may wait (innermost `Timeout(..)`, else `timeout`) and whether it is forced.
+/// Returns the frames it may wait and whether it is forced.
 fn unwrapped(step: Step, timeout: u16) -> (Step, u16, bool) {
     match step {
-        Step::Timeout(frames, inner) => unwrapped(*inner, frames),
-        Step::Force(inner) => {
-            let (step, timeout, _) = unwrapped(*inner, timeout);
-            (step, timeout, true)
-        }
+        Step::Timeout(frames, inner) => (*inner, frames, false),
+        Step::Force(inner) => (*inner, timeout, true),
         other => (other, timeout, false),
     }
 }

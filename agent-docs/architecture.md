@@ -31,6 +31,10 @@ change a window under a step in logical pixels. At run time the world
 supplies the values and the same lookups read them. Anything a load check can
 catch must not wait until a run.
 
+The rules on a script's shape need no registry (`check_structure` in
+`script`), so the player applies them too when it begins a scenario, and a
+Rust-built one fails with the message its file would.
+
 ## One frame at a time
 
 The player (`player`) advances a scenario one frame per `App::update`. It
