@@ -360,6 +360,13 @@ pub fn trace_html(recording: &ScenarioRecording, trace: &ScenarioTrace, frames: 
             escape(failure)
         );
     }
+    if let Some(error) = &report.run_error {
+        let _ = write!(
+            out,
+            "<p class=\"fail\">The run failed: {}</p>",
+            escape(error)
+        );
+    }
     let steps = &report.steps;
     let descriptions = TargetDescriptions::default();
     for index in 0..steps.len() {

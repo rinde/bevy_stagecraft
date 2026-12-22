@@ -157,9 +157,11 @@ format version 3, so every older file still loads.
 A panic in a system, command or observer (Bevy 0.20 sends it to the world's
 `FallbackErrorHandler`) fails the step during which it happened, naming the
 system and the message. The rest of the steps are skipped and the runner goes on
-with the next scenario. A panic before the first step, such as in a `Startup`
-system or the first layout, is a setup failure and no step plays. In a
-recording, one after the last step, while its pictures arrive, fails that step.
+with the next scenario. A panic before the run starts, such as in a `Startup`
+system or the first layout, is a setup failure and no step plays. One in a run
+while no step has started, as in a scenario with no steps, is the report's
+`run_error`. In a recording, one after the last step, while its pictures
+arrive, fails that step, or is the `run_error` if there is none.
 A panic directly inside a setup or view closure is not caught. In the gallery,
 the app's own `Startup` systems run before any scenario is picked, so a panic
 there still ends the gallery. How the player catches it, and the one-thread

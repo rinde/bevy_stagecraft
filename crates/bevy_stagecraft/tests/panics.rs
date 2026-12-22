@@ -18,7 +18,8 @@ use bevy::{
     ui_widgets::{Activate, Button},
 };
 use bevy_stagecraft::{
-    Outcome, Registry, Scenario, ScenarioPlayer, ScenarioReport, Step, Target, files::run_ron_files,
+    Check, Outcome, Registry, Scenario, ScenarioPlayer, ScenarioReport, ScenarioStatus, Step,
+    Target, files::run_ron_files,
 };
 use common::UiSetup;
 
@@ -221,6 +222,49 @@ fn a_panic_that_starts_after_a_setup_failure_is_named_too() {
 
     assert_setup_failure(&report, "there is no save `gone`");
     assert_setup_failure(&report, "update blew up");
+}
+
+/// Fails from the third update on: the player's first, after the two settle frames.
+fn fail_once_started(mut updates: Local<u32>) -> Result {
+    *updates += 1;
+    if *updates >= 3 {
+        return Err("the app gave up".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn an_error_in_a_run_with_no_steps_is_a_run_error() {
+    let scenario = Scenario::new("no steps").expect_check(Check::shows("never"));
+    let mut app = scenario.headless_app();
+    app.add_systems(Update, fail_once_started);
+
+    let report = scenario.run_in(&mut app);
+
+    assert_eq!(report.setup_failure, None, "{report:?}");
+    let error = report.run_error.as_deref().unwrap_or_default();
+    assert!(error.contains("fail_once_started"), "{report:?}");
+    assert!(
+        report
+            .failures()
+            .iter()
+            .any(|line| line.starts_with("run: ")),
+        "{report:?}"
+    );
+    assert_eq!(report.status(false), ScenarioStatus::Failed);
+    assert_eq!(report.status(true), ScenarioStatus::FailedAsExpected);
+}
+
+#[test]
+fn an_error_alone_fails_a_run_with_no_steps() {
+    let scenario = Scenario::new("no steps");
+    let mut app = scenario.headless_app();
+    app.add_systems(Update, fail_once_started);
+
+    let report = scenario.run_in(&mut app);
+
+    assert!(report.run_error.is_some(), "{report:?}");
+    assert_eq!(report.status(true), ScenarioStatus::FailedAsExpected);
 }
 
 #[test]
