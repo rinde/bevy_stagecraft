@@ -36,7 +36,6 @@ use crate::{
         AppType, Extension, SeveralAppTypes, app_type, bad_app_value, no_app_type, several_message,
     },
     scenario::{Scenario, Step, with_group_path},
-    targets::Target,
 };
 
 /// The script format this crate writes. Files older than [`OLDEST_FORMAT_VERSION`] or newer
@@ -489,7 +488,7 @@ fn resolve_steps(
         }
         let used_by = with_group_path(path, &format!("step {index}"));
         *index += 1;
-        for target in step_targets(step) {
+        for target in step.targets_mut() {
             target
                 .type_against(types)
                 .map_err(|problem| load_error(problem, &used_by, false))?;
@@ -580,23 +579,6 @@ fn load_error(problem: Problem, used_by: &str, in_check: bool) -> LoadError {
         },
         Problem::Other(message) if in_check => LoadError::BadCheck { used_by, message },
         Problem::Other(message) => LoadError::Invalid { used_by, message },
-    }
-}
-
-fn step_targets(step: &mut Step) -> Vec<&mut Target> {
-    match step {
-        Step::MoveTo(target)
-        | Step::Glide { target, .. }
-        | Step::Type {
-            into: Some(target), ..
-        }
-        | Step::TouchDown { at: target, .. }
-        | Step::TouchMove { to: target, .. }
-        | Step::TouchTap(target) => vec![target],
-        Step::Drag { from, to, .. } | Step::TouchDrag { from, to, .. } => vec![from, to],
-        Step::Capture { value, .. } => value.target_mut().into_iter().collect(),
-        Step::Timeout(_, inner) | Step::Force(inner) => step_targets(inner),
-        _ => Vec::new(),
     }
 }
 

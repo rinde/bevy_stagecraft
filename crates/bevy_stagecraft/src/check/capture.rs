@@ -93,6 +93,13 @@ impl Measure {
         self
     }
 
+    pub(crate) const fn target(&self) -> Option<&Target> {
+        match self {
+            Self::Component { target, .. } => Some(target),
+            Self::Count { .. } | Self::Resource { .. } => None,
+        }
+    }
+
     pub(crate) const fn target_mut(&mut self) -> Option<&mut Target> {
         match self {
             Self::Component { target, .. } => Some(target),
