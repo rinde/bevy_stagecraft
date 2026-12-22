@@ -1224,6 +1224,21 @@ mod flow {
     }
 
     #[test]
+    fn a_picture_for_a_timed_out_request_is_dropped() {
+        let mut pictures = Pictures::default();
+        let timed_out = requested(&mut pictures);
+        let gave_up = (0..=MAX_PICTURE_FRAMES).find_map(|_| pictures.advance());
+        assert!(matches!(gave_up, Some(Err(_))), "{gave_up:?}");
+        let current = requested(&mut pictures);
+        let picture = |shade| Ok(Picture::filled(1, 1, [shade; 4]));
+
+        pictures.deliver(timed_out, picture(1));
+        assert!(pictures.advance().is_none(), "the late one is not taken");
+        pictures.deliver(current, picture(2));
+        assert_eq!(pictures.advance(), Some(picture(2)));
+    }
+
+    #[test]
     fn a_missing_baseline_fails_once_and_is_written() {
         let dir = directory("missing");
         let check = Check::screenshot("home");
