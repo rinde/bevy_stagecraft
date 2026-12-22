@@ -25,7 +25,7 @@ use std::{
 
 use crate::{
     annotation::{Disabled, TagFilter},
-    player::ScenarioReport,
+    player::{ScenarioReport, ScenarioStatus},
     save::is_scene_file,
     scenario::Scenario,
     script::{LoadError, Registry},
@@ -55,7 +55,7 @@ impl FileResult {
     pub fn passed(&self) -> bool {
         match &self.outcome {
             FileOutcome::Skipped | FileOutcome::Disabled(_) => true,
-            FileOutcome::Ran(Ok(report)) => report.passed() != self.should_fail.is_some(),
+            FileOutcome::Ran(Ok(report)) => report.status(self.should_fail.is_some()).is_success(),
             FileOutcome::Ran(Err(_)) => false,
         }
     }
@@ -80,27 +80,27 @@ impl FileResult {
 
     #[must_use]
     pub fn failed_as_expected(&self) -> bool {
-        self.should_fail.is_some()
-            && matches!(&self.outcome, FileOutcome::Ran(Ok(report)) if !report.passed())
+        matches!(&self.outcome, FileOutcome::Ran(Ok(report))
+            if report.status(self.should_fail.is_some()) == ScenarioStatus::FailedAsExpected)
     }
 
     #[must_use]
     pub fn failures(&self) -> Vec<String> {
         match &self.outcome {
             FileOutcome::Skipped | FileOutcome::Disabled(_) => Vec::new(),
-            FileOutcome::Ran(Ok(report)) if report.passed() => {
-                self.should_fail.iter().map(|reason| format!(
+            FileOutcome::Ran(Ok(report)) => match report.status(self.should_fail.is_some()) {
+                ScenarioStatus::Passed | ScenarioStatus::FailedAsExpected => Vec::new(),
+                ScenarioStatus::PassedUnexpectedly => self.should_fail.iter().map(|reason| format!(
                     "expected to fail ({reason}) but passed: the bug is fixed, remove should_fail"
-                )).collect()
-            }
-            FileOutcome::Ran(Ok(_)) if self.should_fail.is_some() => Vec::new(),
-            FileOutcome::Ran(Ok(report)) => {
-                let mut failures = report.failures();
-                if failures.is_empty() {
-                    failures.push("the scenario did not finish".into());
+                )).collect(),
+                ScenarioStatus::Failed => {
+                    let mut failures = report.failures();
+                    if failures.is_empty() {
+                        failures.push("the scenario did not finish".into());
+                    }
+                    failures
                 }
-                failures
-            }
+            },
             FileOutcome::Ran(Err(error)) => vec![error.to_string()],
         }
     }
