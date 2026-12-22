@@ -429,7 +429,7 @@ mod tests {
     use bevy::prelude::*;
 
     use super::*;
-    use crate::{scenario::Step, targets::Target};
+    use crate::{scenario::Step, script::assert_round_trips, targets::Target};
 
     fn scratch_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -815,13 +815,11 @@ mod tests {
             .fixme("b")
             .should_fail("c")
             .step(Step::wait(1));
-        let text = scenario.to_ron().expect("exports");
-        let back = Scenario::from_ron(&text).expect("loads");
-        assert_eq!(back.tag_names(), ["bridge", "slow"]);
-        assert_eq!(back.skip_reason(), Some("a"));
-        assert_eq!(back.fixme_reason(), Some("b"));
-        assert_eq!(back.should_fail_reason(), Some("c"));
-        assert_eq!(back.to_script(), scenario.to_script());
+        let back = assert_round_trips(&scenario.to_script());
+        assert_eq!(back.tags, ["bridge", "slow"]);
+        assert_eq!(back.skip.as_deref(), Some("a"));
+        assert_eq!(back.fixme.as_deref(), Some("b"));
+        assert_eq!(back.should_fail.as_deref(), Some("c"));
     }
 
     #[test]

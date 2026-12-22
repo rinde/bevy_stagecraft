@@ -3,6 +3,8 @@
 - Test names are sentences stating the claim, for example
   `clicking_a_disabled_button_does_nothing`.
 - Tests drive a plain Bevy UI, never a game.
+- RON round trips of script variants are in `src/round_trip.rs`: give a new
+  variant its sample there instead of writing another round-trip test.
 - GPU tests have `gpu` in their name, need feature `record`, are `#[ignore]`d,
   and run only via `just test-gpu` or `just test-gpu-headless` (which pass
   `--include-ignored`; CI's `gpu` job runs the latter, on lavapipe). `just test` must pass on a machine without a

@@ -458,7 +458,7 @@ fn every_kind() -> Scenario {
 }
 
 #[test]
-fn every_reflected_check_round_trips_through_ron_and_exports_stably() {
+fn every_reflected_check_is_spelled_out_in_ron() {
     let ron = every_kind().to_ron().unwrap();
     for written in [
         "Count(\n",
@@ -478,10 +478,6 @@ fn every_reflected_check_round_trips_through_ron_and_exports_stably() {
     ] {
         assert!(ron.contains(written), "{written} in {ron}");
     }
-    let registry = registry();
-    let loaded = Scenario::from_ron_with(&ron, &registry).unwrap();
-    assert_eq!(loaded.to_script(), every_kind().to_script());
-    assert_eq!(loaded.to_ron().unwrap(), ron, "export is stable");
 }
 
 fn load(steps: &str) -> Result<Scenario, LoadError> {

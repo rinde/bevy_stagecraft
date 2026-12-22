@@ -160,28 +160,6 @@ fn a_captured_logical_size_works_in_a_later_check() {
 }
 
 #[test]
-fn a_logical_check_and_capture_round_trip_through_ron() {
-    let panel = || Target::name("panel");
-    let scenario = Scenario::new("ron").steps([
-        Step::capture(
-            "width",
-            Measure::component::<ComputedNode>(panel(), "size.x").logical(),
-        ),
-        Step::check(
-            Check::component::<ComputedNode>(panel(), "size.x")
-                .logical()
-                .is(Comparison::Eq(Value::captured("width"))),
-        ),
-    ]);
-    let ron = scenario.to_ron().unwrap();
-    assert!(ron.contains("unit: Logical"), "{ron}");
-    assert!(!ron.contains("unit: Physical"), "{ron}");
-    let loaded = Scenario::from_ron_with(&ron, &registry()).unwrap();
-    assert_eq!(loaded.to_script(), scenario.to_script());
-    assert_eq!(loaded.to_ron().unwrap(), ron, "export is stable");
-}
-
-#[test]
 fn a_logical_check_on_a_non_number_is_a_load_error() {
     let text = "(format_version: 3, name: \"bad\", steps: [\
         Check(Component(target: Name(\"panel\"), path: \"Tag.text\", unit: Logical, is: Eq(\"x\")))\
