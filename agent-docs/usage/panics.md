@@ -4,7 +4,8 @@ A panic in a system, command or observer (Bevy 0.20 sends it to the world's
 `FallbackErrorHandler`) fails the step during which it happened, naming the
 system and the message. The rest of the steps are skipped and the runner goes on
 with the next scenario. A panic before the run starts, such as in a `Startup`
-system or the first layout, is a setup failure and no step plays. One in a run
+system or the first layout, is a setup failure: no step plays and the expected
+checks are listed as skipped. One in a run
 while no step has started, as in a scenario with no steps, is the report's
 `run_error`, and the expected checks not yet finished are listed as skipped.
 In a recording, one after the last step, while its pictures

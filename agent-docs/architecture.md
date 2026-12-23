@@ -45,8 +45,8 @@ as a step:
 
 - Before the first step, until every scene the setup queued is loaded, at
   most the scenario's action timeout (`await_scenes`). Failing that, the
-  report carries a `setup_failure` and no step plays. A setup that returns an
-  error does the same with every step skipped.
+  report carries a `setup_failure`, and every step and expected check is
+  listed as skipped. A setup that returns an error does the same.
 - Before an action on a widget, until the target is actionable
   (`targets::actionable`), up to the step's timeout; `Force` skips it.
 - While a `Check::Within` has not yet held, polled once per frame.

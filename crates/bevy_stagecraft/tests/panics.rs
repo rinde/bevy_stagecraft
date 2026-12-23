@@ -20,9 +20,9 @@ use bevy::{
     utils::prelude::DebugName,
 };
 use bevy_stagecraft::{
-    AppCheck, AppTarget, Check, CheckResult, Outcome, Probe, ReflectAppCheck, ReflectAppTarget,
-    Registry, ResolvedTarget, Scenario, ScenarioPlayer, ScenarioReport, ScenarioStatus, Step,
-    Target, files::run_ron_files,
+    AppCheck, AppTarget, Check, CheckKind, CheckResult, Outcome, Probe, ReflectAppCheck,
+    ReflectAppTarget, Registry, ResolvedTarget, Scenario, ScenarioPlayer, ScenarioReport,
+    ScenarioStatus, Step, Target, files::run_ron_files,
 };
 use common::UiSetup;
 
@@ -56,6 +56,24 @@ fn boom() -> Scenario {
 
 fn calm() -> Scenario {
     Scenario::new("calm").steps([Step::wait(2)])
+}
+
+fn lost_save() -> Scenario {
+    Scenario::new("no save")
+        .app_setup(UiSetup::MissingSave("gone".into()))
+        .expect_check(Check::shows("Boom"))
+}
+
+fn assert_expect_skipped_once(report: &ScenarioReport) {
+    assert_eq!(
+        report
+            .checks
+            .iter()
+            .map(|check| (check.kind, &check.outcome))
+            .collect::<Vec<_>>(),
+        [(CheckKind::Expect, &Outcome::Skipped)],
+        "{report:?}"
+    );
 }
 
 fn app_handler(_: BevyError, _: ErrorContext) {}
@@ -222,7 +240,7 @@ fn systems_that_take_turns_panicking_are_each_named_once() {
 
 #[test]
 fn a_panic_before_the_start_is_reported_beside_the_setups_own_failure() {
-    let scenario = Scenario::new("no save").app_setup(UiSetup::MissingSave("gone".into()));
+    let scenario = lost_save();
     let mut app = scenario.headless_app();
     app.add_systems(Startup, explode_at_startup);
 
@@ -230,11 +248,12 @@ fn a_panic_before_the_start_is_reported_beside_the_setups_own_failure() {
 
     assert_setup_failure(&report, "startup blew up");
     assert_setup_failure(&report, "there is no save `gone`");
+    assert_expect_skipped_once(&report);
 }
 
 #[test]
 fn a_panic_that_starts_after_a_setup_failure_is_named_too() {
-    let scenario = Scenario::new("no save").app_setup(UiSetup::MissingSave("gone".into()));
+    let scenario = lost_save();
     let mut app = scenario.headless_app();
     // The third update is the player's first, after the two settle frames.
     app.add_systems(
@@ -249,6 +268,7 @@ fn a_panic_that_starts_after_a_setup_failure_is_named_too() {
 
     assert_setup_failure(&report, "there is no save `gone`");
     assert_setup_failure(&report, "update blew up");
+    assert_expect_skipped_once(&report);
 }
 
 /// Fails from the third update on: the player's first, after the two settle frames.
