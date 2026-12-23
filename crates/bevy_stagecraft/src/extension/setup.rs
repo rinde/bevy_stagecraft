@@ -7,7 +7,7 @@ use bevy::{
 };
 use serde::{Deserialize, Serialize, de::Error as _};
 
-use super::{AppSetupValue, AppValue, SetupPoint};
+use super::{AppSetupValue, AppValue, SetupPoint, call_app};
 use crate::{problem::Problem, scene_file::load_scene_file};
 
 /// A setup the app defines, on one reflected enum marked `#[reflect(AppSetup)]`.
@@ -161,9 +161,13 @@ impl Setup {
 
     pub(crate) fn build(&self, world: &mut World, base_dir: Option<&Path>) -> Result<(), String> {
         match self {
-            Self::App(value) => value.build(world),
-            Self::Scene(file) => load_scene_file(world, base_dir, file)
-                .map_err(|error| format!("the setup `Scene({file:?})` failed: {error}")),
+            Self::App(value) => {
+                call_app(format_args!("the setup `{value}`"), || value.build(world))?
+            }
+            Self::Scene(file) => call_app(format_args!("the setup `Scene({file:?})`"), || {
+                load_scene_file(world, base_dir, file)
+                    .map_err(|error| format!("the setup `Scene({file:?})` failed: {error}"))
+            })?,
         }
     }
 

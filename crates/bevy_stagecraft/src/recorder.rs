@@ -825,11 +825,15 @@ impl Recorder {
 
         let ((setup, settled), panics) = catch_panics(&mut app, |app| {
             scenario.fit_rem_size(app.world_mut());
-            let setup = refused.map_or_else(|| scenario.run_setup(app.world_mut()), Err);
-            if setup.is_ok()
-                && let Err(error) = scenario.run_view(app.world_mut())
-            {
-                bevy::log::warn!("scenario `{name}`: the view could not be arranged: {error}");
+            let mut setup = refused.map_or_else(|| scenario.run_setup(app.world_mut()), Err);
+            if setup.is_ok() {
+                match scenario.run_view_catching(app.world_mut()) {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => bevy::log::warn!(
+                        "scenario `{name}`: the view could not be arranged: {error}"
+                    ),
+                    Err(panic) => setup = Err(panic),
+                }
             }
             // A closure that waits for what the setup builds would never hold after a failed one.
             let settle = self.settle.as_deref().filter(|_| setup.is_ok());

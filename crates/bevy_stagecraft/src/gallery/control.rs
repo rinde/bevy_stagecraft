@@ -310,14 +310,17 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict 
         player.hold_panics(world);
         world.insert_resource(player);
     }
-    let setup = refused.map_or_else(
+    let mut setup = refused.map_or_else(
         || scenario.run_setup(world),
         |problem| Err(problem.to_string()),
     );
-    let view = match &setup {
-        Ok(()) => scenario.run_view(world),
-        Err(_) => Ok(()),
-    };
+    let mut view = Ok(());
+    if setup.is_ok() {
+        match scenario.run_view_catching(world) {
+            Ok(arranged) => view = arranged,
+            Err(panic) => setup = Err(panic),
+        }
+    }
     world.insert_resource(ScenarioReport {
         name: scenario.name().into(),
         ..ScenarioReport::default()

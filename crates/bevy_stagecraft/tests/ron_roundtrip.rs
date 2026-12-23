@@ -113,13 +113,13 @@ fn a_misspelt_setup_view_or_target_is_a_load_error_naming_where_and_listing_the_
             "setup: App(PlainUj), steps: []",
             Extension::Setup,
             "the setup",
-            vec!["PlainUi", "Activated(u32)", "MissingSave(String)"],
+            vec!["PlainUi", "Activated(u32)", "MissingSave(String)", "Panics"],
         ),
         (
             "view: App(Zoomed(\"far\")), steps: []",
             Extension::View,
             "the view",
-            vec!["Plain", "Zoomed(f32)"],
+            vec!["Plain", "Zoomed(f32)", "Panics"],
         ),
         (
             "steps: [Wait(1), MoveTo(App(PauseButon))]",

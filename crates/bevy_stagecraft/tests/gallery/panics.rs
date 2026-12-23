@@ -53,6 +53,18 @@ fn queues_a_panic() -> Scenario {
         .steps([Step::wait(2)])
 }
 
+fn setup_panics() -> Scenario {
+    Scenario::new("setup panics")
+        .setup(|_| panic!("the setup closure blew up"))
+        .steps([Step::wait(2)])
+}
+
+fn view_panics() -> Scenario {
+    Scenario::new("view panics")
+        .view(|_| panic!("the view closure blew up"))
+        .steps([Step::wait(2)])
+}
+
 fn panicking_app(scenarios: impl IntoIterator<Item = Scenario>) -> App {
     let mut app = app_with(
         GalleryPlugin::new(Gallery::new().group("All", scenarios))
@@ -237,4 +249,16 @@ fn between_runs_an_error_on_another_thread_reaches_the_apps_handler() {
     .expect("the app's handler does not panic");
 
     assert_eq!(LENIENT.load(Ordering::Relaxed), before + 1);
+}
+
+#[test]
+fn a_panicking_setup_or_view_closure_fails_the_setup() {
+    for (scenario, message) in [
+        (setup_panics(), "the setup closure blew up"),
+        (view_panics(), "the view closure blew up"),
+    ] {
+        let mut app = panicking_app([scenario]);
+        ask(&mut app, GalleryAction::Select(0));
+        assert_failed_setup(&mut app, message);
+    }
 }
