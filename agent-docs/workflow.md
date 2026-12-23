@@ -8,10 +8,6 @@ A change here reaches `rinde/rin-bevy-ui` only through a `rev` bump there, and
 issues there may wait on issues here. Once the issue here is closed, update
 the dependent issue there so it can proceed.
 
-There is a GitHub Actions billing problem, this is a known problem, no
-action is required. Running `just ci` is a valid substitute and is enough
-for merging a PR.
-
 ## Before you call it done
 
 1. `just fmt`.

@@ -6,6 +6,7 @@
 | ------------------ | ----------------------------------------------- | --------------------------------------------------------------------------------- |
 | `just build`       | Build everything                                | `cargo build --workspace --all-targets --all-features`                            |
 | `just check`       | Type-check everything                           | `cargo check --workspace --all-targets --all-features`                            |
+| `just check-targets` | Type-check macOS and Windows, every feature; adds the two rustup targets | `CARGO_FEATURE_PURE=1 CARGO_FEATURE_NO_NEON=1 cargo check ... --all-features --target ...` |
 | `just test`        | Unit, integration and doc tests                 | `cargo test --workspace --all-targets --all-features` plus the same with `--doc`  |
 | `just lint`        | Format check, clippy, rustdoc, warnings denied  | `cargo fmt --all -- --check`, `cargo clippy ... -- -D warnings`, `cargo doc ...`  |
 | `just fmt`         | Format in place                                 | `cargo fmt --all`                                                                 |
