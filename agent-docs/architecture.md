@@ -72,8 +72,9 @@ installed, and a panic ends the test.
 
 A `Last` system turns what was kept into a failed step: the step last started,
 which aborts the script like any failed step. If no step has started it is the
-report's `run_error`, or joins the `setup_failure` if there is one. `run_in`
-syncs the handler around its own loop too.
+report's `run_error`, or joins the `setup_failure` if there is one, and the run
+is dropped with its unfinished expected checks listed as skipped. `run_in` syncs
+the handler around its own loop too.
 
 Frames outside a run use `player::catch_panics`, which wraps a closure. The
 gallery's are ordinary app updates, so it has the player hold the handler from

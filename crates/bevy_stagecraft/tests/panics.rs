@@ -270,6 +270,21 @@ fn an_error_in_a_run_with_no_steps_is_a_run_error() {
 }
 
 #[test]
+fn an_error_in_a_run_with_no_steps_skips_the_expected_checks_still_waiting() {
+    let scenario = Scenario::new("no steps")
+        .expect_check(!Check::shows("never"))
+        .expect_check(Check::within(30, Check::shows("never")));
+    let mut app = scenario.headless_app();
+    app.add_systems(Update, fail_once_started);
+
+    let report = scenario.run_in(&mut app);
+
+    assert!(report.run_error.is_some(), "{report:?}");
+    let outcomes: Vec<_> = report.checks.iter().map(|check| &check.outcome).collect();
+    assert_eq!(outcomes, [&Outcome::Pass, &Outcome::Skipped], "{report:?}");
+}
+
+#[test]
 fn an_error_alone_fails_a_run_with_no_steps() {
     let scenario = Scenario::new("no steps");
     let mut app = scenario.headless_app();

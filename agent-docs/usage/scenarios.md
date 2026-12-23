@@ -172,7 +172,8 @@ system and the message. The rest of the steps are skipped and the runner goes on
 with the next scenario. A panic before the run starts, such as in a `Startup`
 system or the first layout, is a setup failure and no step plays. One in a run
 while no step has started, as in a scenario with no steps, is the report's
-`run_error`. In a recording, one after the last step, while its pictures
+`run_error`, and the expected checks not yet finished are listed as skipped.
+In a recording, one after the last step, while its pictures
 arrive, fails that step, or is the `run_error` if there is none.
 A panic directly inside a setup or view closure is not caught. In the gallery,
 the app's own `Startup` systems run before any scenario is picked, so a panic
