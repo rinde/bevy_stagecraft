@@ -258,17 +258,11 @@ mod tests {
     #![allow(clippy::expect_used, reason = "tests may panic")]
 
     use super::*;
-
-    fn dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("stagecraft-save-unit-{name}"));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("a directory");
-        dir
-    }
+    use crate::test_dir::TestDir;
 
     #[test]
     fn a_directory_that_cannot_be_listed_is_an_error_and_not_a_free_stem() {
-        let dir = dir("unlistable");
+        let dir = TestDir::new("save-unlistable");
         let file = dir.join("not-a-directory");
         fs::write(&file, "x").expect("writes");
         let error = stem_is_taken(&file, "a").expect_err("cannot list a file");
@@ -278,7 +272,7 @@ mod tests {
 
     #[test]
     fn a_taken_stem_is_found_and_the_scenario_itself_does_not_count() {
-        let dir = dir("taken");
+        let dir = TestDir::new("save-taken");
         fs::write(dir.join("a.ron"), "x").expect("writes");
         assert!(!stem_is_taken(&dir, "a").expect("lists"));
         fs::write(dir.join("a.own"), "x").expect("writes");
@@ -288,7 +282,7 @@ mod tests {
 
     #[test]
     fn a_scene_taken_by_a_racing_save_is_not_overwritten() {
-        let dir = dir("race");
+        let dir = TestDir::new("save-race");
         // The check said stem 1 was free; then another save took it.
         fs::write(dir.join("a.scene.ron"), "first").expect("writes");
         let (name, _) = write_new_scene(&dir, "a", 1, "second").expect("writes");
@@ -305,7 +299,7 @@ mod tests {
 
     #[test]
     fn a_write_that_fails_for_another_reason_is_an_error() {
-        let dir = dir("unwritable");
+        let dir = TestDir::new("save-unwritable");
         let error = write_new_scene(&dir.join("missing"), "a", 1, "x").expect_err("no directory");
         assert!(error.to_string().contains("cannot write"), "{error}");
     }

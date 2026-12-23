@@ -1354,16 +1354,4 @@ mod tests {
         assert!(message.contains(NO_CUSTOM_TARGET), "{message}");
         assert!(!message.contains(FORMS), "{message}");
     }
-
-    #[test]
-    fn the_forms_that_named_a_check_say_what_to_write_instead() {
-        for text in [
-            "\"saved\"",
-            "Named(\"saved\")",
-            "Custom(check: \"a\", argument: \"b\")",
-        ] {
-            let message = parse(text).unwrap_err();
-            assert!(message.contains(BY_NAME), "{text}: {message}");
-        }
-    }
 }

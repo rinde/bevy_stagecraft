@@ -1,0 +1,713 @@
+use crate::common::*;
+use crate::support::*;
+use bevy::{
+    input::{ButtonInput, keyboard::KeyCode},
+    prelude::*,
+    ui::ScrollPosition,
+    window::WindowResolution,
+};
+use bevy_stagecraft::gallery::GalleryPhase;
+use bevy_stagecraft::{
+    Check, GalleryAction, GalleryPlugin, GalleryState, RECORDING_WINDOW_SIZE, Registry, Scenario,
+    Script, SessionRecorder, Step, Target, WidgetRole, overlay::OverlayCheckpointFlash,
+    script::Setup,
+};
+
+fn count_suggestion(state: &GalleryState) -> Option<usize> {
+    state
+        .suggestions()?
+        .entries()
+        .position(|(check, _)| matches!(check, Check::Resource { path, .. } if path == "Count.0"))
+}
+
+fn suggestions_len(app: &App) -> usize {
+    app.world()
+        .resource::<GalleryState>()
+        .suggestions()
+        .map_or(0, bevy_stagecraft::Suggestions::len)
+}
+
+#[test]
+fn export_writes_the_selected_scenario_as_ron_that_loads_again() {
+    let dir = dir("gallery-export-test");
+    let mut app = app_with(
+        GalleryPlugin::new(gallery())
+            .with_reset(reset_app)
+            .with_export_dir(&dir),
+    );
+    ask(&mut app, GalleryAction::Export);
+    assert!(
+        app.world()
+            .resource::<GalleryState>()
+            .status()
+            .contains("Select"),
+        "nothing to export before a pick"
+    );
+    ask(&mut app, GalleryAction::Select(0));
+    ask(&mut app, GalleryAction::Export);
+    let path = dir.join("add_2.ron");
+    let text = std::fs::read_to_string(&path).expect("the file was written");
+    let registry = Registry::default();
+    let loaded = Scenario::from_ron_with(&text, &registry).expect("the file loads again");
+    assert_eq!(loaded.name(), "add 2");
+    assert_eq!(loaded.script(), adds(2).script(), "{text}");
+    assert!(
+        app.world()
+            .resource::<GalleryState>()
+            .status()
+            .contains("add_2.ron"),
+        "the status says where it went"
+    );
+}
+
+#[test]
+fn a_session_recorded_in_the_gallery_plays_back_to_the_same_end_state() {
+    let dir = dir("gallery-record");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+    ask(&mut app, GalleryAction::Record);
+    {
+        let state = app.world().resource::<GalleryState>();
+        assert!(state.is_recording());
+        assert!(state.is_taken_over(), "the script lets go of the window");
+    }
+    app.update();
+    app.update();
+
+    let window = primary(&mut app);
+    let add = button_center(&mut app, "Add");
+    for step in 1..=8_u8 {
+        let t = f32::from(step) / 8.0;
+        move_in(&mut app, window, Vec2::new(20.0, 20.0).lerp(add, t));
+        app.update();
+    }
+    for _ in 0..3 {
+        click_in(&mut app, window);
+        for _ in 0..10 {
+            app.update();
+        }
+    }
+    assert_eq!(count(app.world()), 3, "the real clicks reached the app");
+
+    let second = scenarios_window(&mut app);
+    let restart = button_center(&mut app, "Step frame");
+    move_in(&mut app, second, restart);
+    app.update();
+    app.update();
+    click_in(&mut app, second);
+    app.update();
+    assert_eq!(
+        app.world().resource::<Resets>().0,
+        1,
+        "nothing resets the app while recording"
+    );
+    assert!(
+        app.world()
+            .resource::<GalleryState>()
+            .status()
+            .contains("Stop recording first")
+    );
+
+    ask(&mut app, GalleryAction::StopRecording);
+    let status = app.world().resource::<GalleryState>().status().to_owned();
+    assert!(status.starts_with("Saved"), "{status}");
+    assert!(!app.world().resource::<GalleryState>().is_recording());
+
+    let path = dir.join("recording.ron");
+    let text = std::fs::read_to_string(&path).expect("the file was written");
+    let script = Script::from_ron(&text).expect("it reads back");
+    let Some(Setup::App(setup)) = &script.setup else {
+        panic!("the app's setup was captured: {text}");
+    };
+    assert!(
+        setup
+            .ron()
+            .is_ok_and(|ron| ron.starts_with("Counted(count:")),
+        "{text}"
+    );
+    assert_eq!(script.window_size, Some((640, 480)));
+    let clicks = script.steps.iter().filter(|s| **s == Step::click()).count();
+    assert_eq!(clicks, 3, "{text}");
+    assert!(
+        script.steps.iter().any(|step| matches!(
+            step,
+            Step::Glide { target, .. } | Step::MoveTo(target)
+                if *target == Target::role(WidgetRole::Button, "Add")
+        )),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Step frame"),
+        "nothing of the gallery's window is in the script: {text}"
+    );
+    assert!(
+        script
+            .expect
+            .contains(&Check::resource::<Count>(".0").eq(3_u32)),
+        "{text}"
+    );
+
+    let registry = Registry::default();
+    let scenario = Scenario::from_script(script, &registry).expect("the file loads");
+    let mut played = scenario.headless_app();
+    played.insert_resource(Resets::default());
+    let report = scenario.run_in(&mut played);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(played.world().resource::<Count>().0, 3);
+}
+
+#[test]
+fn stopping_a_recording_lists_the_suggested_checks_and_a_click_unticks_one_in_the_file() {
+    let dir = dir("gallery-record-checklist");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+    ask(&mut app, GalleryAction::Record);
+    app.update();
+    let window = primary(&mut app);
+    let add = button_center(&mut app, "Add");
+    move_in(&mut app, window, add);
+    app.update();
+    app.update();
+    click_in(&mut app, window);
+    for _ in 0..5 {
+        app.update();
+    }
+    ask(&mut app, GalleryAction::StopRecording);
+    app.update();
+
+    let state = app.world().resource::<GalleryState>();
+    let suggestions = state.suggestions().expect("a checklist");
+    assert!(!suggestions.is_empty());
+    assert!(
+        suggestions.entries().all(|(_, ticked)| ticked),
+        "all start ticked"
+    );
+    let index = count_suggestion(state).expect("the count's change is suggested");
+    let (check, _) = suggestions.entries().nth(index).expect("listed");
+    let row = format!("[x] {check}");
+    let path = suggestions.session().path.clone();
+    let read = |path: &std::path::Path| {
+        Script::from_ron(&std::fs::read_to_string(path).expect("written")).expect("reads back")
+    };
+    assert_eq!(read(&path).expect.len(), suggestions.len());
+
+    let second = scenarios_window(&mut app);
+    let at = button_center(&mut app, &row);
+    move_in(&mut app, second, at);
+    app.update();
+    app.update();
+    click_in(&mut app, second);
+    app.update();
+    let state = app.world().resource::<GalleryState>();
+    let suggestions = state.suggestions().expect("still listed");
+    assert!(!suggestions.is_ticked(index), "the click unticked it");
+    assert!(state.status().starts_with("Saved"), "{}", state.status());
+    let script = read(&path);
+    assert_eq!(script.expect, suggestions.ticked());
+    assert!(
+        !script
+            .expect
+            .iter()
+            .any(|check| matches!(check, Check::Resource { path, .. } if path == "Count.0")),
+        "{:?}",
+        script.expect
+    );
+
+    ask(&mut app, GalleryAction::ToggleSuggestion(index));
+    assert_eq!(
+        read(&path).expect.len(),
+        suggestions_len(&app),
+        "ticked again"
+    );
+    ask(&mut app, GalleryAction::Select(0));
+    assert!(
+        app.world()
+            .resource::<GalleryState>()
+            .suggestions()
+            .is_none(),
+        "the checklist goes once something else is picked"
+    );
+}
+
+#[test]
+fn a_checkpoint_while_recording_in_the_gallery_gets_its_own_checklist_and_a_click_unticks_it() {
+    let dir = dir("gallery-record-checkpoint");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+    ask(&mut app, GalleryAction::Record);
+    assert!(
+        app.world()
+            .resource::<GalleryState>()
+            .status()
+            .contains("F8 takes a checkpoint"),
+        "the status says how to take one"
+    );
+    app.update();
+    let window = primary(&mut app);
+    let add = button_center(&mut app, "Add");
+    move_in(&mut app, window, add);
+    app.update();
+    app.update();
+    click_in(&mut app, window);
+    for _ in 0..5 {
+        app.update();
+    }
+    let start = count(app.world());
+
+    real_key(&mut app, window, KeyCode::F8);
+    app.update();
+    {
+        let world = app.world_mut();
+        let mut flash = world.query_filtered::<&Visibility, With<OverlayCheckpointFlash>>();
+        let shown = flash.single(world).expect("the overlay's flash");
+        assert_ne!(*shown, Visibility::Hidden, "the overlay flashes");
+    }
+    assert!(
+        !app.world()
+            .resource::<ButtonInput<KeyCode>>()
+            .pressed(KeyCode::F8),
+        "the app never sees the checkpoint key"
+    );
+    click_in(&mut app, window);
+    for _ in 0..5 {
+        app.update();
+    }
+    ask(&mut app, GalleryAction::StopRecording);
+    app.update();
+
+    let state = app.world().resource::<GalleryState>();
+    let suggestions = state.suggestions().expect("checklists");
+    assert_eq!(suggestions.checkpoints(), 1);
+    let at_checkpoint = Check::resource::<Count>(".0").eq(start);
+    let index = suggestions
+        .checkpoint_entries(0)
+        .position(|(check, _)| *check == at_checkpoint)
+        .expect("the count at the checkpoint is suggested there");
+    assert!(
+        suggestions
+            .ticked()
+            .contains(&Check::resource::<Count>(".0").eq(start + 1)),
+        "the end's list is compared with the checkpoint"
+    );
+    let path = suggestions.session().path.clone();
+    let read = |path: &std::path::Path| {
+        Script::from_ron(&std::fs::read_to_string(path).expect("written")).expect("reads back")
+    };
+    let check_step = Step::check(at_checkpoint.clone());
+    assert!(read(&path).steps.contains(&check_step));
+
+    let second = scenarios_window(&mut app);
+    let row = button_center(&mut app, &format!("[x] {at_checkpoint}"));
+    move_in(&mut app, second, row);
+    app.update();
+    app.update();
+    click_in(&mut app, second);
+    app.update();
+    let state = app.world().resource::<GalleryState>();
+    let suggestions = state.suggestions().expect("still listed");
+    assert!(
+        !suggestions.is_checkpoint_ticked(0, index),
+        "the click unticked it"
+    );
+    assert!(state.status().starts_with("Saved"), "{}", state.status());
+    let script = read(&path);
+    assert!(!script.steps.contains(&check_step), "{:#?}", script.steps);
+    assert_eq!(script.expect, suggestions.ticked(), "the end's list stays");
+
+    ask(
+        &mut app,
+        GalleryAction::ToggleCheckpointSuggestion {
+            checkpoint: 0,
+            index,
+        },
+    );
+    assert!(read(&path).steps.contains(&check_step), "ticked again");
+}
+
+#[test]
+fn the_wheel_scrolls_long_checklists_while_the_pointer_is_over_them() {
+    let dir = dir("gallery-record-scroll");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Record);
+    for _ in 0..16 {
+        bevy_stagecraft::session::checkpoint(app.world_mut()).expect("taken");
+        app.update();
+    }
+    ask(&mut app, GalleryAction::StopRecording);
+    app.update();
+    app.update();
+
+    let label = {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &Text)>()
+            .iter(world)
+            .find(|(_, text)| text.0 == "Checkpoint 1: nothing changed")
+            .expect("a line per checkpoint")
+            .0
+    };
+    let panel = app
+        .world()
+        .get::<ChildOf>(label)
+        .expect("in the details panel")
+        .parent();
+    let at = button_center(&mut app, "Checkpoint 2: nothing changed");
+    let second = scenarios_window(&mut app);
+    move_in(&mut app, second, at);
+    app.update();
+    app.update();
+    real_wheel_down(&mut app, second);
+    app.update();
+    let scrolled = |app: &App, entity: Entity| {
+        app.world()
+            .get::<ScrollPosition>(entity)
+            .map_or(0.0, |position| position.0.y)
+    };
+    assert!(scrolled(&app, panel) > 0.0, "the checklists moved");
+    let others = {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &ScrollPosition)>()
+            .iter(world)
+            .filter(|(entity, _)| *entity != panel)
+            .map(|(_, position)| position.0.y)
+            .fold(0.0, f32::max)
+    };
+    assert!(others <= 0.0, "the catalogue stayed put");
+}
+
+#[test]
+fn the_gallerys_buttons_are_never_named_as_targets_in_a_recording() {
+    let dir = dir("gallery-record-tooling");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Record);
+    app.update();
+    app.update();
+    let window = primary(&mut app);
+    move_in(&mut app, window, Vec2::new(30.0, 30.0));
+    app.update();
+    click_in(&mut app, window);
+    ask(&mut app, GalleryAction::StopRecording);
+    let text = std::fs::read_to_string(dir.join("recording.ron")).expect("written");
+    assert!(!text.contains("Text("), "{text}");
+}
+
+#[test]
+fn recording_can_be_started_and_stopped_without_the_buttons_and_reports_where_it_went() {
+    let dir = dir("gallery-record-twice");
+    let mut app = recording_app(&dir);
+    for round in 1..=2 {
+        ask(&mut app, GalleryAction::Record);
+        ask(&mut app, GalleryAction::StopRecording);
+        let status = app.world().resource::<GalleryState>().status().to_owned();
+        let name = if round == 1 {
+            "recording.ron".to_owned()
+        } else {
+            "recording-2.ron".to_owned()
+        };
+        assert!(status.contains(&name), "{status}");
+    }
+}
+
+#[test]
+fn a_recording_that_cannot_be_written_is_saved_by_retry_save() {
+    let dir = dir("gallery-record-retry");
+    let mut app = recording_app(&dir);
+    let retry_shown = |app: &mut App| {
+        let button = button_entity(app, "Retry save");
+        app.world().get::<Node>(button).expect("a button").display != Display::None
+    };
+    app.update();
+    assert!(!retry_shown(&mut app), "nothing to retry yet");
+
+    ask(&mut app, GalleryAction::Record);
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::write(&dir, "in the way").expect("a file where the directory was");
+    ask(&mut app, GalleryAction::StopRecording);
+    ask(&mut app, GalleryAction::RetrySave);
+    app.update();
+    let unsaved = app.world().resource::<SessionRecorder>().unsaved();
+    assert_eq!(unsaved.len(), 1);
+    let path = unsaved.first().expect("kept").path.clone();
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.suggestions().is_none());
+    assert!(state.status().contains("Retry save"), "{}", state.status());
+    assert!(retry_shown(&mut app));
+
+    std::fs::remove_file(&dir).expect("out of the way");
+    let second = scenarios_window(&mut app);
+    let retry = button_center(&mut app, "Retry save");
+    move_in(&mut app, second, retry);
+    app.update();
+    app.update();
+    click_in(&mut app, second);
+    app.update();
+    assert_eq!(app.world().resource::<SessionRecorder>().unsaved(), []);
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.suggestions().is_some(), "the checklist appears");
+    assert!(state.status().starts_with("Saved"), "{}", state.status());
+    assert!(path.exists());
+    assert!(!retry_shown(&mut app));
+}
+
+#[test]
+fn a_failing_capture_leaves_the_gallery_as_it_was() {
+    let dir = dir("gallery-record-fails");
+    let mut app = recording_app(&dir);
+    app.insert_resource(CaptureFails);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+    ask(&mut app, GalleryAction::Record);
+    let state = app.world().resource::<GalleryState>();
+    assert!(!state.is_recording());
+    assert!(state.is_playing(), "the script carries on");
+    assert!(state.status().contains("no way to save this app"));
+}
+
+#[test]
+fn new_from_the_current_state_records_what_is_on_screen_and_keeps_it() {
+    let dir = dir("gallery-new-current");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Select(1));
+    run_until(&mut app, 200, finished);
+    assert_eq!(count(app.world()), 3);
+    let resets = app.world().resource::<Resets>().0;
+
+    ask(&mut app, GalleryAction::NewFromCurrent);
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.is_recording());
+    assert!(state.is_taken_over(), "the script lets go of the window");
+    assert_eq!(app.world().resource::<Resets>().0, resets, "no reset");
+    assert_eq!(count(app.world()), 3, "the state is kept");
+
+    ask(&mut app, GalleryAction::StopRecording);
+    let text = std::fs::read_to_string(dir.join("recording.ron")).expect("written");
+    let script = Script::from_ron(&text).expect("it reads back");
+    let Some(Setup::App(setup)) = &script.setup else {
+        panic!("the app's setup was captured: {text}");
+    };
+    assert!(
+        setup
+            .ron()
+            .is_ok_and(|ron| ron.replace(' ', "").starts_with("Counted(count:3")),
+        "{text}"
+    );
+}
+
+#[test]
+fn new_from_an_empty_world_resets_the_app_drops_the_selection_and_records_from_nothing() {
+    let dir = dir("gallery-new-empty");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Select(1));
+    run_until(&mut app, 200, finished);
+    let resets = app.world().resource::<Resets>().0;
+
+    ask(&mut app, GalleryAction::NewEmpty);
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.is_recording());
+    assert_eq!(state.selected(), None, "no scenario is selected");
+    assert_eq!(state.phase(), GalleryPhase::Idle);
+    assert_eq!(app.world().resource::<Resets>().0, resets + 1);
+    assert_eq!(count(app.world()), 0, "the app's state was put back");
+    let left = app
+        .world_mut()
+        .query_filtered::<Entity, With<AppRoot>>()
+        .iter(app.world())
+        .count();
+    assert_eq!(left, 0, "nothing of the old scenario is left");
+    assert!(shows(
+        &mut app,
+        "Pick a scenario to see its checks and steps"
+    ));
+    let left_over: Vec<String> = texts(&mut app)
+        .into_iter()
+        .filter(|text| text.contains("Glide to"))
+        .collect();
+    assert!(
+        left_over.is_empty(),
+        "the old steps are gone: {left_over:?}"
+    );
+    assert!(
+        !app.world().resource::<GalleryState>().input_is_scripted(),
+        "the real mouse and keyboard have the app window"
+    );
+
+    ask(&mut app, GalleryAction::StopRecording);
+    let text = std::fs::read_to_string(dir.join("recording.ron")).expect("written");
+    let script = Script::from_ron(&text).expect("it reads back");
+    let Some(Setup::App(setup)) = &script.setup else {
+        panic!("the app's setup was captured: {text}");
+    };
+    assert!(
+        setup.ron().is_ok_and(|ron| ron
+            .replace(' ', "")
+            .starts_with("Counted(count:0,form:false")),
+        "{text}"
+    );
+}
+
+#[test]
+fn new_is_refused_while_recording_and_its_buttons_ask_for_it() {
+    let dir = dir("gallery-new-refused");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::NewEmpty);
+    let resets = app.world().resource::<Resets>().0;
+    ask(&mut app, GalleryAction::NewEmpty);
+    ask(&mut app, GalleryAction::NewFromCurrent);
+    assert_eq!(
+        app.world().resource::<Resets>().0,
+        resets,
+        "no second reset"
+    );
+    assert!(
+        app.world()
+            .resource::<GalleryState>()
+            .status()
+            .contains("Stop recording first")
+    );
+    ask(&mut app, GalleryAction::StopRecording);
+
+    let second = scenarios_window(&mut app);
+    let button = button_center(&mut app, "New: empty world");
+    move_in(&mut app, second, button);
+    app.update();
+    app.update();
+    click_in(&mut app, second);
+    app.update();
+    assert!(app.world().resource::<GalleryState>().is_recording());
+}
+
+#[test]
+fn save_as_setup_while_recording_writes_the_apps_own_setup() {
+    let dir = dir("gallery-save-own");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Record);
+    ask(&mut app, GalleryAction::SaveAsSetup);
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.is_recording(), "saving does not stop the recording");
+    assert!(state.status().contains("Saved setup"), "{}", state.status());
+    assert!(state.status().contains("Counted"), "{}", state.status());
+    let scenes = std::fs::read_dir(&dir).map_or(0, |files| {
+        files
+            .filter_map(Result::ok)
+            .filter(|file| file.file_name().to_string_lossy().ends_with(".scene.ron"))
+            .count()
+    });
+    assert_eq!(scenes, 0, "the app's capture wrote its own format");
+}
+
+#[test]
+fn save_as_setup_writes_the_world_for_an_app_without_a_save_format() {
+    let dir = dir("gallery-save-scene");
+    let mut app = recording_app(&dir);
+    app.world_mut().insert_resource(CaptureNothing);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+    ask(&mut app, GalleryAction::TakeOver);
+    assert!(app.world().resource::<GalleryState>().can_save_as_setup());
+    let count = app.world().resource::<Count>().0;
+    ask(&mut app, GalleryAction::SaveAsSetup);
+    let path = dir.join("add_2.scene.ron");
+    let text = std::fs::read_to_string(&path).expect("the world was written");
+    assert!(text.contains("Count"), "{text}");
+    assert!(
+        !text.contains("Button") && !text.contains("Node"),
+        "the app's UI is not saved: {text}"
+    );
+    let status = app.world().resource::<GalleryState>().status().to_owned();
+    assert!(status.contains("add_2.scene.ron"), "{status}");
+    assert!(status.contains("Scene("), "{status}");
+
+    ask(&mut app, GalleryAction::SaveAsSetup);
+    assert!(dir.join("add_2-2.scene.ron").exists());
+
+    app.world_mut().resource_mut::<Count>().0 = 99;
+    let scenario = Scenario::new("from the save")
+        .scene_setup("add_2.scene.ron")
+        .with_base_dir(&dir);
+    scenario.run_setup(app.world_mut()).expect("loads");
+    assert_eq!(app.world().resource::<Count>().0, count);
+}
+
+#[test]
+fn save_as_setup_does_nothing_while_a_script_plays() {
+    let dir = dir("gallery-save-playing");
+    let mut app = recording_app(&dir);
+    app.world_mut().insert_resource(CaptureNothing);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+    assert!(!finished(app.world()), "the script is still playing");
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.is_script_playing());
+    assert!(!state.can_save_as_setup());
+
+    ask(&mut app, GalleryAction::SaveAsSetup);
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.is_playing(), "the request does not pause the script");
+    assert!(
+        !state.status().contains("Saved setup"),
+        "{}",
+        state.status()
+    );
+    assert!(
+        state.status().contains("Pause the script"),
+        "{}",
+        state.status()
+    );
+    assert!(!dir.exists(), "nothing was written");
+
+    ask(&mut app, GalleryAction::TogglePlay);
+    let state = app.world().resource::<GalleryState>();
+    assert!(!state.is_script_playing());
+    assert!(state.can_save_as_setup());
+    ask(&mut app, GalleryAction::SaveAsSetup);
+    assert!(dir.join("add_2.scene.ron").exists());
+
+    ask(&mut app, GalleryAction::TogglePlay);
+    run_until(&mut app, 400, finished);
+    run_until(&mut app, 10, |world| {
+        world.resource::<GalleryState>().is_finished()
+    });
+    assert!(app.world().resource::<GalleryState>().can_save_as_setup());
+}
+
+#[test]
+fn save_as_setup_says_why_it_failed() {
+    let dir = dir("gallery-save-fails");
+    let mut app = recording_app(&dir);
+    app.world_mut().insert_resource(CaptureFails);
+    ask(&mut app, GalleryAction::SaveAsSetup);
+    let status = app.world().resource::<GalleryState>().status().to_owned();
+    assert!(status.contains("Save as setup failed"), "{status}");
+    assert!(status.contains("no way to save this app"), "{status}");
+}
+
+#[test]
+fn a_recording_only_gallery_shrinks_the_window_and_lists_only_the_record_button() {
+    let mut app = app_with(GalleryPlugin::new(gallery()).with_recording_only());
+    let window = scenarios_window(&mut app);
+    let resolution = app
+        .world()
+        .get::<Window>(window)
+        .map(|window| window.resolution.clone());
+    assert_eq!(
+        resolution,
+        Some(WindowResolution::new(
+            RECORDING_WINDOW_SIZE.0,
+            RECORDING_WINDOW_SIZE.1
+        ))
+    );
+    let texts: Vec<String> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|text| text.0.clone())
+        .collect();
+    assert!(texts.iter().any(|text| text == "Record"), "{texts:?}");
+    for hidden in ["Counting", "Two clicks", "Play", "Filter"] {
+        assert!(!texts.iter().any(|text| text == hidden), "{hidden}");
+    }
+}
