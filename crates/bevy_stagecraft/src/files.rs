@@ -94,29 +94,50 @@ impl FileResult {
     }
 }
 
-/// Skips `*.scene.ron`: saved worlds are setups, not scenarios.
+/// Looks in subfolders too, sorted by path, but not in a folder whose name starts
+/// with a dot or one behind a symbolic link. Skips `*.scene.ron`: saved worlds
+/// are setups, not scenarios.
 ///
 /// # Errors
 ///
-/// [`LoadError::Io`] if the directory cannot be read.
+/// [`LoadError::Io`] if the directory or one of those subfolders cannot be read.
 pub fn ron_files(dir: impl AsRef<Path>) -> Result<Vec<PathBuf>, LoadError> {
-    let dir = dir.as_ref();
-    let io = |error: std::io::Error| LoadError::Io {
-        path: dir.display().to_string(),
-        message: error.to_string(),
-    };
     let mut files = Vec::new();
-    for entry in fs::read_dir(dir).map_err(io)? {
-        let path = entry.map_err(io)?.path();
-        let is_scene = path
-            .file_name()
-            .is_some_and(|name| is_scene_file(&name.to_string_lossy()));
-        if path.extension().is_some_and(|extension| extension == "ron") && !is_scene {
-            files.push(path);
+    let mut folders = vec![dir.as_ref().to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let io = |error: std::io::Error| LoadError::Io {
+            path: folder.display().to_string(),
+            message: error.to_string(),
+        };
+        for entry in fs::read_dir(&folder).map_err(io)? {
+            let entry = entry.map_err(io)?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let path = entry.path();
+            // `file_type` does not follow a symbolic link; `path.is_dir()` would.
+            if entry.file_type().map_err(io)?.is_dir() {
+                if !name.starts_with('.') {
+                    folders.push(path);
+                }
+            } else if path.extension().is_some_and(|extension| extension == "ron")
+                && !is_scene_file(&name)
+            {
+                files.push(path);
+            }
         }
     }
     files.sort();
     Ok(files)
+}
+
+/// The path below `dir` without the extension, with `/` on every platform.
+pub(crate) fn name_below(dir: &Path, path: &Path) -> String {
+    let below = path.strip_prefix(dir).unwrap_or(path).with_extension("");
+    let parts: Vec<_> = below
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect();
+    parts.join("/")
 }
 
 /// A setup that names a file looks for it next to this one.
@@ -201,11 +222,12 @@ fn select_files<'a>(
     tags: &'a TagFilter,
     variants: &'a [Variant],
 ) -> Result<impl Iterator<Item = RonFile<'a>>, LoadError> {
-    Ok(ron_files(dir)?.into_iter().filter_map(move |path| {
-        let stem = path.file_stem()?.to_string_lossy().into_owned();
+    let dir = dir.to_path_buf();
+    Ok(ron_files(&dir)?.into_iter().filter_map(move |path| {
+        let file = name_below(&dir, &path);
         let wanted: Vec<(&Variant, String)> = variants
             .iter()
-            .map(|variant| (variant, variant.label(&stem)))
+            .map(|variant| (variant, variant.label(&file)))
             .filter(|(_, name)| keep(name))
             .collect();
         // A file the filter leaves nothing of may be broken; do not read it.
@@ -340,9 +362,11 @@ impl TestArgs {
     }
 }
 
-/// Takes `cargo test`'s name filters, `--skip` and `--exact`, matched against
-/// the file name. `--list` names the tests and plays none; `--ignored` keeps
-/// only the skip and fixme ones, which are never played.
+/// Takes `cargo test`'s name filters, `--skip` and `--exact`.
+///
+/// They match the file's path below `dir` without `.ron` (`shop/buy`). `--list`
+/// names the tests and plays none; `--ignored` keeps only the skip and fixme
+/// ones, which are never played.
 pub fn run_ron_tests(
     dir: impl AsRef<Path>,
     registry: &Registry,
@@ -501,6 +525,60 @@ mod tests {
             scenario.to_ron().expect("exports"),
         )
         .expect("writes");
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        ron_files(dir)
+            .expect("lists")
+            .iter()
+            .map(|path| name_below(dir, path))
+            .collect()
+    }
+
+    fn touch(dir: &Path, file: &str) {
+        let file = dir.join(file);
+        fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+        fs::write(file, "").expect("writes");
+    }
+
+    #[test]
+    fn subfolders_are_listed_in_path_order_but_not_dot_folders_or_saved_worlds() {
+        let dir = TestDir::new("files-subfolders");
+        for file in [
+            "shop/buy.ron",
+            "shop/cart/add.v2.ron",
+            "shop/world.scene.ron",
+            "shop/notes.txt",
+            "shop/.hidden/a.ron",
+            ".git/b.ron",
+            "shop.ron",
+            "a.ron",
+        ] {
+            touch(&dir, file);
+        }
+        assert_eq!(names(&dir), ["a", "shop/buy", "shop/cart/add.v2", "shop"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_behind_a_symbolic_link_is_not_looked_in() {
+        let dir = TestDir::new("files-linked");
+        let other = TestDir::new("files-link-target");
+        touch(&other, "a.ron");
+        std::os::unix::fs::symlink(&*other, dir.join("linked")).expect("links");
+        std::os::unix::fs::symlink(&*dir, dir.join("loop")).expect("links");
+        assert_eq!(names(&dir), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_file_in_a_subfolder_looks_for_its_files_next_to_itself() {
+        let dir = TestDir::new("files-base-dir");
+        fs::create_dir_all(dir.join("shop")).expect("a folder");
+        write_scenario(&dir.join("shop"), "buy", &Scenario::new("buy"));
+        let found = ron_files(&dir).expect("lists");
+        let scenario =
+            load_ron_file(found.first().expect("a file"), &Registry::default()).expect("loads");
+        assert_eq!(scenario.base_dir(), Some(dir.join("shop").as_path()));
     }
 
     fn print_for(dir: &Path, filter: &str, variants: &[Variant]) -> (bool, String, String) {

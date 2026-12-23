@@ -13,7 +13,7 @@ use bevy::{ecs::resource::Resource, log::warn};
 use super::Reload;
 use crate::{
     check::Check,
-    files::{load_ron_file, ron_files},
+    files::{load_ron_file, name_below, ron_files},
     scenario::Scenario,
     script::Registry,
     variant::Variant,
@@ -74,11 +74,8 @@ impl GalleryEntry {
         }
     }
 
-    fn from_file(path: &Path, registry: &Registry, prepare: Option<&Prepare>) -> Self {
-        let name = path
-            .file_stem()
-            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
-        let mut entry = Self::new(Scenario::new(name));
+    fn from_file(dir: &Path, path: &Path, registry: &Registry, prepare: Option<&Prepare>) -> Self {
+        let mut entry = Self::new(Scenario::new(name_below(dir, path)));
         entry.source = Some(path.to_path_buf());
         entry.unloaded = true;
         entry.reload(registry, prepare);
@@ -190,7 +187,7 @@ impl Gallery {
         }
     }
 
-    /// Watches `dir` (not `*.scene.ron`); a deleted file or failed scan keeps
+    /// Watches the files [`crate::ron_files`] finds in `dir`; a deleted file or failed scan keeps
     /// its entries, marked. Call [`Gallery::prepare_files`] first.
     #[must_use]
     pub fn directory(
@@ -206,7 +203,7 @@ impl Gallery {
                 Vec::new()
             })
             .iter()
-            .map(|path| GalleryEntry::from_file(path, registry, self.prepare.as_ref()))
+            .map(|path| GalleryEntry::from_file(&dir, path, registry, self.prepare.as_ref()))
             .collect();
         self.watched.push(WatchedDir {
             group: self.groups.len(),
@@ -302,9 +299,12 @@ impl Gallery {
                     .any(|entry| entry.source.as_deref() == Some(path.as_path()));
                 if !known {
                     let at = before + group.entries.len();
-                    group
-                        .entries
-                        .push(GalleryEntry::from_file(&path, &registry, prepare.as_ref()));
+                    group.entries.push(GalleryEntry::from_file(
+                        &watched.dir,
+                        &path,
+                        &registry,
+                        prepare.as_ref(),
+                    ));
                     reloads.push(Reload::Added(at));
                 }
             }

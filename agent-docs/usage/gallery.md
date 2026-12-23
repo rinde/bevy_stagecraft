@@ -133,19 +133,21 @@ scenario's setup. See
 **Export RON** writes the selected scenario into the export directory (`with_export_dir`)
 under its name, and never replaces a file: a taken name becomes `{name}-2.ron`, and so on.
 The status line shows the file. Nothing is written when one of those files already holds
-exactly this scenario, or when the entry was loaded from the export directory and **Pick**
-has added no check to it since.
+exactly this scenario, or when the entry was loaded from the export directory or a
+subfolder of it and **Pick** has added no check to it since.
 
 ## Editing scenario files while the gallery runs
 
 `Gallery::directory(name, dir, &registry)` adds a group of the `.ron` scenarios
-in a directory (not `*.scene.ron`) and watches it, as Playwright's UI mode
-does. When a file is saved the gallery reads it again, replaces its entry, and
-restarts the scenario if it is the selected one, so an edited check shows its
-new result without restarting the app. A new file is added to the group. A
-file that fails to load (a syntax error, an unknown type) shows its
-`LoadError` under its catalogue entry and in the status line, and the last
-version that loaded keeps working; a file that never loaded has an entry that
+in a directory and its subfolders (not `*.scene.ron`; which folders are looked
+in is as for [`run_ron_tests`](ron-format.md)) and watches them, as
+Playwright's UI mode does. When a file is saved the gallery reads it again,
+replaces its entry, and restarts the scenario if it is the selected one, so an
+edited check shows its new result without restarting the app. A new file is
+added to the group, also one in a new subfolder. A file that fails to load (a
+syntax error, an unknown type) shows its `LoadError` under its catalogue entry
+and in the status line, and the last version that loaded keeps working; a file
+that never loaded has an entry, named by its path below the directory, that
 cannot be played (and fails **Run all**). A deleted file keeps its entry,
 marked "The file is gone". Use `Gallery::prepare_files(|scenario| ..)`, set
 before the directory, for what the gallery does to every scenario it reads,

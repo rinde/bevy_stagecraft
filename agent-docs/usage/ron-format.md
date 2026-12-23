@@ -104,7 +104,11 @@ let scenario = Scenario::from_ron_with(include_str!("x.ron"), &registry)?
 
 `scenario.to_ron()` / `export_ron(&script)` write pretty RON. A test target
 with `harness = false` calling `run_ron_tests(dir, &registry, run)` turns
-every `.ron` file in a directory into one test named after the file. It takes
+every `.ron` file in a directory and its subfolders into one test, named by its
+path below the directory without `.ron`, with `/` on every platform:
+`shop/buy.ron` is `shop/buy`. Files run in path order. Folders whose name starts
+with a dot and symbolic links to folders are not looked in; a subfolder that
+cannot be read fails the run. A scenario's baselines stay next to its file. It takes
 `cargo test`'s name filters, `--skip`, `--exact`, `--list` and `--ignored`, and
 ignores other flags. `--list` names the tests without playing any, as
 `cargo nextest` needs. `--ignored` keeps only [skip and fixme](annotations.md)
