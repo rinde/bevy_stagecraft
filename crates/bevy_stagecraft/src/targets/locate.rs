@@ -12,7 +12,7 @@ use bevy::{
     ui::{ComputedNode, UiGlobalTransform, widget::Text},
 };
 
-use super::{Detail, Lookup, Target, is_tooling};
+use super::{Detail, Lookup, PointerSpace, Target, is_tooling};
 use crate::{
     check::{close_matches, component_id, label_of},
     probe::describe_entity,
@@ -259,7 +259,8 @@ fn describe_match(world: &World, entity: Entity) -> String {
         world.get::<UiGlobalTransform>(entity),
     ) {
         (Some(node), Some(transform)) => {
-            let center = transform.affine().translation * node.inverse_scale_factor;
+            let center =
+                PointerSpace::of(world, entity, node).to_window(transform.affine().translation);
             let center = (center * MESSAGE_PRECISION).round() / MESSAGE_PRECISION;
             format!("{what} ({entity}) at ({}, {})", center.x, center.y)
         }
