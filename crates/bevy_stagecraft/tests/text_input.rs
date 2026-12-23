@@ -5,7 +5,14 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod common;
+
 use bevy::{
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyCode, KeyboardInput},
+        touch::{TouchInput, TouchPhase},
+    },
     input_focus::tab_navigation::TabIndex,
     prelude::*,
     text::{EditableText, TextEdit},
@@ -13,9 +20,11 @@ use bevy::{
     ui_widgets::TextInput,
 };
 use bevy_stagecraft::{
-    Check, HeadlessPlugins, NoiseFilter, Outcome, Scenario, Step, Target, TextMatch, WidgetRole,
-    WorldSnapshot, checks_that_hold, suggest_checks, target_alternatives, tree_snapshot,
+    Check, HeadlessPlugins, NoiseFilter, Outcome, Scenario, SessionPlugin, Step, Target, TextMatch,
+    WidgetRole, WorldSnapshot, checks_that_hold, session, suggest_checks, target_alternatives,
+    tree_snapshot,
 };
+use common::{dir, primary, real_button, real_click, real_move, write_window_input};
 
 fn spawn_field(world: &mut World) {
     world.spawn(Camera2d);
@@ -137,4 +146,158 @@ fn a_changed_value_is_suggested_as_shown_text() {
     let after = WorldSnapshot::take(app.world(), &NoiseFilter::default());
     let checks = suggest_checks(&before, &after, app.world());
     assert!(checks.contains(&Check::shows("Alice")), "{checks:?}");
+}
+
+const GREETING: &str = "hello world";
+const BEFORE_THE_TEXT: Vec2 = Vec2::new(21.0, 30.0);
+const AFTER_THE_TEXT: Vec2 = Vec2::new(300.0, 30.0);
+
+fn spawn_greeting(world: &mut World) {
+    world.spawn(Camera2d);
+    world.spawn((
+        Name::new("Greeting"),
+        TextInput,
+        TabIndex(0),
+        EditableText::new(GREETING),
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(20),
+            top: px(20),
+            width: px(300),
+            height: px(40),
+            ..Node::default()
+        },
+    ));
+}
+
+fn value_in(app: &mut App) -> String {
+    let world = app.world_mut();
+    let mut fields = world.query::<&EditableText>();
+    let field = fields.iter(world).next().expect("the field");
+    field.value().to_string()
+}
+
+fn type_x(app: &mut App) {
+    let window = primary(app);
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        let text = (state == ButtonState::Pressed).then(|| "X".into());
+        let input = KeyboardInput {
+            key_code: KeyCode::KeyX,
+            logical_key: Key::Character("X".into()),
+            state,
+            text,
+            repeat: false,
+            window,
+        };
+        write_window_input(app, input);
+        app.update();
+    }
+}
+
+fn finger(app: &mut App, phase: TouchPhase, position: Vec2) {
+    let window = primary(app);
+    let input = TouchInput {
+        phase,
+        position,
+        window,
+        force: None,
+        id: 7,
+    };
+    write_window_input(app, input);
+    app.update();
+}
+
+/// Records `act`, replays the steps on a fresh field, and returns both values and the steps.
+fn record_and_replay(
+    name: &str,
+    setup: fn(&mut World),
+    act: impl FnOnce(&mut App),
+) -> (String, String, Vec<Step>) {
+    let mut app = App::new();
+    app.add_plugins((HeadlessPlugins::default(), SessionPlugin::new(dir(name))));
+    app.finish();
+    app.cleanup();
+    setup(app.world_mut());
+    for _ in 0..3 {
+        app.update();
+    }
+    session::start(app.world_mut(), name).expect("recording starts");
+    act(&mut app);
+    for _ in 0..3 {
+        app.update();
+    }
+    let recorded = value_in(&mut app);
+    let saved = session::stop(app.world_mut()).expect("the session is saved");
+    let steps = saved.script.steps;
+
+    let scenario = Scenario::new(name).setup(setup).steps(steps.clone());
+    let mut replay = scenario.headless_app();
+    let report = scenario.run_in(&mut replay);
+    assert!(report.passed(), "{:?}", report.failures());
+    (recorded, value_in(&mut replay), steps)
+}
+
+#[test]
+fn a_recorded_click_in_a_field_with_text_replays_where_it_was() {
+    let (recorded, replayed, steps) = record_and_replay("field-click", spawn_greeting, |app| {
+        real_move(app, BEFORE_THE_TEXT);
+        real_click(app);
+        type_x(app);
+    });
+    assert_eq!(recorded, "Xhello world");
+    assert_eq!(replayed, recorded, "{steps:?}");
+}
+
+#[test]
+fn a_recorded_drag_over_a_fields_text_replays_where_it_was() {
+    let (recorded, replayed, steps) = record_and_replay("field-drag", spawn_greeting, |app| {
+        real_move(app, BEFORE_THE_TEXT);
+        real_button(app, ButtonState::Pressed);
+        for step in 1..=10_u8 {
+            real_move(
+                app,
+                BEFORE_THE_TEXT.lerp(AFTER_THE_TEXT, f32::from(step) / 10.0),
+            );
+        }
+        real_button(app, ButtonState::Released);
+        type_x(app);
+    });
+    assert_eq!(recorded, "X");
+    assert_eq!(replayed, recorded, "{steps:?}");
+}
+
+#[test]
+fn a_recorded_tap_in_a_field_with_text_replays_where_it_was() {
+    let (recorded, replayed, steps) = record_and_replay("field-tap", spawn_greeting, |app| {
+        finger(app, TouchPhase::Started, BEFORE_THE_TEXT);
+        finger(app, TouchPhase::Ended, BEFORE_THE_TEXT);
+        type_x(app);
+    });
+    assert_eq!(recorded, "Xhello world");
+    assert_eq!(replayed, recorded, "{steps:?}");
+}
+
+#[test]
+fn a_recorded_touch_drag_over_a_fields_text_replays_where_it_was() {
+    let (recorded, replayed, steps) =
+        record_and_replay("field-touch-drag", spawn_greeting, |app| {
+            finger(app, TouchPhase::Started, BEFORE_THE_TEXT);
+            for step in 1..=10_u8 {
+                let along = BEFORE_THE_TEXT.lerp(AFTER_THE_TEXT, f32::from(step) / 10.0);
+                finger(app, TouchPhase::Moved, along);
+            }
+            finger(app, TouchPhase::Ended, AFTER_THE_TEXT);
+            type_x(app);
+        });
+    assert_eq!(recorded, "X");
+    assert_eq!(replayed, recorded, "{steps:?}");
+}
+
+#[test]
+fn a_recorded_click_in_an_empty_field_names_it() {
+    let (_, _, steps) = record_and_replay("field-empty", spawn_field, |app| {
+        real_move(app, AFTER_THE_TEXT);
+        real_click(app);
+    });
+    assert!(steps.contains(&Step::MoveTo(field())), "{steps:?}");
 }
