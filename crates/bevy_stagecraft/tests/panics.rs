@@ -8,7 +8,7 @@
 mod app_types;
 mod common;
 
-use app_types::UiSetup;
+use app_types::{UiSetup, UiView};
 use bevy::{
     ecs::{
         change_detection::Tick,
@@ -534,4 +534,68 @@ fn a_negated_check_does_not_pass_on_a_panicking_app_target() {
         [&Outcome::Fail(TARGET_PANIC.into()); 3],
         "{report:?}"
     );
+}
+
+#[test]
+fn a_panicking_app_setup_is_a_setup_failure() {
+    let report = calm()
+        .app_setup(UiSetup::Panics)
+        .expect_check(Check::shows("Boom"))
+        .run_headless();
+
+    assert_setup_failure(
+        &report,
+        "the setup `Panics` panicked: the app setup blew up",
+    );
+    assert_expect_skipped_once(&report);
+}
+
+#[test]
+fn a_panicking_setup_closure_is_a_setup_failure() {
+    let report = calm()
+        .setup(|_| panic!("the closure blew up"))
+        .run_headless();
+
+    assert_setup_failure(&report, "the setup closure panicked: the closure blew up");
+}
+
+#[test]
+fn a_panicking_view_is_returned_as_an_error() {
+    let mut world = World::new();
+    let app_view = calm().app_view(UiView::Panics).run_view(&mut world);
+    let closure = calm()
+        .view(|_| panic!("the closure blew up"))
+        .run_view(&mut world);
+
+    assert_eq!(
+        app_view,
+        Err("the view `Panics` panicked: the app view blew up".into())
+    );
+    assert_eq!(
+        closure,
+        Err("the view closure panicked: the closure blew up".into())
+    );
+}
+
+#[test]
+fn a_file_whose_setup_panics_fails_alone() {
+    let dir = std::env::temp_dir().join(format!("stagecraft-setup-panics-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the temporary directory should be writable");
+    for (name, setup) in [("a_boom", "Panics"), ("b_calm", "PlainUi")] {
+        std::fs::write(
+            dir.join(format!("{name}.ron")),
+            format!("(format_version: 3, name: \"{name}\", setup: App({setup}), steps: [])"),
+        )
+        .expect("the file should be writable");
+    }
+
+    let results = run_ron_files(&dir, &Registry::default(), "", Scenario::run_headless)
+        .expect("the directory should be readable");
+    std::fs::remove_dir_all(&dir).expect("the temporary directory should be removable");
+
+    let passed: Vec<_> = results
+        .iter()
+        .map(|result| (result.name.as_str(), result.passed()))
+        .collect();
+    assert_eq!(passed, [("a_boom", false), ("b_calm", true)], "{results:?}");
 }

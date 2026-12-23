@@ -17,10 +17,11 @@ message. The check counts as one that cannot run: `Not` does not turn it into a
 pass, and like any failed check it does not skip the rest of the steps. A step
 whose target panics fails at once, without waiting.
 
-A panic directly inside a setup or view, whether a closure or an `AppSetup` or
-`AppView`, is not caught. In the gallery, the app's own `Startup` systems run
-before any scenario is picked, so a panic there still ends the gallery; for one
-between runs there, see [the gallery guide](gallery.md#a-panic-between-runs).
+A panic directly inside a setup or view, whether a closure, an `AppSetup` or an
+`AppView`, is a setup failure naming it and the message, in every runner. In the
+gallery, the app's own `Startup` systems run before any scenario is picked, so a
+panic there still ends the gallery; for one between runs there, see
+[the gallery guide](gallery.md#a-panic-between-runs).
 Apps that enable Bevy's `multi_threaded` are covered too. At most 256 apps that have played a scenario
 can be alive in one process; a panic in one beyond that ends its test. How the
 player catches it is in

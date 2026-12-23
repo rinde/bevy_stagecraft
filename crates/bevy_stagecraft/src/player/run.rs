@@ -8,8 +8,8 @@ use bevy::{
 };
 
 use super::{
-    ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, catch_panics, sync_error_handler,
-    with_panics,
+    ExternallyDriven, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, catch_panics,
+    sync_error_handler, with_panics,
 };
 use crate::{
     check::suggest::NoiseFilter,
@@ -21,10 +21,14 @@ use crate::{
 
 const SETTLE_FRAMES: usize = 2;
 
+const EXTERNALLY_DRIVEN: &str = "`run_in` cannot play on an app with `GalleryPlugin`, which \
+                                 advances the player itself; use an app without it";
+
 impl Scenario {
     /// Gets [`ScenarioPlayerPlugin`] if the app lacks it, even after the app is finished.
     /// The window size and scale factor the scenario sets stay on the primary window.
     /// Clears the player's [`ScenarioPlayer::pause_before`] point, so the run does not halt.
+    /// On an app with `GalleryPlugin` nothing runs and the report is a failed setup.
     pub fn run_in(&self, app: &mut App) -> ScenarioReport {
         self.play_in(app, None).0
     }
@@ -51,6 +55,16 @@ impl Scenario {
         app: &mut App,
         filter: Option<NoiseFilter>,
     ) -> (ScenarioReport, Option<ScenarioTrace>) {
+        // Nothing here would advance the player, so the loop below would never end.
+        if app.world().contains_resource::<ExternallyDriven>() {
+            let report = ScenarioReport {
+                name: self.name().into(),
+                setup_failure: Some(EXTERNALLY_DRIVEN.into()),
+                finished: true,
+                ..ScenarioReport::default()
+            };
+            return (report, None);
+        }
         if !app.world().contains_resource::<ScenarioPlayer>() {
             // `add_plugins` refuses once the app is finished; build by hand.
             Plugin::build(&ScenarioPlayerPlugin, app);
