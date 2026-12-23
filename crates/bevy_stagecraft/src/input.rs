@@ -5,11 +5,11 @@ use bevy::{
     camera::NormalizedRenderTarget,
     ecs::{
         entity::Entity,
-        message::{MessageReader, MessageWriter},
+        message::{MessageReader, MessageWriter, Messages},
         query::With,
         resource::Resource,
         schedule::{IntoScheduleConfigs, SystemSet},
-        system::{Commands, Local, Query, Res, ResMut},
+        system::{Commands, Local, Query, Res, ResMut, SystemParam},
     },
     input::{
         ButtonInput, ButtonState, InputSystems,
@@ -21,7 +21,8 @@ use bevy::{
     math::Vec2,
     picking::{
         PickingSystems,
-        hover::PointerCaptureMap,
+        events::{Pointer, PointerCancel, PointerState},
+        hover::{HoverMap, PointerCaptureMap},
         pointer::{
             Location, PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
         },
@@ -160,7 +161,9 @@ impl SyntheticInput {
 
     /// Events already queued still happen at the old position. The next update
     /// also clears the window's cursor position and takes the mouse pointer off
-    /// whatever it was over.
+    /// whatever it was over. A button released later, with no move in between,
+    /// sends `PointerCancel` to what it pressed, unless that was dragged or is
+    /// under the pointer again.
     pub fn forget_cursor(&mut self) {
         self.queue.push_back(None);
         self.cursor_forgotten = true;
@@ -181,6 +184,11 @@ impl SyntheticInput {
             self.cursor_forgotten = true;
         }
         None
+    }
+
+    fn discard(&mut self, why: &str) {
+        warn!("synthetic input dropped: {why}");
+        while self.next_event().is_some() {}
     }
 }
 
@@ -547,6 +555,55 @@ fn take_back_forgotten_location(
     }
 }
 
+/// Picking releases only what the pointer is over, so a press it left without a
+/// drag would never end.
+#[derive(SystemParam)]
+struct LeftPresses<'w> {
+    state: Option<Res<'w, PointerState>>,
+    hovered: Option<Res<'w, HoverMap>>,
+    cancels: Option<ResMut<'w, Messages<PointerCancel>>>,
+}
+
+impl LeftPresses<'_> {
+    fn cancel_on_release(
+        &mut self,
+        sent: &PointerInput,
+        cursor: Option<Vec2>,
+        commands: &mut Commands,
+    ) {
+        let PointerAction::Release(button) = sent.action else {
+            return;
+        };
+        if cursor.is_some() {
+            return;
+        }
+        let (Some(state), Some(cancels)) = (&self.state, &mut self.cancels) else {
+            return;
+        };
+        let Some(state) = state.get(PointerId::Mouse, button) else {
+            return;
+        };
+        let hovered = self
+            .hovered
+            .as_ref()
+            .and_then(|hovered| hovered.get(&PointerId::Mouse));
+        for (&entity, (_, _, hit)) in &state.pressing {
+            if state.dragging.contains_key(&entity)
+                || hovered.is_some_and(|hovered| hovered.contains_key(&entity))
+            {
+                continue;
+            }
+            let cancel = PointerCancel {
+                entity,
+                pointer: Pointer::new(PointerId::Mouse, sent.location.clone()),
+                hit: hit.clone(),
+            };
+            commands.trigger(cancel.clone());
+            cancels.write(cancel);
+        }
+    }
+}
+
 fn window_target(window: Entity) -> Option<NormalizedRenderTarget> {
     WindowRef::Entity(window)
         .normalize(Some(window))
@@ -566,13 +623,13 @@ fn drain_synthetic_input(
     mut commands: Commands,
     mut touch_positions: Local<BTreeMap<u64, Vec2>>,
     held: Option<Res<ButtonInput<KeyCode>>>,
+    mut left_presses: LeftPresses,
 ) {
     if input.queue.is_empty() {
         return;
     }
     let Some((window_entity, mut window)) = windows.iter_mut().next() else {
-        warn!("synthetic input dropped: there is no primary window");
-        while input.next_event().is_some() {}
+        input.discard("there is no primary window");
         return;
     };
     let target = input
@@ -580,8 +637,7 @@ fn drain_synthetic_input(
         .clone()
         .or_else(|| window_target(window_entity));
     let Some(target) = target else {
-        warn!("synthetic input dropped: the primary window has no render target");
-        while input.next_event().is_some() {}
+        input.discard("the primary window has no render target");
         return;
     };
 
@@ -616,11 +672,13 @@ fn drain_synthetic_input(
                     window: window_entity,
                 });
                 if let Some(pointer_button) = pointer_button(button) {
-                    pointer_inputs.write(PointerInput::new(
+                    let sent = PointerInput::new(
                         PointerId::Mouse,
                         location(input.cursor.unwrap_or_default()),
                         button_action(pointer_button, state),
-                    ));
+                    );
+                    left_presses.cancel_on_release(&sent, input.cursor, &mut commands);
+                    pointer_inputs.write(sent);
                 }
             }
             SyntheticEvent::Wheel { unit, x, y } => {
