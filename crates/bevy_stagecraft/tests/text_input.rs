@@ -10,8 +10,8 @@ mod common;
 use bevy::{
     input::{
         ButtonState,
-        keyboard::{Key, KeyCode, KeyboardInput},
-        touch::{TouchInput, TouchPhase},
+        keyboard::{Key, KeyCode},
+        touch::TouchPhase,
     },
     input_focus::tab_navigation::TabIndex,
     prelude::*,
@@ -24,7 +24,7 @@ use bevy_stagecraft::{
     WidgetRole, WorldSnapshot, checks_that_hold, session, suggest_checks, target_alternatives,
     tree_snapshot,
 };
-use common::{dir, primary, real_button, real_click, real_move, write_window_input};
+use common::{dir, real_button, real_click, real_key, real_move, real_touch};
 
 fn spawn_field(world: &mut World) {
     world.spawn(Camera2d);
@@ -178,33 +178,9 @@ fn value_in(app: &mut App) -> String {
 }
 
 fn type_x(app: &mut App) {
-    let window = primary(app);
     for state in [ButtonState::Pressed, ButtonState::Released] {
-        let text = (state == ButtonState::Pressed).then(|| "X".into());
-        let input = KeyboardInput {
-            key_code: KeyCode::KeyX,
-            logical_key: Key::Character("X".into()),
-            state,
-            text,
-            repeat: false,
-            window,
-        };
-        write_window_input(app, input);
-        app.update();
+        real_key(app, KeyCode::KeyX, Key::Character("X".into()), state);
     }
-}
-
-fn finger(app: &mut App, phase: TouchPhase, position: Vec2) {
-    let window = primary(app);
-    let input = TouchInput {
-        phase,
-        position,
-        window,
-        force: None,
-        id: 7,
-    };
-    write_window_input(app, input);
-    app.update();
 }
 
 /// Records `act`, replays the steps on a fresh field, and returns both values and the steps.
@@ -269,8 +245,8 @@ fn a_recorded_drag_over_a_fields_text_replays_where_it_was() {
 #[test]
 fn a_recorded_tap_in_a_field_with_text_replays_where_it_was() {
     let (recorded, replayed, steps) = record_and_replay("field-tap", spawn_greeting, |app| {
-        finger(app, TouchPhase::Started, BEFORE_THE_TEXT);
-        finger(app, TouchPhase::Ended, BEFORE_THE_TEXT);
+        real_touch(app, TouchPhase::Started, BEFORE_THE_TEXT);
+        real_touch(app, TouchPhase::Ended, BEFORE_THE_TEXT);
         type_x(app);
     });
     assert_eq!(recorded, "Xhello world");
@@ -281,12 +257,12 @@ fn a_recorded_tap_in_a_field_with_text_replays_where_it_was() {
 fn a_recorded_touch_drag_over_a_fields_text_replays_where_it_was() {
     let (recorded, replayed, steps) =
         record_and_replay("field-touch-drag", spawn_greeting, |app| {
-            finger(app, TouchPhase::Started, BEFORE_THE_TEXT);
+            real_touch(app, TouchPhase::Started, BEFORE_THE_TEXT);
             for step in 1..=10_u8 {
                 let along = BEFORE_THE_TEXT.lerp(AFTER_THE_TEXT, f32::from(step) / 10.0);
-                finger(app, TouchPhase::Moved, along);
+                real_touch(app, TouchPhase::Moved, along);
             }
-            finger(app, TouchPhase::Ended, AFTER_THE_TEXT);
+            real_touch(app, TouchPhase::Ended, AFTER_THE_TEXT);
             type_x(app);
         });
     assert_eq!(recorded, "X");

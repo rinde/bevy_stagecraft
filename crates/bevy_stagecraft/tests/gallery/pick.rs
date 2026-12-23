@@ -134,7 +134,7 @@ fn picking_does_not_change_the_apps_state() {
     assert_eq!(before, after);
 
     let window = primary(&mut app);
-    real_key(&mut app, window, KeyCode::Escape);
+    press_key_in(&mut app, window, KeyCode::Escape);
     app.update();
     assert!(!app.world().resource::<GalleryState>().is_picking());
     assert!(

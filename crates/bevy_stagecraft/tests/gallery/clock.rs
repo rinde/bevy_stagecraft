@@ -95,7 +95,7 @@ fn the_right_key_moves_the_apps_clock_by_one_frame() {
     ask(&mut app, GalleryAction::TogglePlay);
     let window = scenarios_window(&mut app);
     let (frame, before) = (frames(app.world()), elapsed(&app));
-    real_key(&mut app, window, KeyCode::ArrowRight);
+    press_key_in(&mut app, window, KeyCode::ArrowRight);
     app.update();
     assert_eq!(frames(app.world()), frame + 1);
     assert_eq!(elapsed(&app).saturating_sub(before), FRAME_STEP);

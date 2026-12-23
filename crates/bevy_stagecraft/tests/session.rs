@@ -13,9 +13,9 @@ use std::fs;
 use bevy::{
     input::{
         ButtonState,
-        keyboard::{Key, KeyCode, KeyboardInput},
+        keyboard::{Key, KeyCode},
         mouse::{MouseButtonInput, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel},
-        touch::{TouchInput, TouchPhase},
+        touch::TouchPhase,
     },
     input_focus::tab_navigation::TabIndex,
     prelude::*,
@@ -32,7 +32,10 @@ use bevy_stagecraft::{
     script::{Setup, View},
     session::{self, SessionConfig},
 };
-use common::{button_center, dir, primary, real_button, real_click, real_move, write_window_input};
+use common::{
+    button_center, dir, primary, real_button, real_click, real_key, real_move, real_touch,
+    write_window_input,
+};
 
 #[derive(Resource, Default, Reflect)]
 #[reflect(Resource)]
@@ -851,24 +854,6 @@ fn a_recorded_click_names_a_test_id_then_role_and_label_then_text_then_the_posit
     );
 }
 
-fn real_key(app: &mut App, key_code: KeyCode, logical_key: Key, state: ButtonState) {
-    let window = primary(app);
-    let text = match (&logical_key, state) {
-        (Key::Character(text), ButtonState::Pressed) => Some(text.clone()),
-        _ => None,
-    };
-    let input = KeyboardInput {
-        key_code,
-        logical_key,
-        state,
-        text,
-        repeat: false,
-        window,
-    };
-    write_window_input(app, input);
-    app.update();
-}
-
 fn type_hi(app: &mut App) {
     let character = |text: &str| Key::Character(text.into());
     real_key(app, KeyCode::ShiftLeft, Key::Shift, ButtonState::Pressed);
@@ -1051,19 +1036,6 @@ fn a_recorded_quick_shortcut_saves_once_when_replayed() {
     let report = scenario.run_in(&mut replayed);
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(replayed.world().resource::<Saves>().0, 1);
-}
-
-fn real_touch(app: &mut App, phase: TouchPhase, position: Vec2) {
-    let window = primary(app);
-    let input = TouchInput {
-        phase,
-        position,
-        window,
-        force: None,
-        id: 7,
-    };
-    write_window_input(app, input);
-    app.update();
 }
 
 #[test]

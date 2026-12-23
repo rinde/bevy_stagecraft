@@ -8,6 +8,9 @@
   still use the helpers. A new unit test takes its scratch directory from `src/test_dir.rs`.
 - RON round trips of script fields and variants are in `src/round_trip.rs`: give
   a new one its sample there instead of writing another round-trip test.
+- A kind of input the session recorder handles has a test that records it,
+  replays the file in a new app and compares how both end up, not only the steps
+  written: see `tests/replay.rs`.
 - GPU tests have `gpu` in their name, need feature `record`, are `#[ignore]`d,
   and run only via `just test-gpu` or `just test-gpu-headless` (which pass
   `--include-ignored`; CI's `gpu` job runs the latter, on lavapipe). `just test` must pass on a machine without a

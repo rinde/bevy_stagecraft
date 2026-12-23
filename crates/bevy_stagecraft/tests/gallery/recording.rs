@@ -381,7 +381,7 @@ fn a_checkpoint_while_recording_in_the_gallery_gets_its_own_checklist_and_a_clic
     }
     let start = count(app.world());
 
-    real_key(&mut app, window, KeyCode::F8);
+    press_key_in(&mut app, window, KeyCode::F8);
     app.update();
     {
         let world = app.world_mut();
