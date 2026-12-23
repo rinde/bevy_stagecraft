@@ -3,8 +3,8 @@
 //! A handler is a plain function that runs on whichever thread ran the system, so each world has
 //! its own function, which keeps what it catches in its own slot.
 
-use alloc::{boxed::Box, format, string::String, string::ToString, vec::Vec};
-use core::{any::Any, panic::AssertUnwindSafe};
+use alloc::{format, string::String, string::ToString, vec::Vec};
+use core::panic::AssertUnwindSafe;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use bevy::ecs::{
@@ -14,6 +14,8 @@ use bevy::ecs::{
     resource::Resource,
     world::World,
 };
+
+use crate::extension::panic_detail;
 
 macro_rules! handlers {
     ($($high:literal)*) => {
@@ -52,24 +54,13 @@ fn catch<const SLOT: usize>(error: BevyError, ctx: ErrorContext) {
     keep(SLOT, error, ctx);
 }
 
-fn detail(payload: Option<&Box<dyn Any + Send>>) -> String {
-    payload
-        .and_then(|payload| {
-            payload
-                .downcast_ref::<String>()
-                .map(String::as_str)
-                .or_else(|| payload.downcast_ref::<&str>().copied())
-        })
-        .map_or_else(String::new, |text| format!(": {text}"))
-}
-
 fn forward(slot: usize, app: ErrorHandler, error: BevyError, ctx: ErrorContext) {
     let origin = ctx.to_string();
     // Unlocked here: the app's handler may take any time, or panic.
     if let Err(payload) = std::panic::catch_unwind(AssertUnwindSafe(|| app(error, ctx)))
         && let Some(Slot::Forwarding { escaped, .. }) = lock(slot).as_deref_mut()
     {
-        escaped.push(format!("{origin}{}", detail(Some(&payload))));
+        escaped.push(format!("{origin}{}", panic_detail(Some(&payload))));
     }
 }
 
@@ -83,7 +74,7 @@ fn keep(slot: usize, mut error: BevyError, ctx: ErrorContext) {
         return;
     }
     if matches!(error.severity(), Severity::Panic) {
-        let detail = detail(error.take_payload().as_ref());
+        let detail = panic_detail(error.take_payload().as_ref());
         if let Some(mut slot) = lock(slot)
             && let Slot::Catching(caught) = &mut *slot
         {

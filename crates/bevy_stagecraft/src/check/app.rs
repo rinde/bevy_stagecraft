@@ -8,7 +8,7 @@ use core::fmt;
 use bevy::reflect::{CreateTypeData, Reflect, TypeRegistry};
 
 use crate::{
-    extension::{AppCheckValue, AppValue, CheckPoint, registration},
+    extension::{AppCheckValue, AppValue, CheckPoint, call_app, registration},
     probe::Probe,
     scenario::CheckResult,
 };
@@ -112,7 +112,9 @@ impl fmt::Debug for ReflectAppCheck {
 impl AppValue<CheckPoint> {
     /// The outer error means the check cannot run at all.
     pub(super) fn run(&self, probe: Probe<'_>) -> Result<CheckResult, String> {
-        self.typed_in(probe.world(), |check, _| check.run(&probe))
+        self.typed_in(probe.world(), |check, _| {
+            call_app(format_args!("the app check `{self}`"), || check.run(&probe))
+        })?
     }
 }
 

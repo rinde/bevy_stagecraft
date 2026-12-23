@@ -12,7 +12,7 @@ use bevy::{
     ui::{ComputedNode, UiGlobalTransform, widget::Text},
 };
 
-use super::{Detail, Lookup, Target, is_tooling, resolve};
+use super::{Detail, Lookup, Target, is_tooling};
 use crate::{
     check::{close_matches, component_id, label_of},
     probe::describe_entity,
@@ -44,12 +44,13 @@ fn matches(world: &World, target: &Target, detail: Detail) -> Matches {
         Target::Screen(_) | Target::World(_) => {
             Matches::NotANode(format!("{target:?} is a position, not a widget"))
         }
-        Target::App(_) => match resolve(world, target) {
-            Ok(resolved) => resolved.widget.map_or_else(
+        Target::App(value) => match value.resolve(world) {
+            Ok(Ok(resolved)) => resolved.widget.map_or_else(
                 || Matches::NotANode(format!("{target:?} is a position, not a widget")),
                 |widget| Matches::Nodes(vec![widget]),
             ),
-            Err(message) => Matches::Missing(message),
+            Ok(Err(message)) => Matches::Missing(message),
+            Err(panicked) => Matches::NotANode(panicked),
         },
         Target::Text(text) => Matches::Nodes(app_nodes(world, |entity| {
             entity.get::<Text>().is_some_and(|shown| shown.0 == *text)
