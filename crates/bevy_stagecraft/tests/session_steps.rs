@@ -172,7 +172,7 @@ fn a_straight_press_move_release_is_a_drag() {
 }
 
 #[test]
-fn a_very_short_straight_drag_is_spelt_out_so_it_does_not_play_longer_than_needed() {
+fn a_very_short_straight_drag_is_spelled_out_so_it_does_not_play_longer_than_needed() {
     let from = Target::screen(Vec2::new(10.0, 10.0));
     let to = Target::screen(Vec2::new(110.0, 10.0));
     // A press, a move and a release are a frame each, so 3 frames is the least a drag can take.
@@ -200,7 +200,7 @@ fn a_very_short_straight_drag_is_spelt_out_so_it_does_not_play_longer_than_neede
 }
 
 #[test]
-fn a_bent_drag_is_spelt_out_so_the_bend_is_kept() {
+fn a_bent_drag_is_spelled_out_so_the_bend_is_kept() {
     let mut events = vec![
         moved(0, 0.0, 0.0),
         button(
@@ -841,7 +841,7 @@ fn a_glide_longer_than_a_u16_keeps_its_length_and_its_end() {
 }
 
 #[test]
-fn a_drag_longer_than_a_u16_is_spelt_out_and_events_after_it_stay_in_time() {
+fn a_drag_longer_than_a_u16_is_spelled_out_and_events_after_it_stay_in_time() {
     let from = Target::screen(Vec2::new(10.0, 10.0));
     let to = Target::screen(Vec2::new(110.0, 10.0));
     let mut events = vec![
@@ -1022,7 +1022,7 @@ fn a_straight_finger_drag_is_one_touch_drag() {
 }
 
 #[test]
-fn a_straight_finger_drag_with_no_frame_to_move_in_is_spelt_out() {
+fn a_straight_finger_drag_with_no_frame_to_move_in_is_spelled_out() {
     for held in 0_u32..=1 {
         let events = [
             touch(10, 0, TouchPhase::Started, 0.0, 0.0, at_point(0.0, 0.0)),
@@ -1101,7 +1101,7 @@ fn a_canceled_finger_is_a_touch_cancel() {
 }
 
 #[test]
-fn two_fingers_at_once_are_spelt_out_with_their_finger_numbers() {
+fn two_fingers_at_once_are_spelled_out_with_their_finger_numbers() {
     let events = [
         touch(1, 0, TouchPhase::Started, 10.0, 10.0, at_point(10.0, 10.0)),
         touch(2, 1, TouchPhase::Started, 90.0, 10.0, at_point(90.0, 10.0)),
