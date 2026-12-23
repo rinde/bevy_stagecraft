@@ -12,6 +12,13 @@ straight away with `session::start(world, name)` / `session::stop(world)`; a
 command-line flag is a system that calls one of them (see the example's
 `--record`).
 
+An `AppExit` during a recording (closing the window writes one) stops it, saves
+it as a stop does and logs the path, or the error if it cannot be written; the
+app then exits, so nothing can retry an unwritten one. An exit that writes no
+`AppExit` (a killed process, `std::process::exit`) saves nothing. A system of
+your own that writes `AppExit` in `Last` runs before `OnAppExitSystems`, or the
+save may miss it.
+
 On stop the log becomes steps: runs of moves become `Glide`s along a path
 simplified with Ramer-Douglas-Peucker (3 px by default), a press and release in
 place is a `Click`, a straight press, move and release is a `Drag` (`Press`,

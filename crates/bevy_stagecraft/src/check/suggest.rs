@@ -28,12 +28,11 @@ use bevy::{
 
 use super::{
     CapturedValues, Check, Comparison, Unit, Value,
-    app::app_facts,
     reflect::{self, Role},
     widget::{self, WidgetState},
 };
 use crate::{
-    extension::AppCheckValue,
+    extension::{AppCheckValue, check::app_facts},
     outcome::Outcome,
     probe::{Probe, node_text, unseen},
     targets::{Target, is_tooling},

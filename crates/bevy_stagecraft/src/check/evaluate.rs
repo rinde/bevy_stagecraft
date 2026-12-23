@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     outcome::{CheckResult, Outcome},
-    probe::{Probe, check_hover},
+    probe::{Probe, check_hover, text_of},
     targets::{Detail, Lookup, NotActionable, Target, find, require_ui_node},
 };
 
@@ -187,7 +187,7 @@ impl Check {
                 };
                 let widget = widget::widget(world, node);
                 require_ui_node(world, target, widget)?;
-                let text = widget::text_of(world, widget);
+                let text = text_of(world, widget);
                 Ok(if matching.matches(&text) {
                     Ok(())
                 } else {

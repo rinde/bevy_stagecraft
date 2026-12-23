@@ -16,8 +16,8 @@ use bevy::{
 
 use super::{Detail, Lookup, PointerSpace, Target, is_tooling};
 use crate::{
-    check::{close_matches, component_id, label_of},
-    probe::{describe_entity, node_text},
+    probe::{describe_entity, label_of, node_text},
+    type_lookup::{close_names, component_id},
 };
 
 const MESSAGE_PRECISION: f32 = 10.0;
@@ -258,7 +258,7 @@ fn app_values(world: &World, read: impl Fn(&EntityRef<'_>) -> Option<String>) ->
 }
 
 fn did_you_mean_quoted(wanted: &str, candidates: &[String]) -> String {
-    let close = close_matches(wanted, candidates.iter().map(String::as_str));
+    let close = close_names(wanted, candidates.iter().map(String::as_str));
     if close.is_empty() {
         return String::new();
     }

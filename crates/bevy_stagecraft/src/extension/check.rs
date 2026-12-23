@@ -3,15 +3,17 @@
 //! A misspelled variant or a wrong argument is a load error, not a failure
 //! part way through a run.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "`unreachable_pub` forbids `pub` here"
+)]
+
 use core::fmt;
 
 use bevy::reflect::{CreateTypeData, Reflect, TypeRegistry};
 
-use crate::{
-    extension::{AppCheckValue, AppValue, CheckPoint, call_app, registration},
-    outcome::CheckResult,
-    probe::Probe,
-};
+use super::{AppCheckValue, AppValue, CheckPoint, call_app, registration};
+use crate::{outcome::CheckResult, probe::Probe};
 
 /// A check the app defines, on one reflected enum of its own.
 ///
@@ -111,7 +113,7 @@ impl fmt::Debug for ReflectAppCheck {
 
 impl AppValue<CheckPoint> {
     /// The outer error means the check cannot run at all.
-    pub(super) fn run(&self, probe: Probe<'_>) -> Result<CheckResult, String> {
+    pub(crate) fn run(&self, probe: Probe<'_>) -> Result<CheckResult, String> {
         self.typed_in(probe.world(), |check, _| {
             call_app(format_args!("the app check `{self}`"), || check.run(&probe))
         })?
@@ -120,7 +122,7 @@ impl AppValue<CheckPoint> {
 
 /// The app's facts in its order, without repeats; none unless exactly one type
 /// is an app check.
-pub(super) fn app_facts(types: &TypeRegistry, probe: Probe<'_>) -> Vec<AppCheckValue> {
+pub(crate) fn app_facts(types: &TypeRegistry, probe: Probe<'_>) -> Vec<AppCheckValue> {
     let Ok(registration) = registration::<CheckPoint>(types) else {
         return Vec::new();
     };

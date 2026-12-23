@@ -18,8 +18,9 @@ use bevy::{
 
 use crate::{
     check::suggest::{NoiseFilter, SnapshotChange, WorldSnapshot, state_names},
-    player::{Outcome, StepRecord},
+    outcome::Outcome,
     probe::node_text,
+    report::StepRecord,
     targets::{is_tooling, is_ui_node},
     wording::{TargetDescriptions, step_line},
 };

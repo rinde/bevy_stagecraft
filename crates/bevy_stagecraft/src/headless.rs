@@ -18,8 +18,8 @@ use bevy::{
     },
     platform::time::Instant,
     prelude::{
-        App, IntoScheduleConfigs, Local, MinimalPlugins, Plugin, PreUpdate, ResMut, Window,
-        WindowPlugin, not, resource_exists,
+        App, IntoScheduleConfigs, Local, MinimalPlugins, Plugin, PreUpdate, ResMut, Resource,
+        Window, WindowPlugin, not, resource_exists,
     },
     render::texture::ManualTextureViews,
     text::TextPlugin,
@@ -30,7 +30,7 @@ use bevy::{
     window::{ExitCondition, WindowResolution},
 };
 
-use crate::{input::SyntheticInputPlugin, player::ExternallyDriven};
+use crate::input::SyntheticInputPlugin;
 
 /// Logical pixels.
 pub const DEFAULT_WINDOW_SIZE: (u32, u32) = (1280, 720);
@@ -132,6 +132,10 @@ impl PluginGroup for HeadlessPlugins {
             .add(SyntheticInputPlugin)
     }
 }
+
+/// Present when something else, such as the gallery, advances the script.
+#[derive(Resource, Debug, Default, Clone, Copy)]
+pub(crate) struct ExternallyDriven;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct RenderCameraSupport;

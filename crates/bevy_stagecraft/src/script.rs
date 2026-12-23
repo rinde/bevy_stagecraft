@@ -397,7 +397,83 @@ pub(crate) fn build_scenario(
         resolve_check(&types, check, "the expect list")?;
     }
     drop(types);
-    Ok(Scenario::assemble(script))
+    Ok(assemble(script))
+}
+
+impl Scenario {
+    /// Closures cannot be written out, so only the app's own setup and view are in it.
+    #[must_use]
+    pub fn to_script(&self) -> Script {
+        Script {
+            format_version: FORMAT_VERSION,
+            name: self.name.clone(),
+            window_size: self.window,
+            scale_factor: self.scale_factor,
+            action_timeout: self.action_timeout,
+            setup: self.app_setup.clone(),
+            view: self.app_view.clone(),
+            variants: self.variants.clone(),
+            tags: self.tags.clone(),
+            skip: self.skip.clone(),
+            fixme: self.fixme.clone(),
+            should_fail: self.should_fail.clone(),
+            steps: self.steps.clone(),
+            expect: self.expects.clone(),
+        }
+    }
+
+    /// # Errors
+    ///
+    /// [`LoadError`] for an unsupported format version, an `App(..)` value that does not read
+    /// as the app's type, or a check naming a type or field `registry` lacks.
+    pub fn from_script(script: Script, registry: &Registry) -> Result<Self, LoadError> {
+        build_scenario(script, registry)
+    }
+
+    /// Chain `.expect_check(..)` to add checks to a recorded file.
+    ///
+    /// # Errors
+    ///
+    /// See [`Scenario::from_script`]; also a syntax error in the text.
+    pub fn from_ron(text: &str) -> Result<Self, LoadError> {
+        Self::from_ron_with(text, &Registry::default())
+    }
+
+    /// # Errors
+    ///
+    /// See [`Scenario::from_script`]; also a syntax error in the text.
+    pub fn from_ron_with(text: &str, registry: &Registry) -> Result<Self, LoadError> {
+        Self::from_script(Script::from_ron(text)?, registry)
+    }
+
+    /// # Errors
+    ///
+    /// [`ExportError`] if serialization fails.
+    pub fn to_ron(&self) -> Result<String, ExportError> {
+        export_ron(&self.to_script())
+    }
+}
+
+fn assemble(script: Script) -> Scenario {
+    Scenario {
+        name: script.name,
+        setup: None,
+        view: None,
+        window: script.window_size,
+        scale_factor: script.scale_factor,
+        rem_size: None,
+        action_timeout: script.action_timeout,
+        app_setup: script.setup,
+        base_dir: None,
+        app_view: script.view,
+        variants: script.variants,
+        tags: script.tags,
+        skip: script.skip,
+        fixme: script.fixme,
+        should_fail: script.should_fail,
+        steps: script.steps,
+        expects: script.expect,
+    }
 }
 
 pub(crate) fn check_scale_factor(scale_factor: f32) -> Result<(), String> {

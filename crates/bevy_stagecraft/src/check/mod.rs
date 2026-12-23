@@ -1,7 +1,6 @@
 //! Checks as data, spelled out in the script. Anything not built in is one of
 //! the app's own checks, written inside `App(..)` (see [`AppCheck`]).
 
-mod app;
 mod capture;
 mod constructors;
 mod evaluate;
@@ -19,13 +18,12 @@ use alloc::collections::BTreeMap;
 use core::fmt;
 
 use bevy::{
-    ecs::{component::ComponentId, entity::Entity, world::World},
+    ecs::{entity::Entity, world::World},
     reflect::TypeRegistry,
 };
 
 pub use self::screenshot::{ScreenshotRecord, ScreenshotResult, ScreenshotSettings, Tolerance};
 pub use self::{
-    app::{AppCheck, ReflectAppCheck},
     capture::Measure,
     constructors::{CountOf, FieldOf},
     value::{Comparison, TextMatch, Unit, Value},
@@ -37,6 +35,7 @@ use self::{
     reflect::{Role, find_type},
     suggest::widget_parts,
 };
+pub use crate::extension::check::{AppCheck, ReflectAppCheck};
 use crate::{
     extension::AppCheckValue,
     problem::Problem,
@@ -415,30 +414,6 @@ impl Check {
         }
         self.to_string()
     }
-}
-
-/// `None` when the type is registered but no entity ever had it.
-pub(crate) fn component_id(world: &World, name: &str) -> Result<Option<ComponentId>, String> {
-    let registry = reflect::app_types(world)?;
-    let id = find_type(&registry.read(), name, Role::Component)
-        .map(bevy::reflect::TypeRegistration::type_id)
-        .map_err(|problem| problem.message())?;
-    Ok(world.components().get_id(id))
-}
-
-pub(crate) fn check_component_type(types: &TypeRegistry, name: &str) -> Result<(), Problem> {
-    find_type(types, name, Role::Component).map(|_| ())
-}
-
-pub(crate) fn close_matches<'a>(
-    wanted: &str,
-    candidates: impl IntoIterator<Item = &'a str>,
-) -> Vec<String> {
-    reflect::close_names(wanted, candidates)
-}
-
-pub(crate) fn label_of(world: &World, entity: Entity) -> String {
-    widget::label_of(world, entity)
 }
 
 /// # Errors

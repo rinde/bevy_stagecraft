@@ -23,11 +23,13 @@ use serde::{Deserialize, Serialize, de::Error as _};
 
 pub use self::actionable::DEFAULT_ACTION_TIMEOUT;
 pub use self::role::WidgetRole;
+pub use crate::tooling::NotUnderTest;
+pub(crate) use crate::tooling::is_tooling;
 use crate::{
-    check::check_component_type,
     extension::{AppTarget, AppTargetValue, AppValue, NO_CUSTOM_TARGET},
     probe::describe_entity,
     problem::Problem,
+    type_lookup::check_component_type,
 };
 
 /// Where a step acts: a position, or a widget named the way Playwright's locators do.
@@ -301,24 +303,6 @@ impl ResolvedTarget {
         Self {
             position,
             widget: Some(widget),
-        }
-    }
-}
-
-/// Marks UI and cameras that belong to the tooling, not the app under test; lookups skip it
-/// and anything below it.
-#[derive(Component, Debug, Clone, Copy, Default)]
-pub struct NotUnderTest;
-
-pub(crate) fn is_tooling(world: &World, entity: Entity) -> bool {
-    let mut current = entity;
-    loop {
-        if world.get::<NotUnderTest>(current).is_some() {
-            return true;
-        }
-        match world.get::<ChildOf>(current) {
-            Some(parent) => current = parent.parent(),
-            None => return false,
         }
     }
 }
