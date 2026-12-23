@@ -138,7 +138,7 @@ fn role_and_label_come_before_a_unique_label_and_the_screen_position_is_last() {
 #[test]
 fn a_container_is_offered_none_of_the_texts_of_the_widgets_in_it() {
     let mut app = form_app();
-    let save = button_with(&mut app, "Save");
+    let save = button_entity(&mut app, "Save");
     let panel = app.world_mut().spawn(Node::default()).id();
     app.world_mut().entity_mut(panel).add_child(save);
     app.update();
