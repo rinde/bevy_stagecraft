@@ -46,7 +46,7 @@ use crate::{
         suggest::NoiseFilter,
     },
     headless::{DEFAULT_SCALE_FACTOR, DEFAULT_WINDOW_SIZE, HeadlessPlugins, RenderCameraSupport},
-    index,
+    index::{self, Reduced, Reel},
     input::SyntheticInput,
     overlay::{CursorOverlayPlugin, OverlayRoot},
     player::{
@@ -56,7 +56,6 @@ use crate::{
     scenario::Scenario,
     trace::ScenarioTrace,
     variant::Variant,
-    wording::{TargetDescriptions, current_step_text},
 };
 
 pub const DEFAULT_EVERY: u32 = 10;
@@ -75,10 +74,6 @@ pub struct RecorderTarget(pub Handle<Image>);
 pub struct CaptureMeta {
     /// `0` is before the first step.
     pub frame: u32,
-    pub steps: Vec<usize>,
-    pub step_text: String,
-    pub checks_text: String,
-    pub caption: Option<String>,
     pub failed: bool,
 }
 
@@ -94,17 +89,18 @@ pub struct Captures {
     pub every: u32,
     pub enabled: bool,
     requested: u32,
+    received: u32,
     last_requested: Option<u32>,
     done: BTreeMap<u32, Capture>,
 }
 
 impl Captures {
     #[must_use]
-    pub fn outstanding(&self) -> u32 {
-        self.requested
-            .saturating_sub(u32::try_from(self.done.len()).unwrap_or(u32::MAX))
+    pub const fn outstanding(&self) -> u32 {
+        self.requested.saturating_sub(self.received)
     }
 
+    /// A [`Recorder`] takes them out while it plays.
     pub fn captures(&self) -> impl Iterator<Item = &Capture> {
         self.done.values()
     }
@@ -373,8 +369,6 @@ fn request_frames(
     mut captures: ResMut<Captures>,
     report: Res<ScenarioReport>,
     player: Res<ScenarioPlayer>,
-    descriptions: Res<TargetDescriptions>,
-    theme: Res<crate::overlay::OverlayTheme>,
     target: Option<Res<RecorderTarget>>,
     windows: Query<&Window, With<PrimaryWindow>>,
 ) {
@@ -385,27 +379,20 @@ fn request_frames(
     let Some(target) = target else {
         return;
     };
-    let steps: Vec<usize> = report
+    let stepped = report
         .steps
         .iter()
-        .enumerate()
-        .filter(|(_, record)| record.frame == frame && !matches!(record.outcome, Outcome::Skipped))
-        .map(|(index, _)| index)
-        .collect();
+        .any(|record| record.frame == frame && !matches!(record.outcome, Outcome::Skipped));
     let on_interval = captures.every != 0 && frame.is_multiple_of(captures.every);
     let traced = player
         .trace()
         .and_then(|trace| trace.last())
         .is_some_and(|point| point.frame == frame);
-    if steps.is_empty() && !on_interval && !traced && !report.finished {
+    if !stepped && !on_interval && !traced && !report.finished {
         return;
     }
     let meta = CaptureMeta {
         frame,
-        steps,
-        step_text: current_step_text(&report, &descriptions).unwrap_or_default(),
-        checks_text: crate::overlay::checks_text(&report.checks, &theme),
-        caption: report.caption.clone(),
         failed: has_failed(&report),
     };
     captures.last_requested = Some(frame);
@@ -439,6 +426,7 @@ fn store_capture(
     };
     match Frame::from_image(&event.image) {
         Ok(frame) => {
+            captures.received += 1;
             captures.done.insert(meta.frame, Capture { meta, frame });
         }
         Err(error) => {
@@ -639,7 +627,7 @@ impl Checked {
     }
 }
 
-type PlayedScenario = (ScenarioReport, Vec<Capture>, Option<ScenarioTrace>);
+type PlayedScenario = (ScenarioReport, Reel, Option<ScenarioTrace>);
 type SettleFn = dyn Fn(&mut World) -> bool + Send + Sync;
 type BuildFn = dyn Fn(&mut App) + Send + Sync;
 
@@ -760,7 +748,7 @@ impl Recorder {
     fn run_all(
         &self,
         capture: bool,
-        mut write: impl FnMut(&ScenarioRecording, &[Capture]) -> Result<(), RecordError>,
+        mut write: impl FnMut(&ScenarioRecording, Reel) -> Result<(), RecordError>,
     ) -> Result<Vec<ScenarioRecording>, RecordError> {
         let mut used = Vec::new();
         let mut scenarios = Vec::new();
@@ -781,7 +769,7 @@ impl Recorder {
                     outcome,
                 };
                 if let Some(pictures) = taken {
-                    write(&recording, &pictures)?;
+                    write(&recording, pictures)?;
                 }
                 scenarios.push(recording);
             }
@@ -795,7 +783,7 @@ impl Recorder {
         variant: &Variant,
         scenario: &Scenario,
         capture: bool,
-    ) -> (RecordingOutcome, Option<Vec<Capture>>) {
+    ) -> (RecordingOutcome, Option<Reel>) {
         if let Some(disabled) = written.disabled() {
             return (RecordingOutcome::Disabled(disabled), None);
         }
@@ -856,10 +844,6 @@ impl Recorder {
                     app.world_mut(),
                     CaptureMeta {
                         frame: 0,
-                        steps: Vec::new(),
-                        step_text: String::new(),
-                        checks_text: String::new(),
-                        caption: None,
                         failed: false,
                     },
                 );
@@ -879,6 +863,7 @@ impl Recorder {
         }
         // A panic in the first update should be caught too.
         sync_error_handler(app.world_mut());
+        let mut pictures = Reel::new();
         let mut frames = 0;
         while app
             .world()
@@ -890,10 +875,11 @@ impl Recorder {
                 return Err(ScenarioError::NeverFinished);
             }
             app.update();
+            reduce_pictures(&mut app, &mut pictures);
         }
         sync_error_handler(app.world_mut());
         // The app keeps updating until the pictures are back, and may still panic.
-        let (drained, panics) = catch_panics(&mut app, Self::drain);
+        let (drained, panics) = catch_panics(&mut app, |app| Self::drain(app, &mut pictures));
         // A panic can keep a picture from arriving; report the panic then.
         if panics.is_empty() {
             drained?;
@@ -904,12 +890,6 @@ impl Recorder {
             .cloned()
             .unwrap_or_default();
         fail_with_panics(&mut report, &panics);
-        let pictures = app
-            .world_mut()
-            .get_resource_mut::<Captures>()
-            .map_or_default(|mut captures| core::mem::take(&mut captures.done))
-            .into_values()
-            .collect();
         let trace = app
             .world_mut()
             .get_resource_mut::<ScenarioPlayer>()
@@ -928,7 +908,7 @@ impl Recorder {
         Err(ScenarioError::NeverSettled)
     }
 
-    fn drain(app: &mut App) -> Result<(), ScenarioError> {
+    fn drain(app: &mut App, pictures: &mut Reel) -> Result<(), ScenarioError> {
         let outstanding = |app: &App| {
             app.world()
                 .get_resource::<Captures>()
@@ -936,14 +916,25 @@ impl Recorder {
         };
         for _ in 0..MAX_DRAIN_FRAMES {
             if outstanding(app) == 0 {
+                reduce_pictures(app, pictures);
                 return Ok(());
             }
             app.update();
         }
+        reduce_pictures(app, pictures);
         match outstanding(app) {
             0 => Ok(()),
             missing => Err(ScenarioError::NoPictures { missing }),
         }
+    }
+}
+
+fn reduce_pictures(app: &mut App, pictures: &mut Reel) {
+    let Some(mut captures) = app.world_mut().get_resource_mut::<Captures>() else {
+        return;
+    };
+    for (frame, capture) in core::mem::take(&mut captures.done) {
+        pictures.insert(frame, Reduced::new(&capture));
     }
 }
 
