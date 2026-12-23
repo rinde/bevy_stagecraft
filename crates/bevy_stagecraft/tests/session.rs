@@ -17,10 +17,12 @@ use bevy::{
         mouse::{MouseButtonInput, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel},
         touch::{TouchInput, TouchPhase},
     },
+    input_focus::tab_navigation::TabIndex,
     prelude::*,
+    text::EditableText,
     time::TimeUpdateStrategy,
     ui::{ComputedNode, ScrollPosition, UiGlobalTransform, px},
-    ui_widgets::{Activate, Button, ScrollArea},
+    ui_widgets::{Activate, Button, ScrollArea, TextInput},
 };
 use bevy_stagecraft::{
     AppSetup, AppTarget, AppView, Check, HeadlessPlugins, Modifiers, ReflectAppSetup,
@@ -906,6 +908,98 @@ fn a_recorded_typing_session_exports_a_single_type_step() {
     );
     let text = fs::read_to_string(&saved.path).expect("written");
     assert!(text.contains("text: \"Hi5\","), "{text}");
+}
+
+fn spawn_field(world: &mut World) {
+    world.spawn((
+        Name::new("Field"),
+        TextInput,
+        TabIndex(0),
+        EditableText::new(""),
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(400),
+            top: px(400),
+            width: px(200),
+            height: px(40),
+            ..Node::default()
+        },
+    ));
+}
+
+fn field_value(app: &mut App) -> String {
+    let mut fields = app.world_mut().query::<&EditableText>();
+    fields
+        .single(app.world())
+        .map(|field| field.value().to_string())
+        .expect("the field exists")
+}
+
+/// Records typing into the field, then replays the saved script in a fresh app.
+fn replay_typing(name: &str, keys: &[(KeyCode, Key, ButtonState)], expected: &str) {
+    let dir = dir(name);
+    let mut app = app(&dir);
+    spawn_field(app.world_mut());
+    for _ in 0..2 {
+        app.update();
+    }
+    session::start(app.world_mut(), name).expect("recording starts");
+    real_move(&mut app, Vec2::new(500.0, 420.0));
+    real_move(&mut app, Vec2::new(500.0, 420.0));
+    real_click(&mut app);
+    for (code, logical, state) in keys {
+        real_key(&mut app, *code, logical.clone(), *state);
+    }
+    let saved = session::stop(app.world_mut()).expect("the session is saved");
+    assert_eq!(field_value(&mut app), expected, "recorded");
+
+    let scenario =
+        Scenario::from_script(saved.script, &Registry::default()).expect("the script loads");
+    let mut replayed = scenario.headless_app();
+    spawn_field(replayed.world_mut());
+    let report = scenario.run_in(&mut replayed);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(field_value(&mut replayed), expected, "replayed");
+}
+
+#[test]
+fn a_recorded_word_with_its_last_letter_down_at_enter_replays_in_full() {
+    let letter = |text: &str| Key::Character(text.into());
+    let (down, up) = (ButtonState::Pressed, ButtonState::Released);
+    replay_typing(
+        "session-enter",
+        &[
+            (KeyCode::KeyH, letter("h"), down),
+            (KeyCode::KeyE, letter("e"), down),
+            (KeyCode::KeyH, letter("h"), up),
+            (KeyCode::KeyL, letter("l"), down),
+            (KeyCode::KeyE, letter("e"), up),
+            (KeyCode::KeyL, letter("l"), up),
+            (KeyCode::KeyL, letter("l"), down),
+            (KeyCode::KeyO, letter("o"), down),
+            (KeyCode::KeyL, letter("l"), up),
+            (KeyCode::Enter, Key::Enter, down),
+            (KeyCode::KeyO, letter("o"), up),
+            (KeyCode::Enter, Key::Enter, up),
+        ],
+        "hello",
+    );
+}
+
+#[test]
+fn a_recorded_letter_down_at_tab_replays() {
+    let (down, up) = (ButtonState::Pressed, ButtonState::Released);
+    let a = || Key::Character("a".into());
+    replay_typing(
+        "session-tab",
+        &[
+            (KeyCode::KeyA, a(), down),
+            (KeyCode::Tab, Key::Tab, down),
+            (KeyCode::KeyA, a(), up),
+            (KeyCode::Tab, Key::Tab, up),
+        ],
+        "a",
+    );
 }
 
 #[derive(Resource, Default)]

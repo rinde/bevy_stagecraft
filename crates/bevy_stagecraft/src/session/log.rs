@@ -98,7 +98,9 @@ pub fn steps_from_events(events: &[RecordedEvent], end: u32, options: &StepOptio
 /// checks see what the person saw.
 #[must_use]
 pub fn read_log(events: &[RecordedEvent], end: u32, options: &StepOptions) -> LoggedSteps {
-    let mut out = Emitter::new(*options);
+    let last = events.last().map_or(0, |event| event.frame);
+    let mut out = Emitter::new(*options, end.max(last));
+    let mut events = events.to_vec();
     let mut next = 0;
     while let Some(event) = events.get(next) {
         next += 1;
@@ -108,7 +110,7 @@ pub fn read_log(events: &[RecordedEvent], end: u32, options: &StepOptions) -> Lo
                 button,
                 state: ButtonState::Pressed,
                 ..
-            } => next = out.press(events, next - 1, *button),
+            } => next = out.press(&events, next - 1, *button),
             RecordedKind::Button {
                 button,
                 state: ButtonState::Released,
@@ -138,15 +140,15 @@ pub fn read_log(events: &[RecordedEvent], end: u32, options: &StepOptions) -> Lo
                 out.wheel(event.frame, *position, x, y);
             }
             RecordedKind::Key { key, state, .. } => {
-                next = out.key(events, next - 1, *key, *state);
+                next = out.key(&events, next - 1, *key, *state);
+                out.leave_out_typed(&mut events);
             }
-            RecordedKind::Touch { .. } => next = out.touch(events, next - 1),
+            RecordedKind::Touch { .. } => next = out.touch(&events, next - 1),
             RecordedKind::Checkpoint => out.checkpoint(event.frame),
             RecordedKind::Check(check) => out.check(event.frame, check),
         }
     }
     out.flush(None);
-    let last = events.last().map_or(0, |event| event.frame);
     out.wait_until(end.max(last.saturating_add(options.settle_frames)));
     let (steps, checkpoints) = fold_chords(out.steps, &out.checkpoints);
     LoggedSteps { steps, checkpoints }
@@ -163,10 +165,14 @@ struct Emitter {
     checkpoints: Vec<usize>,
     /// Each physical key is kept, so releasing one Control while the other is down leaves Control held.
     held: Vec<KeyCode>,
+    /// The frame the log ends in: a key that never comes up is down until then.
+    end: u32,
+    /// Releases of typed letters that come after their `Type` step.
+    typed_releases: Vec<usize>,
 }
 
 impl Emitter {
-    const fn new(options: StepOptions) -> Self {
+    const fn new(options: StepOptions, end: u32) -> Self {
         Self {
             options,
             steps: Vec::new(),
@@ -176,6 +182,8 @@ impl Emitter {
             run: Vec::new(),
             checkpoints: Vec::new(),
             held: Vec::new(),
+            end,
+            typed_releases: Vec::new(),
         }
     }
 
@@ -662,6 +670,7 @@ impl Emitter {
             // measured from where they stopped.
             let wanted = typing.end_frame.saturating_sub(self.cut);
             self.cut = self.cut.saturating_add(wanted.saturating_sub(self.clock));
+            self.typed_releases = typing.releases;
             return typing.next;
         }
         self.wait_until(event.frame);
@@ -705,6 +714,20 @@ impl Emitter {
         at + 1
     }
 
+    /// Removed rather than skipped, so an Enter released after them still reads as a `Tap`.
+    fn leave_out_typed(&mut self, events: &mut Vec<RecordedEvent>) {
+        let releases = core::mem::take(&mut self.typed_releases);
+        if releases.is_empty() {
+            return;
+        }
+        let mut index = 0;
+        events.retain(|_| {
+            let keep = !releases.contains(&index);
+            index += 1;
+            keep
+        });
+    }
+
     /// Control characters and text typed with Control, Alt or Super held are not typing; those stay `Tap`s.
     fn typing_at(&self, events: &[RecordedEvent], at: usize) -> Option<Typing> {
         let held_back = self.held.iter().any(|key| {
@@ -713,7 +736,9 @@ impl Emitter {
         });
         let mut last_frame = events.get(at)?.frame;
         let mut text = String::new();
-        let mut pending: Vec<(KeyCode, u32)> = Vec::new();
+        let mut pending: Vec<KeyCode> = Vec::new();
+        // Where each typed letter was pressed and released.
+        let mut releases: Vec<(usize, usize)> = Vec::new();
         let mut shifts = 0_u32;
         // Kept as numbers so the text is copied once, not at every boundary (quadratic otherwise).
         let mut found: Option<(usize, usize, u32)> = None;
@@ -738,10 +763,16 @@ impl Emitter {
                     else {
                         break;
                     };
-                    if held_back || pending.iter().any(|(pressed, _)| pressed == key) {
+                    if held_back || pending.contains(key) {
                         break;
                     }
-                    pending.push((*key, event.frame));
+                    let release = self.release_of(events, index, *key);
+                    let up_at = release.map_or(self.end, |(_, frame)| frame);
+                    if up_at.saturating_sub(event.frame) > self.options.hold_frames {
+                        break;
+                    }
+                    releases.extend(release.map(|(release_at, _)| (index, release_at)));
+                    pending.push(*key);
                     text.push_str(produced);
                 }
                 ButtonState::Released if is_shift => {
@@ -751,27 +782,52 @@ impl Emitter {
                     shifts = left;
                 }
                 ButtonState::Released => {
-                    let Some(position) = pending.iter().position(|(pressed, _)| pressed == key)
-                    else {
+                    let Some(position) = pending.iter().position(|pressed| pressed == key) else {
                         break;
                     };
-                    let (_, pressed_at) = pending.remove(position);
-                    if event.frame.saturating_sub(pressed_at) > self.options.hold_frames {
-                        break;
-                    }
+                    pending.remove(position);
                 }
             }
-            if pending.is_empty() && shifts == 0 && !text.is_empty() {
+            if shifts == 0 && !text.is_empty() {
                 found = Some((text.len(), index + 1, event.frame));
             }
         }
         let (length, next, end_frame) = found?;
         text.truncate(length);
+        let releases = releases
+            .into_iter()
+            .filter(|(pressed, released)| *pressed < next && *released >= next)
+            .map(|(_, released)| released)
+            .collect();
         Some(Typing {
             text,
             next,
             end_frame,
+            releases,
         })
+    }
+
+    /// The index and frame of the release, looked for no further than a typed key is held.
+    fn release_of(
+        &self,
+        events: &[RecordedEvent],
+        pressed: usize,
+        key: KeyCode,
+    ) -> Option<(usize, u32)> {
+        let since = events.get(pressed)?.frame;
+        events
+            .iter()
+            .enumerate()
+            .skip(pressed + 1)
+            .take_while(|(_, event)| event.frame.saturating_sub(since) <= self.options.hold_frames)
+            .find(|(_, event)| {
+                matches!(
+                    &event.kind,
+                    RecordedKind::Key { key: other, state: ButtonState::Released, .. }
+                        if *other == key
+                )
+            })
+            .map(|(at, event)| (at, event.frame))
     }
 }
 
@@ -788,6 +844,7 @@ struct Typing {
     text: String,
     next: usize,
     end_frame: u32,
+    releases: Vec<usize>,
 }
 
 fn is_typed(text: &str) -> bool {

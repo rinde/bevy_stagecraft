@@ -631,6 +631,64 @@ fn enter_after_typing_stays_a_tap() {
     assert!(steps.contains(&Step::tap(KeyCode::Enter)), "{steps:?}");
 }
 
+/// The steps without the waits.
+fn actions(steps: &[Step]) -> Vec<Step> {
+    steps
+        .iter()
+        .filter(|step| !matches!(step, Step::Wait(_)))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn letters_still_down_at_enter_are_typed_and_enter_stays_a_tap() {
+    let up = ButtonState::Released;
+    let events = [
+        typed_key(3, KeyCode::KeyH, "h"),
+        typed_key(5, KeyCode::KeyI, "i"),
+        key(6, KeyCode::KeyH, up),
+        typed_key(7, KeyCode::Enter, "\r"),
+        key(8, KeyCode::KeyI, up),
+        key(9, KeyCode::Enter, up),
+    ];
+    let steps = convert(&events);
+    assert_eq!(
+        actions(&steps),
+        [Step::type_text("hi"), Step::tap(KeyCode::Enter)],
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn a_letter_held_long_across_tab_is_not_typed() {
+    let up = ButtonState::Released;
+    let events = [
+        typed_key(3, KeyCode::KeyA, "a"),
+        typed_key(5, KeyCode::Tab, "\t"),
+        key(6, KeyCode::Tab, up),
+        key(60, KeyCode::KeyA, up),
+    ];
+    let steps = convert(&events);
+    assert!(typed_texts(&steps).is_empty(), "{steps:?}");
+    assert!(
+        steps.iter().any(|step| matches!(
+            step,
+            Step::KeyUp {
+                key: KeyCode::KeyA,
+                ..
+            }
+        )),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn a_key_never_released_and_held_until_a_later_end_is_not_typed() {
+    let events = [typed_key(3, KeyCode::KeyA, "a")];
+    let steps = steps_from_events(&events, 100, &StepOptions::default());
+    assert!(typed_texts(&steps).is_empty(), "{steps:?}");
+}
+
 #[test]
 fn a_key_without_text_is_not_typing() {
     let events = [
@@ -688,13 +746,13 @@ fn shift_held_across_several_characters_still_makes_one_type_step() {
 }
 
 #[test]
-fn a_key_pressed_but_never_released_after_typing_is_not_part_of_the_run() {
+fn a_key_still_down_when_the_log_ends_is_typed() {
     let mut events = Vec::new();
     events.extend(typed_pair(3, KeyCode::KeyA, "a"));
     events.extend(typed_pair(6, KeyCode::KeyB, "b"));
     events.push(typed_key(9, KeyCode::KeyC, "c"));
     let steps = convert(&events);
-    assert_eq!(typed_texts(&steps), ["ab"], "{steps:?}");
+    assert_eq!(typed_texts(&steps), ["abc"], "{steps:?}");
 }
 
 #[test]
@@ -704,7 +762,7 @@ fn shift_left_down_after_typing_is_not_part_of_the_run() {
     events.push(key(6, KeyCode::ShiftLeft, ButtonState::Pressed));
     events.push(typed_key(8, KeyCode::KeyB, "B"));
     let steps = convert(&events);
-    assert_eq!(typed_texts(&steps), ["a"], "{steps:?}");
+    assert_eq!(typed_texts(&steps), ["a", "B"], "{steps:?}");
 }
 
 #[test]
@@ -716,6 +774,7 @@ fn a_long_run_of_single_keystrokes_becomes_one_exact_type_step() {
         expected.push('x');
     }
     events.push(typed_key(20_000 * 4, KeyCode::KeyB, "tail"));
+    expected.push_str("tail");
     let steps = convert(&events);
     assert_eq!(typed_texts(&steps), [expected.as_str()], "{steps:?}");
 }
