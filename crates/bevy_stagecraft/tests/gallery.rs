@@ -6,7 +6,10 @@
     reason = "tests may panic on a broken setup"
 )]
 
-use core::cell::Cell;
+use core::{
+    cell::Cell,
+    sync::atomic::{AtomicU32, Ordering},
+};
 
 use bevy::{
     app::AppExit,
@@ -28,6 +31,7 @@ use bevy::{
         ComputedNode, ComputedUiTargetCamera, OverflowAxis, ScrollPosition, UiGlobalTransform, px,
     },
     ui_widgets::{Activate, Button},
+    utils::prelude::DebugName,
     window::{
         CursorMoved, ExitSystems, PrimaryWindow, WindowEvent, WindowResolution, exit_on_all_closed,
     },
@@ -3659,7 +3663,7 @@ fn panicking_app(scenarios: impl IntoIterator<Item = Scenario>) -> App {
     app
 }
 
-/// Between runs the gallery holds the handler, and passes what is not a panic on to the app's.
+/// Between runs the gallery holds the handler, and passes errors on to the app's.
 fn assert_app_handler(app: &mut App) {
     let before = HANDLED.get();
     app.world_mut()
@@ -3799,4 +3803,37 @@ fn running_everything_survives_a_last_scenario_that_keeps_panicking() {
         .map(|outcome| !outcome.failures.is_empty())
         .collect();
     assert_eq!(failed, [false, true], "{}", report.summary());
+}
+
+static LENIENT: AtomicU32 = AtomicU32::new(0);
+
+fn lenient_handler(_: BevyError, _: bevy::ecs::error::ErrorContext) {
+    LENIENT.fetch_add(1, Ordering::Relaxed);
+}
+
+#[test]
+fn between_runs_an_error_on_another_thread_reaches_the_apps_handler() {
+    let mut app = disarming_app(|plugin| plugin);
+    app.insert_resource(bevy::ecs::error::FallbackErrorHandler(lenient_handler));
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, finished);
+    app.update();
+
+    let installed = app
+        .world()
+        .resource::<bevy::ecs::error::FallbackErrorHandler>()
+        .0;
+    let before = LENIENT.load(Ordering::Relaxed);
+    std::thread::spawn(move || {
+        installed(
+            "gave up".into(),
+            bevy::ecs::error::ErrorContext::Command {
+                name: DebugName::borrowed("from_a_pool_thread"),
+            },
+        );
+    })
+    .join()
+    .expect("the app's handler does not panic");
+
+    assert_eq!(LENIENT.load(Ordering::Relaxed), before + 1);
 }

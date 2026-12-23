@@ -177,8 +177,11 @@ arrive, fails that step, or is the `run_error` if there is none.
 A panic directly inside a setup or view closure is not caught. In the gallery,
 the app's own `Startup` systems run before any scenario is picked, so a panic
 there still ends the gallery; for one between runs there, see
-[the gallery guide](gallery.md#a-panic-between-runs). How the player catches it, and the one-thread
-limit, is in [`player/catch.rs`](../../crates/bevy_stagecraft/src/player/catch.rs).
+[the gallery guide](gallery.md#a-panic-between-runs). Apps that enable Bevy's
+`multi_threaded` are covered too. At most 256 apps that have played a scenario
+can be alive in one process; a panic in one beyond that ends its test. How the
+player catches it is in
+[`player/catch.rs`](../../crates/bevy_stagecraft/src/player/catch.rs).
 
 ## Several pointer moves in one frame
 

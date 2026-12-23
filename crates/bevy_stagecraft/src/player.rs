@@ -7,7 +7,6 @@ use bevy::{
     asset::{AssetServer, Assets, UntypedAssetId, UntypedHandle},
     ecs::{
         entity::Entity,
-        error::ErrorHandler,
         query::With,
         reflect::AppTypeRegistry,
         resource::Resource,
@@ -305,7 +304,7 @@ pub struct ScenarioPlayer {
     trace: Option<ScenarioTrace>,
     halt_before: Option<usize>,
     halted: bool,
-    previous_handler: Option<ErrorHandler>,
+    catching: Option<catch::Catching>,
     /// The panics so far of frames that run before a `start` still to come.
     held: Option<Vec<String>>,
     /// Set by the gallery, whose app keeps updating between runs: a panic then would end it.
@@ -351,30 +350,39 @@ impl ScenarioPlayer {
             self.restore_handler(world);
             return;
         }
-        let previous = *self
-            .previous_handler
-            .get_or_insert_with(|| catch::install(world));
+        if self.catching.is_none() {
+            self.catching = catch::install(world);
+        }
+        let Some(catching) = &self.catching else {
+            return;
+        };
         if running {
-            self.between_runs = None;
-            catch::forward_to(None);
+            if self.between_runs.take().is_some() {
+                catching.resume();
+            }
         } else if self.between_runs.is_none() {
             self.between_runs = Some(Vec::new());
-            catch::forward_to(Some(previous));
+            catching.forward();
         }
     }
 
+    fn take_caught(&self) -> Vec<String> {
+        self.catching.as_ref().map_or_default(catch::Catching::take)
+    }
+
     fn restore_handler(&mut self, world: &mut World) {
-        if let Some(previous) = self.previous_handler.take() {
-            catch::restore(world, previous);
+        if let Some(catching) = self.catching.take() {
+            catching.restore(world);
         }
     }
 
     /// Catches the app's panics from now until [`ScenarioPlayer::release_panics`], and from the
-    /// first call on also between runs, where they are only logged.
+    /// first call on also between runs, where the app's handler gets them and may not end the app.
     #[cfg(feature = "gallery")]
     pub(crate) fn hold_panics(&mut self, world: &mut World) {
         // Installs anew: the app may have replaced the handler, and what was caught is stale.
-        log_panics(self.between_runs.get_or_insert_default(), catch::take());
+        let stale = self.take_caught();
+        log_panics(self.between_runs.get_or_insert_default(), stale);
         self.restore_handler(world);
         self.keeps_catching = true;
         self.held = Some(Vec::new());
@@ -385,7 +393,7 @@ impl ScenarioPlayer {
     #[cfg(feature = "gallery")]
     pub(crate) fn release_panics(&mut self, world: &mut World) -> Vec<String> {
         let mut panics = self.held.take().unwrap_or_default();
-        keep_new(&mut panics, catch::take());
+        keep_new(&mut panics, self.take_caught());
         self.restore_handler(world);
         panics
     }
@@ -482,7 +490,7 @@ fn trace_point(world: &mut World) {
 }
 
 fn catching(player: Option<bevy::ecs::system::Res<ScenarioPlayer>>) -> bool {
-    player.is_some_and(|player| player.previous_handler.is_some())
+    player.is_some_and(|player| player.catching.is_some())
 }
 
 pub(crate) fn sync_error_handler(world: &mut World) {
@@ -499,10 +507,12 @@ pub(crate) fn catch_panics<T>(
     app: &mut App,
     frames: impl FnOnce(&mut App) -> T,
 ) -> (T, Vec<String>) {
-    let previous = catch::install(app.world_mut());
+    let catching = catch::install(app.world_mut());
     let value = frames(app);
-    let caught = catch::take();
-    catch::restore(app.world_mut(), previous);
+    let caught = catching.as_ref().map_or_default(catch::Catching::take);
+    if let Some(catching) = catching {
+        catching.restore(app.world_mut());
+    }
     let mut panics = Vec::new();
     keep_new(&mut panics, caught);
     (value, panics)
@@ -582,13 +592,14 @@ pub(crate) fn fail_with_panics(report: &mut ScenarioReport, panics: &[String]) {
 }
 
 fn fail_caught_errors(world: &mut World) {
-    let caught = catch::take();
-    if caught.is_empty() {
-        return;
-    }
     let Some(mut player) = world.remove_resource::<ScenarioPlayer>() else {
         return;
     };
+    let caught = player.take_caught();
+    if caught.is_empty() {
+        world.insert_resource(player);
+        return;
+    }
     if let Some(held) = player.held.as_mut() {
         keep_new(held, caught);
     } else if let Some(logged) = player.between_runs.as_mut() {
