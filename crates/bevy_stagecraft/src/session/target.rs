@@ -1,8 +1,9 @@
 //! Working out what a click landed on while recording.
 
 use bevy::{
-    ecs::{entity::Entity, world::World},
+    ecs::{entity::Entity, hierarchy::ChildOf, world::World},
     math::Vec2,
+    text::EditableText,
     ui::widget::Text,
 };
 
@@ -22,9 +23,12 @@ pub(super) fn classify(world: &World, position: Vec2) -> Target {
         .unwrap_or_else(|| Target::screen(position))
 }
 
-/// Positional roles (a slider) and non-text nodes return `None` so the click keeps its position.
+/// `None` keeps the click's position: a slider, a field that holds text, or a non-text node.
 fn clicked(world: &World, hit: Entity) -> Option<Entity> {
     let owner = widget_of(world, hit);
+    if is_in_filled_field(world, hit, owner) {
+        return None;
+    }
     let role = world
         .get_entity(owner)
         .ok()
@@ -33,4 +37,16 @@ fn clicked(world: &World, hit: Entity) -> Option<Entity> {
         Some(role) if !role.is_positional() => Some(owner),
         _ => world.get::<Text>(hit).map(|_| hit),
     }
+}
+
+fn is_in_filled_field(world: &World, hit: Entity, owner: Entity) -> bool {
+    core::iter::successors(Some(hit), |&node| {
+        let parent = world.get::<ChildOf>(node).filter(|_| node != owner);
+        parent.map(ChildOf::parent)
+    })
+    .any(|node| {
+        world
+            .get::<EditableText>(node)
+            .is_some_and(|field| !field.value().to_string().is_empty())
+    })
 }
