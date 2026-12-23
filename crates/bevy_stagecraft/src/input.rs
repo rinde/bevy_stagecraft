@@ -65,6 +65,7 @@ pub struct SyntheticInput {
     queue: VecDeque<SyntheticEvent>,
     target: Option<NormalizedRenderTarget>,
     cursor: Option<Vec2>,
+    cursor_forgotten: bool,
 }
 
 impl SyntheticInput {
@@ -151,8 +152,10 @@ impl SyntheticInput {
         self.cursor
     }
 
+    /// The next update also takes the mouse pointer off whatever it was over.
     pub const fn forget_cursor(&mut self) {
         self.cursor = None;
+        self.cursor_forgotten = true;
     }
 
     #[must_use]
@@ -169,7 +172,8 @@ impl Plugin for SyntheticInputPlugin {
         app.init_resource::<SyntheticInput>()
             .add_systems(
                 PreUpdate,
-                drain_synthetic_input
+                (forget_mouse_pointer, drain_synthetic_input)
+                    .chain()
                     .in_set(SyntheticInputSystems::Drain)
                     .before(InputSystems)
                     .before(PickingSystems::ProcessInput),
@@ -414,6 +418,21 @@ fn touch_pointer_input(
     PointerInput::new(pointer, at, action)
 }
 
+fn forget_mouse_pointer(
+    mut input: ResMut<SyntheticInput>,
+    mut pointers: Query<(&PointerId, &mut PointerLocation)>,
+) {
+    if !input.cursor_forgotten {
+        return;
+    }
+    input.cursor_forgotten = false;
+    for (id, mut pointer) in &mut pointers {
+        if *id == PointerId::Mouse {
+            pointer.location = None;
+        }
+    }
+}
+
 fn drain_synthetic_input(
     mut input: ResMut<SyntheticInput>,
     mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
@@ -425,7 +444,6 @@ fn drain_synthetic_input(
     mut touches: MessageWriter<TouchInput>,
     mut pointer_inputs: MessageWriter<PointerInput>,
     mut commands: Commands,
-    mut last_position: Local<Vec2>,
     mut touch_positions: Local<BTreeMap<u64, Vec2>>,
 ) {
     if input.queue.is_empty() {
@@ -454,9 +472,7 @@ fn drain_synthetic_input(
         };
         match event {
             SyntheticEvent::MoveCursor(position) => {
-                // Not `last_position`: it outlives `forget_cursor`, so a replay would differ.
                 let delta = position - input.cursor.unwrap_or_default();
-                *last_position = position;
                 input.cursor = Some(position);
                 window.set_cursor_position(Some(position));
                 cursor_moved.write(CursorMoved {
@@ -480,7 +496,7 @@ fn drain_synthetic_input(
                 if let Some(pointer_button) = pointer_button(button) {
                     pointer_inputs.write(PointerInput::new(
                         PointerId::Mouse,
-                        location(*last_position),
+                        location(input.cursor.unwrap_or_default()),
                         button_action(pointer_button, state),
                     ));
                 }
@@ -495,7 +511,7 @@ fn drain_synthetic_input(
                 });
                 pointer_inputs.write(PointerInput::new(
                     PointerId::Mouse,
-                    location(*last_position),
+                    location(input.cursor.unwrap_or_default()),
                     PointerAction::Scroll {
                         unit,
                         x,
