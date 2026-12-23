@@ -163,6 +163,8 @@ pub fn restart_the_app_button() -> Scenario {
         .expect_check(Check::resource::<Count>(".0").eq(1_u32))
 }
 
+pub const FORM: usize = 3;
+
 pub fn gallery() -> Gallery {
     Gallery::new()
         .group(

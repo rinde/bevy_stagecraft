@@ -299,6 +299,53 @@ fn a_move_queued_right_after_forgetting_the_cursor_is_hovered() {
 }
 
 #[test]
+fn events_queued_before_forgetting_the_cursor_keep_its_position() {
+    let mut app = ui_app();
+    app.init_resource::<PointerPositions>().add_systems(
+        Update,
+        |mut inputs: MessageReader<PointerInput>, mut positions: ResMut<PointerPositions>| {
+            positions
+                .0
+                .extend(inputs.read().map(|input| input.location.position));
+        },
+    );
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    app.world_mut().resource_mut::<PointerPositions>().0.clear();
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.release_button(MouseButton::Left);
+    input.forget_cursor();
+    assert_eq!(input.cursor(), None);
+    settle(&mut app);
+    assert_eq!(
+        app.world().resource::<PointerPositions>().0,
+        [BUTTON_CENTER]
+    );
+    assert_eq!(app.world().resource::<SyntheticInput>().cursor(), None);
+}
+
+#[test]
+fn a_move_queued_before_forgetting_the_cursor_is_forgotten_too() {
+    let mut app = ui_app();
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.move_cursor(BUTTON_CENTER);
+    input.forget_cursor();
+    settle(&mut app);
+    assert_eq!(app.world().resource::<SyntheticInput>().cursor(), None);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .click(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Activations>().0, 0);
+}
+
+#[test]
 fn a_wheel_turn_over_a_scroll_area_scrolls_it() {
     let mut app = ui_app();
     app.world_mut()
