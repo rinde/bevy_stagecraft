@@ -153,8 +153,10 @@ fn claim_directory(folder: &Path, scenario: &str) -> Result<(), String> {
     } else {
         Err(format!(
             "the baseline directory {} belongs to the scenario `{existing}`, and `{scenario}` \
-             would share it: rename one of them so their names differ in letters or digits",
-            folder.display()
+             would share it: rename one of them so their names differ in letters or digits, or, \
+             if you renamed `{existing}` to `{scenario}`, write `{scenario}` into `{}`",
+            folder.display(),
+            owner.display()
         ))
     }
 }
@@ -1308,23 +1310,25 @@ mod flow {
     }
 
     fn home_screen(dir: &Path) -> Scenario {
-        Scenario::new("Home screen")
-            .with_base_dir(dir)
-            .setup(|world| {
-                world.spawn(Camera2d);
-                world.spawn((
-                    Name::new("Bar"),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(10),
-                        top: px(20),
-                        width: px(30),
-                        height: px(40),
-                        ..Node::default()
-                    },
-                    BackgroundColor(Color::WHITE),
-                ));
-            })
+        home_screen_named("Home screen", dir)
+    }
+
+    fn home_screen_named(name: &str, dir: &Path) -> Scenario {
+        Scenario::new(name).with_base_dir(dir).setup(|world| {
+            world.spawn(Camera2d);
+            world.spawn((
+                Name::new("Bar"),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(10),
+                    top: px(20),
+                    width: px(30),
+                    height: px(40),
+                    ..Node::default()
+                },
+                BackgroundColor(Color::WHITE),
+            ));
+        })
     }
 
     fn run_scenario(
@@ -1397,6 +1401,33 @@ mod flow {
         assert!(pictures.advance().is_none(), "the late one is not taken");
         pictures.deliver(current, picture(2));
         assert_eq!(pictures.advance(), Some(picture(2)));
+    }
+
+    #[test]
+    fn a_renamed_scenario_passes_with_its_old_baselines_after_doing_what_the_message_says() {
+        const RENAMED: &str = "Home Screen";
+        let dir = directory("renamed");
+        let check = Check::screenshot("home");
+        run(&dir, &check, SETTLED, false);
+        let renamed = home_screen_named(RENAMED, &dir).expect_check(check);
+        let refused = run_scenario(&renamed, SETTLED, None, false);
+        let message = refused.failures().join("\n");
+        let (_, owner) = message
+            .split_once(&format!("write `{RENAMED}` into `"))
+            .unwrap_or_default();
+        let (owner, _) = owner.split_once('`').unwrap_or_default();
+        assert_eq!(
+            Path::new(owner),
+            dir.join("home-screen/.scenario"),
+            "{message}"
+        );
+        assert!(fs::write(owner, RENAMED).is_ok());
+        let report = run_scenario(&renamed, SETTLED, None, false);
+        assert!(report.passed(), "{:?}", report.failures());
+        assert!(matches!(
+            report.screenshots.first().map(|record| &record.result),
+            Some(ScreenshotResult::Matched)
+        ));
     }
 
     #[test]
