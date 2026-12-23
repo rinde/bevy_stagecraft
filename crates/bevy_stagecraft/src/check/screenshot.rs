@@ -292,7 +292,8 @@ pub(crate) struct Pictures {
     /// stopped scenario is not taken for the next one's.
     token: u32,
     waited: u32,
-    judgements: Vec<(Check, Judgement)>,
+    /// Per screenshot and whether it is inside a [`Check::Not`].
+    judgements: Vec<(Check, bool, Judgement)>,
     /// Not yet in the report, each with the index of the check it is from.
     found: Vec<(usize, Finding)>,
     /// Names whose record and pictures stay: a check settled on their mismatch.
@@ -393,10 +394,25 @@ pub(crate) enum Readiness {
     Ready(Vec<bool>),
 }
 
+/// Each screenshot in `check`, and whether it is inside a [`Check::Not`].
+fn screenshots(check: &Check) -> Vec<(&Check, bool)> {
+    let mut found = Vec::new();
+    let mut stack = vec![(check, false)];
+    while let Some((check, negated)) = stack.pop() {
+        if matches!(check, Check::Screenshot { .. }) {
+            found.push((check, negated));
+        }
+        let negated = negated || matches!(check, Check::Not(_));
+        stack.extend(check.children().iter().rev().map(|inner| (inner, negated)));
+    }
+    found
+}
+
 /// A baseline written inside [`Check::Within`] is the picture of the last frame
 /// of the wait, so the check is not asked before then.
 fn holds_back(check: &Check, waited: u32, within: u16, folder: &Path, update: bool) -> bool {
     match check {
+        Check::Not(_) => false,
         Check::Within(frames, inner) => {
             holds_back(inner, waited, within.max(*frames), folder, update)
         }
@@ -452,8 +468,8 @@ pub(crate) fn prepare(
     let mut found = Vec::new();
     let asked = checks.iter().zip(&held).enumerate();
     let asked = asked.filter(|(_, (_, held))| !**held);
-    for (index, part) in
-        asked.flat_map(|(index, (check, _))| check.parts().into_iter().map(move |p| (index, p)))
+    for (index, (part, negated)) in asked
+        .flat_map(|(index, (check, _))| screenshots(check).into_iter().map(move |s| (index, s)))
     {
         let Check::Screenshot {
             name,
@@ -478,9 +494,11 @@ pub(crate) fn prepare(
                     of.as_ref(),
                     *tolerance,
                     &folder,
-                    update,
+                    Mode { update, negated },
                 );
                 match finding {
+                    // Or its expected mismatch would hide that the baseline was updated.
+                    Some(_) if update && negated => {}
                     // At once, for `is_created` to see it.
                     Some(Finding { record, .. }) if record.result == ScreenshotResult::Created => {
                         put(records, record);
@@ -492,7 +510,7 @@ pub(crate) fn prepare(
             }
             Err(message) => Judgement::Broken(message.clone()),
         };
-        judgements.push((part.clone(), judgement));
+        judgements.push((part.clone(), negated, judgement));
     }
     if let Some(mut pictures) = world.get_resource_mut::<Pictures>() {
         pictures.judgements = judgements;
@@ -587,7 +605,7 @@ fn write_diagnostics(
     Ok(())
 }
 
-pub(super) fn verdict(world: &World, check: &Check) -> Verdict {
+pub(super) fn verdict(world: &World, check: &Check, negated: bool) -> Verdict {
     let Some(pictures) = world.get_resource::<Pictures>() else {
         return Verdict::Unavailable(
             "a screenshot needs the renderer, which only the recorder has (feature `record`)"
@@ -597,11 +615,11 @@ pub(super) fn verdict(world: &World, check: &Check) -> Verdict {
     match pictures
         .judgements
         .iter()
-        .find(|(judged, _)| judged == check)
+        .find(|(judged, under_not, _)| judged == check && *under_not == negated)
     {
-        Some((_, Judgement::Holds)) => Verdict::Holds,
-        Some((_, Judgement::Fails(message))) => Verdict::Fails(message.clone()),
-        Some((_, Judgement::Broken(message))) => Verdict::Broken(message.clone()),
+        Some((.., Judgement::Holds)) => Verdict::Holds,
+        Some((.., Judgement::Fails(message))) => Verdict::Fails(message.clone()),
+        Some((.., Judgement::Broken(message))) => Verdict::Broken(message.clone()),
         None => Verdict::Broken("no picture was taken for this check".into()),
     }
 }
@@ -639,6 +657,13 @@ fn bounds(transform: Affine2, size: Vec2) -> (UVec2, UVec2) {
     )
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct Mode {
+    update: bool,
+    /// Inside a [`Check::Not`], which never writes a baseline.
+    negated: bool,
+}
+
 fn judge(
     world: &World,
     picture: &Picture,
@@ -646,7 +671,7 @@ fn judge(
     of: Option<&Target>,
     tolerance: Tolerance,
     folder: &Path,
-    update: bool,
+    mode: Mode,
 ) -> (Judgement, Option<Finding>) {
     if let Some(problem) = name_problem(name).or_else(|| tolerance.problem()) {
         return (Judgement::Broken(problem), None);
@@ -681,7 +706,7 @@ fn judge(
         picture
     };
     let baseline = folder.join(format!("{name}.png"));
-    let outcome = compare(actual, name, &baseline, tolerance, update);
+    let outcome = compare(actual, name, &baseline, tolerance, mode);
     let finding = |result, pictures| Finding {
         record: ScreenshotRecord {
             name: name.to_owned(),
@@ -751,14 +776,21 @@ fn compare(
     name: &str,
     baseline: &Path,
     tolerance: Tolerance,
-    update: bool,
+    mode: Mode,
 ) -> Result<Compared, String> {
     let (actual_path, diff_path) = diagnostic_paths(baseline, name);
-    if update {
+    if mode.update && !mode.negated {
         write_png(baseline, actual)?;
         return Ok(Compared::Updated);
     }
     if !baseline.exists() {
+        if mode.negated {
+            return Err(format!(
+                "there is no baseline `{}`, and a screenshot inside `Not` never writes one: \
+                 record it with a check outside `Not`",
+                baseline.display()
+            ));
+        }
         write_png(baseline, actual)?;
         return Ok(Compared::Created);
     }
@@ -953,7 +985,7 @@ mod tests {
             Some(&Target::name("lens")),
             Tolerance::default(),
             Path::new("unused"),
-            false,
+            Mode::default(),
         );
         assert!(
             matches!(&judgement, Judgement::Broken(message) if message.ends_with("not a UI node")),
@@ -1197,7 +1229,7 @@ mod flow {
     };
 
     use super::*;
-    use crate::{Scenario, player::ScenarioSystems};
+    use crate::{Scenario, Step, player::ScenarioSystems};
 
     /// Frames after which the UI has settled: past the first picture, well
     /// within the waits below.
@@ -1268,7 +1300,15 @@ mod flow {
         settled: Option<[u8; 4]>,
         update: bool,
     ) -> crate::ScenarioReport {
-        let mut scenario = Scenario::new("Home screen")
+        let mut scenario = home_screen(dir);
+        for check in checks {
+            scenario = scenario.expect_check(check.clone());
+        }
+        run_scenario(&scenario, color, settled, update)
+    }
+
+    fn home_screen(dir: &Path) -> Scenario {
+        Scenario::new("Home screen")
             .with_base_dir(dir)
             .setup(|world| {
                 world.spawn(Camera2d);
@@ -1284,10 +1324,15 @@ mod flow {
                     },
                     BackgroundColor(Color::WHITE),
                 ));
-            });
-        for check in checks {
-            scenario = scenario.expect_check(check.clone());
-        }
+            })
+    }
+
+    fn run_scenario(
+        scenario: &Scenario,
+        color: [u8; 4],
+        settled: Option<[u8; 4]>,
+        update: bool,
+    ) -> crate::ScenarioReport {
         let mut app: App = scenario.headless_app();
         app.init_resource::<Pictures>()
             .insert_resource(ScreenshotSettings { update })
@@ -1377,7 +1422,6 @@ mod flow {
     fn a_missing_baseline_fails_inside_wrappers() {
         let wrapped = [
             ("within", Check::within(5, Check::screenshot("home"))),
-            ("not", !Check::screenshot("home")),
             (
                 "any",
                 Check::any([Check::screenshot("home"), !Check::shows("absent")]),
@@ -1652,6 +1696,77 @@ mod flow {
         assert!(matched.passed(), "{:?}", matched.failures());
     }
 
+    #[test]
+    fn a_screenshot_inside_not_never_writes_a_missing_baseline() {
+        let home = || Check::screenshot("home");
+        let wrapped = [
+            ("not", !home()),
+            ("twice", !!home()),
+            ("all", !Check::all([home()])),
+            ("within-outside", Check::within(WAIT, !home())),
+            ("within-inside", !Check::within(WAIT, home())),
+        ];
+        for update in [false, true] {
+            for (test, check) in &wrapped {
+                let dir = directory(&format!("not-missing-{test}-{update}"));
+                let report = run(&dir, check, SETTLED, update);
+                assert!(
+                    matches!(
+                        report.checks.first().map(|check| &check.outcome),
+                        Some(Outcome::Fail(message))
+                            if message.contains("inside `Not` never writes one")
+                    ),
+                    "{check}, update {update}: {:?}",
+                    report.checks
+                );
+                assert!(!dir.join("home-screen/home.png").exists(), "{check}");
+                assert!(report.screenshots.is_empty(), "{:?}", report.screenshots);
+            }
+        }
+    }
+
+    #[test]
+    fn updating_saves_the_picture_outside_not_only() {
+        let home = || Check::screenshot("home");
+        for (test, before) in [("unchanged", UNSETTLED), ("changed", [1, 2, 3, 255])] {
+            let dir = directory(&format!("not-update-{test}"));
+            run(&dir, &home(), before, false);
+            let scenario = home_screen(&dir)
+                .step(Step::check(home()))
+                .step(Step::wait(WAIT))
+                .step(Step::check(!home()));
+            let report = run_scenario(&scenario, UNSETTLED, Some(SETTLED), true);
+            assert!(report.passed(), "{test}: {:?}", report.failures());
+            assert_eq!(
+                first_pixel(&dir.join("home-screen/home.png")),
+                Some(UNSETTLED),
+                "{test}"
+            );
+            assert_eq!(
+                report
+                    .screenshots
+                    .iter()
+                    .map(|record| &record.result)
+                    .collect::<Vec<_>>(),
+                vec![&ScreenshotResult::Updated],
+                "{test}"
+            );
+        }
+    }
+
+    #[test]
+    fn expectations_inside_and_outside_not_are_judged_apart() {
+        let home = || Check::screenshot("home");
+        let dir = directory("not-together");
+        run(&dir, &home(), UNSETTLED, false);
+        let report = run_all(&dir, &[!home(), home()], SETTLED, true);
+        assert!(report.passed(), "{:?}", report.failures());
+        assert_eq!(
+            first_pixel(&dir.join("home-screen/home.png")),
+            Some(SETTLED)
+        );
+    }
+
     fn first_pixel(path: &Path) -> Option<[u8; 4]> {
         let picture = png::decode(&fs::read(path).ok()?).ok()?;
         picture.pixel(0, 0)?.try_into().ok()
@@ -1666,7 +1781,6 @@ mod flow {
                 "nested",
                 Check::within(WAIT, Check::within(0, screenshot())),
             ),
-            ("not", Check::within(WAIT, !screenshot())),
             (
                 "any",
                 Check::within(WAIT, Check::any([screenshot(), !Check::shows("absent")])),

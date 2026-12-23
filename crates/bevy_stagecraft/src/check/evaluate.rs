@@ -29,7 +29,7 @@ impl Check {
         captures: &CapturedValues,
         waited: u32,
     ) -> Option<Outcome> {
-        match self.verdict(world, captures, waited, Detail::Full) {
+        match self.verdict(world, captures, waited, Detail::Full, false) {
             Verdict::Holds => Some(Outcome::Pass),
             Verdict::Fails(message) | Verdict::Broken(message) => Some(Outcome::Fail(message)),
             Verdict::Pending(_) => None,
@@ -43,9 +43,10 @@ impl Check {
         captures: &CapturedValues,
         waited: u32,
         detail: Detail,
+        negated: bool,
     ) -> Verdict {
         match self {
-            Self::Not(inner) => match inner.verdict(world, captures, waited, detail) {
+            Self::Not(inner) => match inner.verdict(world, captures, waited, detail, true) {
                 Verdict::Holds => Verdict::Fails(format!("{inner} holds, but should not")),
                 Verdict::Fails(_) => Verdict::Holds,
                 other => other,
@@ -53,7 +54,7 @@ impl Check {
             Self::All(checks) => {
                 let verdicts: Vec<Verdict> = checks
                     .iter()
-                    .map(|check| check.verdict(world, captures, waited, detail))
+                    .map(|check| check.verdict(world, captures, waited, detail, negated))
                     .collect();
                 first_broken(&verdicts)
                     .or_else(|| verdicts.iter().find(|v| matches!(v, Verdict::Fails(_))))
@@ -69,7 +70,7 @@ impl Check {
             Self::Any(checks) => {
                 let verdicts: Vec<Verdict> = checks
                     .iter()
-                    .map(|check| check.verdict(world, captures, waited, detail))
+                    .map(|check| check.verdict(world, captures, waited, detail, negated))
                     .collect();
                 if let Some(broken) = first_broken(&verdicts) {
                     return broken.clone();
@@ -97,7 +98,7 @@ impl Check {
                 let waits = waited < u32::from(*frames);
                 // Nothing shows the message of a check that still waits.
                 let detail = if waits { Detail::Omitted } else { detail };
-                match inner.verdict(world, captures, waited, detail) {
+                match inner.verdict(world, captures, waited, detail, negated) {
                     Verdict::Fails(message) if waits => Verdict::Pending(message),
                     Verdict::Fails(message) => {
                         Verdict::Fails(format!("{message} (still after {frames} frames)"))
@@ -105,7 +106,7 @@ impl Check {
                     other => other,
                 }
             }
-            screen @ Self::Screenshot { .. } => screenshot::verdict(world, screen),
+            screen @ Self::Screenshot { .. } => screenshot::verdict(world, screen, negated),
             leaf @ (Self::App(_)
             | Self::Shows(_)
             | Self::Hovered(_)

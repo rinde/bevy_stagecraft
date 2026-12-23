@@ -112,9 +112,10 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   it, so nothing moves, but if two scenarios were already sharing one, give them
   distinct names and move or regenerate the baselines
   (`RIN_UPDATE_SNAPSHOTS=1`).
-- A missing baseline fails the first time, inside `Within`, `Not` and `Any`
-  too, and is written, for you to look at, commit and run again. Later checks
-  of that name in the same run fail too, and the report keeps it as new.
+- A missing baseline fails the first time, inside `Within` and `Any` too, and
+  is written (but see `Not` below), for you to look at, commit and run again.
+  Later checks of that name in the same run fail too, and the report keeps it
+  as new.
 - A baseline written inside `Within(n, ..)` (missing, or being updated) is the
   picture of the last frame of the wait: the check is not asked before then, so
   such a run takes all `n` frames even if it would have held earlier. To
@@ -134,6 +135,9 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   stay those of the mismatch. One that `Within` waits out is not kept.
 - `RIN_UPDATE_SNAPSHOTS=1` (or inserting `ScreenshotSettings { update: true }`)
   rewrites every baseline with the picture taken, and the check passes.
+- A `Screenshot` anywhere inside `Not` never writes a baseline: it is compared
+  with the file on disk, also when updating, and fails if there is none. An
+  update run does not list that comparison in the report.
 - The overlay (cursor, caption, pick outlines) is hidden from the picture.
 
 Pixels need the renderer, so only the recorder (feature `record`: the
