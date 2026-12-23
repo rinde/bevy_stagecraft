@@ -1,14 +1,15 @@
 use core::time::Duration;
-use std::thread;
+use std::{thread, time::Instant};
 
 use crate::support::*;
 use bevy::{prelude::*, time::TimeUpdateStrategy, ui::px, ui_widgets::Activate};
 use bevy_stagecraft::{
     Check, FRAME_STEP, Gallery, GalleryAction, GalleryPlugin, GalleryState, Scenario, Speed, Step,
-    Target, player::ScenarioReport,
+    Target, gallery::GalleryPhase, player::ScenarioReport,
 };
 
-const OWN_STEP: Duration = Duration::from_millis(5);
+// Longer than a frame, so that each update plays one.
+const OWN_STEP: Duration = Duration::from_millis(20);
 
 #[derive(Resource)]
 struct ClickedAt(Duration);
@@ -276,4 +277,76 @@ fn pausing_the_script_does_not_split_a_double_click() {
     ask(&mut app, GalleryAction::TogglePlay);
     run_until(&mut app, 100, finished);
     assert_eq!(click_counts(&app), [1, 2]);
+}
+
+/// Script frames of one second of updates, each as long as `update` says.
+fn frames_in_a_second(update: Duration, updates: usize, speed: Speed) -> u32 {
+    let scenario = Scenario::new("long wait")
+        .setup(spawn_app)
+        .steps([Step::wait(1000)]);
+    let mut app =
+        app_with(GalleryPlugin::new(Gallery::new().group("All", [scenario])).with_reset(reset_app));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(update));
+    ask(&mut app, GalleryAction::SetSpeed(speed));
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| {
+        world.resource::<GalleryState>().phase() == GalleryPhase::Running
+    });
+    // The first update of a run has only one frame it is sure may play.
+    app.update();
+    let before = frames(app.world());
+    for _ in 0..updates {
+        app.update();
+    }
+    frames(app.world()) - before
+}
+
+#[test]
+fn the_script_plays_at_the_same_pace_whatever_the_update_rate() {
+    // Rounded up, so that the updates add up to at least a second.
+    let fast = Duration::from_nanos(6_944_445);
+    let slow = Duration::from_nanos(33_333_334);
+    for (speed, at_fast, at_slow) in [
+        (Speed::Quarter, 15, 15),
+        (Speed::Half, 30, 30),
+        (Speed::Normal, 60, 30),
+        (Speed::Double, 120, 60),
+    ] {
+        let label = speed.label();
+        assert_eq!(
+            frames_in_a_second(fast, 144, speed),
+            at_fast,
+            "{label} fast"
+        );
+        assert_eq!(frames_in_a_second(slow, 30, speed), at_slow, "{label} slow");
+    }
+}
+
+#[test]
+fn on_the_wall_clock_an_update_plays_a_frame_only_once_one_is_due() {
+    let scenario = Scenario::new("long wait")
+        .setup(spawn_app)
+        .steps([Step::wait(1000)]);
+    let mut app =
+        app_with(GalleryPlugin::new(Gallery::new().group("All", [scenario])).with_reset(reset_app));
+    app.insert_resource(TimeUpdateStrategy::Automatic);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| {
+        world.resource::<GalleryState>().phase() == GalleryPhase::Running
+    });
+
+    let (before, start) = (frames(app.world()), Instant::now());
+    for _ in 0..200 {
+        app.update();
+    }
+    let due = start.elapsed().as_nanos() / FRAME_STEP.as_nanos() + 1;
+    assert!(u128::from(frames(app.world()) - before) <= due);
+
+    app.add_systems(Last, || thread::sleep(Duration::from_millis(20)));
+    app.update();
+    let before = frames(app.world());
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!(frames(app.world()) - before, 10);
 }

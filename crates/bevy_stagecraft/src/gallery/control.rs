@@ -301,7 +301,6 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict 
         state
             .results
             .insert((index, state.variant), ScenarioResult::Skipped);
-        state.tick = 0;
         state.setup = Ok(());
         state.status = disabled.map_or_else(
             || format!("Skipped: {} does not run in this variant", scenario.name()),
@@ -333,7 +332,6 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict 
         phase: RunPhase::Settling(SETTLE_UPDATES),
         drive: Drive::Playing,
     };
-    state.tick = 0;
     state.clock_ahead = false;
     state.status = match (&setup, view) {
         (Err(error), _) => format!("Setup failed: {error}"),
@@ -590,7 +588,6 @@ fn clear(world: &mut World, state: &mut GalleryState) {
     }
     world.insert_resource(ScenarioReport::default());
     state.run = Run::None;
-    state.tick = 0;
     state.setup = Ok(());
 }
 
@@ -942,9 +939,8 @@ fn start(world: &mut World, state: &mut GalleryState) {
 }
 
 fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
-    state.tick = state.tick.wrapping_add(1);
     let player = world.get_resource::<ScenarioPlayer>();
-    let frames = state.frames_due(state.tick, player);
+    let frames = state.frames_due(player);
     let halts = player.is_some_and(ScenarioPlayer::halts_next);
     let counted = |world: &World| world.get_resource::<ScenarioReport>().map(|r| r.frames);
     let before = counted(world);
