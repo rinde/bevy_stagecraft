@@ -78,6 +78,10 @@ features = ["debug"]
 name = "ron_scenarios"
 harness = false
 
+[[test]]
+name = "ron_runner"
+harness = false
+
 [lints]
 workspace = true
 
