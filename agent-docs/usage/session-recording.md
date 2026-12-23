@@ -14,7 +14,8 @@ command-line flag is a system that calls one of them (see the example's
 
 On stop the log becomes steps: runs of moves become `Glide`s along a path
 simplified with Ramer-Douglas-Peucker (3 px by default), a press and release in
-place is a `Click`, a straight press, move and release is a `Drag`, a click is
+place is a `Click`, a straight press, move and release is a `Drag` (`Press`,
+`Glide`, `Release` if released within 2 frames of the press), a click is
 named by the sturdiest target for the widget under it (a test id
 `Component(..)`, then `Role(..)` with its label, then `Text(..)`, then
 `Name(..)`; the same ranking as pick mode, `target_alternatives`), idle time

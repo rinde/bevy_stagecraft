@@ -172,6 +172,34 @@ fn a_straight_press_move_release_is_a_drag() {
 }
 
 #[test]
+fn a_very_short_straight_drag_is_spelt_out_so_it_does_not_play_longer_than_needed() {
+    let from = Target::screen(Vec2::new(10.0, 10.0));
+    let to = Target::screen(Vec2::new(110.0, 10.0));
+    // A press, a move and a release are a frame each, so 3 frames is the least a drag can take.
+    for (held, takes) in [(0, 3), (1, 3), (2, 3), (3, 4), (4, 5)] {
+        let events = [
+            button(10, ButtonState::Pressed, 10.0, 10.0, from.clone()),
+            button(10 + held, ButtonState::Released, 110.0, 10.0, to.clone()),
+        ];
+        let steps = convert(&events);
+        let release_end = steps
+            .iter()
+            .rposition(|step| !matches!(step, Step::Wait(_)))
+            .unwrap();
+        assert_eq!(
+            played_frames(steps.get(..=release_end).unwrap()),
+            10 + takes,
+            "released after {held} frames: {steps:?}"
+        );
+        assert_eq!(
+            steps.iter().any(|step| matches!(step, Step::Drag { .. })),
+            held >= 3,
+            "released after {held} frames: {steps:?}"
+        );
+    }
+}
+
+#[test]
 fn a_bent_drag_is_spelt_out_so_the_bend_is_kept() {
     let mut events = vec![
         moved(0, 0.0, 0.0),

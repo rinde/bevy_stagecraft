@@ -434,14 +434,21 @@ impl Emitter {
             && simplify(&path, self.options.path_tolerance).len() <= 2
         {
             self.wait_until(frame);
-            // `held` starts at the press, one frame into the `Drag`, which moves there first.
-            let frames = held.saturating_sub(Step::DRAG_OVERHEAD - 1).max(1);
-            self.emit_drag(
-                button,
-                (target, position),
-                (release_target, *release_position),
-                frames,
-            );
+            // A shorter gesture would play longer as a `Drag` than recorded, so it is spelled out.
+            if held < Step::DRAG_OVERHEAD {
+                self.emit(Step::Press(button));
+                self.emit_glide(release_target.clone(), *release_position, 1);
+                self.emit(Step::Release(button));
+            } else {
+                // `held` starts at the press, one frame into the `Drag`, which moves there first.
+                let frames = held - (Step::DRAG_OVERHEAD - 1);
+                self.emit_drag(
+                    button,
+                    (target, position),
+                    (release_target, *release_position),
+                    frames,
+                );
+            }
             self.pointer = Some(*release_position);
         } else {
             self.wait_until(frame);
