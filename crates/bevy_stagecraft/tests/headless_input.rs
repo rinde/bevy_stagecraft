@@ -11,6 +11,7 @@ use bevy::{
         keyboard::KeyCode,
         mouse::{MouseButton, MouseScrollUnit},
     },
+    picking::pointer::PointerInput,
     prelude::*,
     ui::{ScrollPosition, px},
     ui_widgets::{Activate, Button, ScrollArea},
@@ -124,6 +125,76 @@ fn a_synthetic_click_beside_the_button_does_nothing() {
         .release_button(MouseButton::Left);
     settle(&mut app);
     assert_eq!(app.world().resource::<Activations>().0, 0);
+}
+
+#[derive(Resource, Default)]
+struct PointerPositions(Vec<Vec2>);
+
+#[test]
+fn a_press_and_a_scroll_after_forgetting_the_cursor_are_at_the_origin() {
+    let mut app = ui_app();
+    app.init_resource::<PointerPositions>().add_systems(
+        Update,
+        |mut inputs: MessageReader<PointerInput>, mut positions: ResMut<PointerPositions>| {
+            positions
+                .0
+                .extend(inputs.read().map(|input| input.location.position));
+        },
+    );
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut().resource_mut::<PointerPositions>().0.clear();
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.forget_cursor();
+    input.press_button(MouseButton::Left);
+    input.scroll(MouseScrollUnit::Pixel, 0.0, -40.0);
+    settle(&mut app);
+    assert_eq!(
+        app.world().resource::<PointerPositions>().0,
+        [Vec2::ZERO, Vec2::ZERO]
+    );
+}
+
+#[test]
+fn a_click_after_forgetting_the_cursor_misses_what_was_under_it() {
+    let mut app = ui_app();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .forget_cursor();
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .release_button(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Activations>().0, 0);
+}
+
+#[test]
+fn a_move_queued_right_after_forgetting_the_cursor_is_hovered() {
+    let mut app = ui_app();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(SCROLL_CENTER);
+    settle(&mut app);
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.forget_cursor();
+    input.move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .click(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Activations>().0, 1);
 }
 
 #[test]
