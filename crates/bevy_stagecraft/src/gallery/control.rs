@@ -295,7 +295,7 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict 
             .results
             .insert((index, state.variant), ScenarioResult::Skipped);
         state.tick = 0;
-        state.setup = Ok(false);
+        state.setup = Ok(());
         state.status = disabled.map_or_else(
             || format!("Skipped: {} does not run in this variant", scenario.name()),
             |disabled| format!("Not run: {} ({})", scenario.name(), disabled.describe()),
@@ -311,8 +311,8 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict 
         |problem| Err(problem.to_string()),
     );
     let view = match &setup {
-        Ok(_) => scenario.run_view(world),
-        Err(_) => Ok(false),
+        Ok(()) => scenario.run_view(world),
+        Err(_) => Ok(()),
     };
     world.insert_resource(ScenarioReport {
         name: scenario.name().into(),
@@ -326,8 +326,8 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict 
     state.tick = 0;
     state.status = match (&setup, view) {
         (Err(error), _) => format!("Setup failed: {error}"),
-        (Ok(_), Err(error)) => format!("View failed: {error}"),
-        (Ok(_), Ok(_)) => String::new(),
+        (Ok(()), Err(error)) => format!("View failed: {error}"),
+        (Ok(()), Ok(())) => String::new(),
     };
     state.setup = setup;
     Verdict::Accepted
@@ -537,7 +537,7 @@ fn clear(world: &mut World, state: &mut GalleryState) {
     world.insert_resource(ScenarioReport::default());
     state.run = Run::None;
     state.tick = 0;
-    state.setup = Ok(false);
+    state.setup = Ok(());
 }
 
 /// Accepted once the world is emptied, whether or not the recording starts.
