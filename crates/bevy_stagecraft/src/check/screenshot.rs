@@ -921,7 +921,7 @@ mod png {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{HeadlessPlugins, targets::Target};
+    use crate::{HeadlessPlugins, targets::Target, test_dir::TestDir};
     use bevy::{
         prelude::*,
         ui::{UiTransform, px},
@@ -1131,10 +1131,8 @@ mod tests {
         assert_eq!(directory_name("???"), "scenario");
     }
 
-    fn scratch(test: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("rin-claims-{}-{test}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        path
+    fn scratch(test: &str) -> TestDir {
+        TestDir::new(&format!("claims-{test}"))
     }
 
     #[test]
@@ -1149,7 +1147,6 @@ mod tests {
             refused.contains("`A B`") && refused.contains("`A-B`"),
             "{refused}"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1158,7 +1155,6 @@ mod tests {
         let folder = dir.join(directory_name("Home [dark mode]"));
         assert!(claim_directory(&folder, "Home [dark mode]").is_ok());
         assert!(claim_directory(&folder, "Home [dark-mode]").is_err());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1169,7 +1165,6 @@ mod tests {
         assert!(fs::write(folder.join("home.png"), b"x").is_ok());
         assert!(claim_directory(&folder, "Home").is_ok());
         assert!(claim_directory(&folder, "HOME").is_err());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1239,7 +1234,7 @@ mod flow {
     };
 
     use super::*;
-    use crate::{Scenario, Step, player::ScenarioSystems};
+    use crate::{Scenario, Step, player::ScenarioSystems, test_dir::TestDir};
 
     /// Frames after which the UI has settled: past the first picture, well
     /// within the waits below.
@@ -1279,11 +1274,8 @@ mod flow {
         }
     }
 
-    fn directory(test: &str) -> PathBuf {
-        let path =
-            std::env::temp_dir().join(format!("rin-screenshots-{}-{test}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        path
+    fn directory(test: &str) -> TestDir {
+        TestDir::new(&format!("screenshots-{test}"))
     }
 
     fn run(dir: &Path, check: &Check, color: [u8; 4], update: bool) -> crate::ScenarioReport {
