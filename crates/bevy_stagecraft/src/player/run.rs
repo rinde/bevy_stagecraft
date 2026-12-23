@@ -8,12 +8,12 @@ use bevy::{
 };
 
 use super::{
-    ExternallyDriven, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, catch_panics,
-    sync_error_handler, with_panics,
+    ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, catch_panics, sync_error_handler,
+    with_panics,
 };
 use crate::{
     check::suggest::NoiseFilter,
-    headless::HeadlessPlugins,
+    headless::{ExternallyDriven, HeadlessPlugins},
     scenario::{Scenario, restore_rem_size},
     script::check_scale_factor,
     trace::ScenarioTrace,

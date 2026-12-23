@@ -15,7 +15,7 @@ setup and view closures a Rust author adds, which run after the data ones and
 never reach a file.
 
 The app's own parts are values of one reflected enum per extension point (see
-`extension` and `check::app`). Bevy's automatic type registration finds them;
+`extension` and `extension::check`). Bevy's automatic type registration finds them;
 nothing is registered or looked up by name. A file keeps such a value as raw
 RON (`AppValue`) until it loads, then reads it with
 `TypedReflectDeserializer` against the app's type. A wrong variant or field
@@ -23,7 +23,7 @@ is a load error naming where, never a failure mid-run.
 
 ## Load time and run time
 
-The same lookups serve two moments (`check::reflect`). At load, only type
+The same lookups serve two moments (`type_lookup`, `check::reflect`). At load, only type
 information is at hand (the `Registry`), and `Scenario::from_script` rejects
 whatever cannot be read: unknown types, fields, values, captured names used
 before they are taken, wrappers around steps that cannot wait, variants that

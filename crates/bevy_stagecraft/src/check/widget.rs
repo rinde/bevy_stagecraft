@@ -2,13 +2,12 @@
 //! components Bevy's own widgets and `bevy_ui` keep.
 
 use crate::{
-    probe::{describe_entity, is_within, node_text, unseen},
+    probe::{describe_entity, is_within, unseen},
     targets::{Detail, Lookup, Target, locate_with, painted_topmost},
 };
 use bevy::{
-    ecs::{entity::Entity, hierarchy::ChildOf, hierarchy::Children, world::World},
+    ecs::{entity::Entity, hierarchy::ChildOf, world::World},
     input_focus::InputFocus,
-    text::{EditableText, InlineBox, TextSpan},
     ui::{Checkable, Checked, InteractionDisabled, Pressed, Selectable, Selected, widget::Text},
     ui_widgets::{Button, MenuButton, MenuItem, SelectedTab, Slider, Tab, TextInput},
 };
@@ -138,63 +137,4 @@ fn visible(world: &World, widget: Entity, label: &str) -> Result<(), String> {
 
 fn on_top(world: &World, widget: Entity, label: &str) -> Result<(), String> {
     painted_topmost(world, widget).map_err(|why| format!("{label} is not on top: {why}"))
-}
-
-/// A text input's text is the value typed; its label is [`label_of`].
-pub(super) fn text_of(world: &World, widget: Entity) -> String {
-    if let Some(field) = world.get::<EditableText>(widget) {
-        return field.value().to_string();
-    }
-    let mut blocks: Vec<String> = Vec::new();
-    collect_text(world, widget, &mut blocks);
-    blocks.join(" ")
-}
-
-/// Leaves out a text input's own value, which checks read.
-pub(super) fn label_of(world: &World, widget: Entity) -> String {
-    let mut blocks: Vec<String> = Vec::new();
-    if world.get::<EditableText>(widget).is_some() {
-        collect_below(world, widget, &mut blocks);
-    } else {
-        collect_text(world, widget, &mut blocks);
-    }
-    blocks.join(" ")
-}
-
-fn collect_below(world: &World, entity: Entity, blocks: &mut Vec<String>) {
-    if let Some(children) = world.get::<Children>(entity) {
-        for child in children {
-            collect_text(world, *child, blocks);
-        }
-    }
-}
-
-fn collect_text(world: &World, entity: Entity, blocks: &mut Vec<String>) {
-    if world.get::<InlineBox>(entity).is_some() {
-        // Room in the text, not text; Bevy lays out nothing below it.
-        return;
-    }
-    let text = node_text(world, entity);
-    let has_spans_read = text.is_some();
-    if let Some(text) = text {
-        blocks.push(text.into_owned());
-    } else if let Some(editable) = world.get::<EditableText>(entity) {
-        let value = editable.value().to_string();
-        if !value.is_empty() {
-            blocks.push(value);
-        }
-    } else if let Some(span) = world.get::<TextSpan>(entity) {
-        match blocks.last_mut() {
-            Some(last) => last.push_str(&span.0),
-            None => blocks.push(span.0.clone()),
-        }
-    }
-    if let Some(children) = world.get::<Children>(entity) {
-        for child in children {
-            // `node_text` has read the spans already.
-            if !(has_spans_read && world.get::<TextSpan>(*child).is_some()) {
-                collect_text(world, *child, blocks);
-            }
-        }
-    }
 }

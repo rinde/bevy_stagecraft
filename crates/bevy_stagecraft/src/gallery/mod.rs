@@ -41,10 +41,10 @@ pub use ui::{
 };
 
 use crate::{
-    headless::add_click_timing,
+    headless::{ExternallyDriven, add_click_timing},
     input::{SyntheticInputPlugin, SyntheticInputSystems},
     overlay::CursorOverlayPlugin,
-    player::{ExternallyDriven, ScenarioPlayerPlugin, ScenarioSystems},
+    player::{ScenarioPlayerPlugin, ScenarioSystems},
     session::{SessionConfig, SessionHooks, SessionPlugin, SessionSystems},
 };
 

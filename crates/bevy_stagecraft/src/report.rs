@@ -1,10 +1,15 @@
 //! What a run records: the [`ScenarioReport`] and how it is written to.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "`unreachable_pub` forbids `pub` here"
+)]
+
 use bevy::ecs::resource::Resource;
 
-use super::Outcome;
 use crate::{
     check::ScreenshotRecord,
+    outcome::Outcome,
     scenario::{Scenario, Step, with_group_path},
 };
 
@@ -153,13 +158,13 @@ impl ScenarioReport {
     }
 }
 
-pub(super) fn fail_step(report: &mut ScenarioReport, index: usize, message: String) {
+pub(crate) fn fail_step(report: &mut ScenarioReport, index: usize, message: String) {
     if let Some(record) = report.steps.get_mut(index) {
         record.outcome = Outcome::Fail(message);
     }
 }
 
-pub(super) fn record_check(
+pub(crate) fn record_check(
     report: &mut ScenarioReport,
     name: &str,
     kind: CheckKind,
@@ -173,7 +178,7 @@ pub(super) fn record_check(
 }
 
 /// An expected check with no outcome yet is recorded as skipped.
-pub(super) fn record_expects(
+pub(crate) fn record_expects(
     report: &mut ScenarioReport,
     scenario: &Scenario,
     outcomes: &[Option<Outcome>],
