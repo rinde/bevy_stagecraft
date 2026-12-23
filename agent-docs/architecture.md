@@ -73,7 +73,9 @@ own loop too.
 Frames outside a run use `player::catch_panics`, which wraps a closure. The
 gallery's are ordinary app updates, so it has the player hold the handler from
 `select` (`ScenarioPlayer::hold_panics`) until it starts the script
-(`release_panics`). In `run_in`, the recorder and the gallery,
+(`release_panics`). Its app also updates between runs, so from the first
+`hold_panics` on the handler stays: a panic then is only logged, and the rest
+is passed on to the app's handler. In `run_in`, the recorder and the gallery,
 what it catches before the player starts (the setup and settling) joins the
 setup result given to `start_after_setup`, since starting replaces the report.
 The recorder also catches while the last pictures arrive, and adds that to the

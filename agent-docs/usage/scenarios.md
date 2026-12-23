@@ -176,7 +176,8 @@ while no step has started, as in a scenario with no steps, is the report's
 arrive, fails that step, or is the `run_error` if there is none.
 A panic directly inside a setup or view closure is not caught. In the gallery,
 the app's own `Startup` systems run before any scenario is picked, so a panic
-there still ends the gallery. How the player catches it, and the one-thread
+there still ends the gallery; for one between runs there, see
+[the gallery guide](gallery.md#a-panic-between-runs). How the player catches it, and the one-thread
 limit, is in [`player/catch.rs`](../../crates/bevy_stagecraft/src/player/catch.rs).
 
 ## Several pointer moves in one frame

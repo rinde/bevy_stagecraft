@@ -95,6 +95,16 @@ to the Scenarios window does not work during playback.
 
 Try it with `cargo run --example gallery --features gallery` (needs a display).
 
+## A panic between runs
+
+A gallery goes on updating after a run, and a system that the scenario set off
+may keep panicking. From the first run on, the gallery therefore catches panics
+between runs too: each distinct one is logged as an error, up to a limit, and
+changes no result or report. The app's own error handler still gets the errors
+that are not panics. The next selection runs the reset hook; a system still
+panicking after that fails that scenario's setup. See
+[a panic in the app](scenarios.md#a-panic-in-the-app) for one during a run.
+
 ## Editing scenario files while the gallery runs
 
 `Gallery::directory(name, dir, &registry)` adds a group of the `.ron` scenarios

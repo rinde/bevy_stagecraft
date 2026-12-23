@@ -21,6 +21,7 @@ use bevy::{
         mouse::{MouseButton, MouseScrollUnit},
         touch::TouchPhase,
     },
+    log::error,
     math::{UVec2, Vec2},
     scene::{SceneListPatch, ScenePatch},
     window::{PrimaryWindow, Window},
@@ -43,6 +44,8 @@ use crate::{
     targets::{Action, NotActionable, ResolvedTarget, Target, actionable, pressable, resolve},
     trace::{ScenarioTrace, TargetTrace, TraceCaptured, TraceCheck, TracePoint},
 };
+
+const LOGGED_PANICS_LIMIT: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -305,6 +308,10 @@ pub struct ScenarioPlayer {
     previous_handler: Option<ErrorHandler>,
     /// The panics so far of frames that run before a `start` still to come.
     held: Option<Vec<String>>,
+    /// Set by the gallery, whose app keeps updating between runs: a panic then would end it.
+    keeps_catching: bool,
+    /// The panics logged since the last run; `None` during one.
+    between_runs: Option<Vec<String>>,
 }
 
 impl ScenarioPlayer {
@@ -339,13 +346,20 @@ impl ScenarioPlayer {
     }
 
     fn sync_error_handler(&mut self, world: &mut World) {
-        match (
-            self.is_active() || self.held.is_some(),
-            self.previous_handler,
-        ) {
-            (true, None) => self.previous_handler = Some(catch::install(world)),
-            (false, Some(_)) => self.restore_handler(world),
-            (true, Some(_)) | (false, None) => {}
+        let running = self.is_active() || self.held.is_some();
+        if !running && !self.keeps_catching {
+            self.restore_handler(world);
+            return;
+        }
+        let previous = *self
+            .previous_handler
+            .get_or_insert_with(|| catch::install(world));
+        if running {
+            self.between_runs = None;
+            catch::forward_to(None);
+        } else if self.between_runs.is_none() {
+            self.between_runs = Some(Vec::new());
+            catch::forward_to(Some(previous));
         }
     }
 
@@ -355,11 +369,14 @@ impl ScenarioPlayer {
         }
     }
 
-    /// Catches the app's panics from now until [`ScenarioPlayer::release_panics`].
+    /// Catches the app's panics from now until [`ScenarioPlayer::release_panics`], and from the
+    /// first call on also between runs, where they are only logged.
     #[cfg(feature = "gallery")]
     pub(crate) fn hold_panics(&mut self, world: &mut World) {
         // Installs anew: the app may have replaced the handler, and what was caught is stale.
+        log_panics(self.between_runs.get_or_insert_default(), catch::take());
         self.restore_handler(world);
+        self.keeps_catching = true;
         self.held = Some(Vec::new());
         self.sync_error_handler(world);
     }
@@ -374,6 +391,7 @@ impl ScenarioPlayer {
     }
 
     fn drop_run(&mut self) {
+        self.keeps_catching = false;
         self.pending = None;
         self.running = None;
     }
@@ -499,6 +517,16 @@ fn keep_new(panics: &mut Vec<String>, caught: Vec<String>) {
     }
 }
 
+/// Logs each once, up to a limit: a message may differ every frame.
+fn log_panics(logged: &mut Vec<String>, caught: Vec<String>) {
+    for panic in caught {
+        if logged.len() < LOGGED_PANICS_LIMIT && !logged.contains(&panic) {
+            error!("outside a scenario run: {panic}");
+            logged.push(panic);
+        }
+    }
+}
+
 fn add_panics(message: &mut String, panics: &[String]) {
     for panic in panics {
         if !message.contains(panic.as_str()) {
@@ -563,6 +591,8 @@ fn fail_caught_errors(world: &mut World) {
     };
     if let Some(held) = player.held.as_mut() {
         keep_new(held, caught);
+    } else if let Some(logged) = player.between_runs.as_mut() {
+        log_panics(logged, caught);
     } else if let Some(mut report) = world.get_resource_mut::<ScenarioReport>() {
         match (last_started_step(&report), player.running.as_mut()) {
             (Some(index), Some(run)) => {

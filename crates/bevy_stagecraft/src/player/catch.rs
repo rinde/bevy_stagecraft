@@ -3,7 +3,7 @@
 //! Caught errors live in a thread local because a handler is a plain function.
 
 use alloc::{format, string::String, vec::Vec};
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use bevy::ecs::{
     error::{
@@ -14,6 +14,7 @@ use bevy::ecs::{
 
 thread_local! {
     static CAUGHT: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+    static FORWARD: Cell<Option<ErrorHandler>> = const { Cell::new(None) };
 }
 
 fn catch(mut error: BevyError, ctx: ErrorContext) {
@@ -37,12 +38,18 @@ fn catch(mut error: BevyError, ctx: ErrorContext) {
             return;
         }
     }
-    match_severity(error, ctx);
+    FORWARD.get().unwrap_or(match_severity)(error, ctx);
+}
+
+/// Where errors that are not caught go until the next [`install`]; `None` is Bevy's default.
+pub(super) fn forward_to(handler: Option<ErrorHandler>) {
+    FORWARD.set(handler);
 }
 
 /// Returns the handler it replaces.
 pub(super) fn install(world: &mut World) -> ErrorHandler {
     CAUGHT.with(|caught| *caught.borrow_mut() = Some(Vec::new()));
+    forward_to(None);
     let mut fallback = world.get_resource_or_insert_with(FallbackErrorHandler::default);
     let previous = fallback.0;
     fallback.0 = catch;
@@ -51,6 +58,7 @@ pub(super) fn install(world: &mut World) -> ErrorHandler {
 
 pub(super) fn restore(world: &mut World, previous: ErrorHandler) {
     CAUGHT.with(|caught| *caught.borrow_mut() = None);
+    forward_to(None);
     // A handler the app set while ours was installed stays.
     let installed: ErrorHandler = catch;
     let ours = world
