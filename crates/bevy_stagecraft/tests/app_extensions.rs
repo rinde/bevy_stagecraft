@@ -12,7 +12,7 @@ mod common;
 use app_types::{Arranged, UiCheck, UiSetup, UiTarget, UiView};
 use bevy::prelude::*;
 use bevy_stagecraft::{
-    AppSetup, AppTarget, AppView, Check, Extension, LoadError, Outcome, ReflectAppSetup,
+    AppSetup, AppTarget, AppView, Check, CheckKind, Extension, LoadError, Outcome, ReflectAppSetup,
     ReflectAppTarget, ReflectAppView, Registry, ResolvedTarget, Scenario, Step, Target,
 };
 use common::Activations;
@@ -133,7 +133,16 @@ fn a_setup_that_fails_fails_the_scenario_without_playing_a_step() {
             .iter()
             .all(|record| record.outcome == Outcome::Skipped)
     );
-    assert!(report.checks.is_empty(), "{:?}", report.checks);
+    assert_eq!(
+        report
+            .checks
+            .iter()
+            .map(|record| (record.kind, &record.outcome))
+            .collect::<Vec<_>>(),
+        [(CheckKind::Expect, &Outcome::Skipped)],
+        "{:?}",
+        report.checks
+    );
 }
 
 #[test]

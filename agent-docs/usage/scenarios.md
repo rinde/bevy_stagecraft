@@ -51,16 +51,6 @@ Every check is data: there are no check closures, so every scenario can be
 written to a file, recorded over and shown in the gallery with its checks. A
 check only your app can make is a variant of its own `AppCheck` enum.
 
-## Mouse motion
-
-Each scripted pointer move (`MoveTo`, `Glide`, `Drag`, a `Type` with `into`
-and every position of a `MoveBurst`) also writes one `MouseMotion` with the
-delta of its `CursorMoved`, so an app that reads `AccumulatedMouseMotion`, say
-to orbit a camera while a button is held, sees the pointer move. The delta is in
-logical pixels, and the first move of a run counts from the window's top left
-corner. Touch steps write none. While a script or pick mode has the mouse, the
-gallery drops the real device's motion.
-
 ## Waiting for a target to be actionable
 
 Scripts need no `Wait` that guesses how long the UI takes to settle. As
@@ -121,7 +111,8 @@ been applied, for at most the scenario's action timeout. This is always on,
 with no script option, and costs nothing where no scene is queued: a setup that
 spawns nothing, `Setup::Scene` and `World::spawn_scene` do not wait. When the
 time runs out the report has a `setup_failure` naming what was not ready (for
-example `scene .. waits for inner.bsn`) and no step plays.
+example `scene .. waits for inner.bsn`) and no step plays. As after any setup
+failure, every step and expected check is listed as skipped.
 
 Condition 5 follows how Bevy delivers pointer events, so a node with
 `Pickable { should_block_lower: false, .. }` (a floating popup or list that
@@ -140,37 +131,14 @@ After moving onto a widget target the player also checks that the widget, or a
 descendant, is under the pointer, and otherwise fails naming what covers it. A
 failed step skips the rest of the script.
 
-## Typing text
-
-`Step::type_text("Alpha")` (`Type(text: "Alpha")` in a file) types into
-whatever has keyboard focus, like Playwright's `pressSequentially`, so a Bevy
-text field (`TextInput`) ends up holding exactly that text.
-`Step::type_into("Alpha", Target::text("Name"))`
-(`Type(text: "Alpha", into: Text("Name"))`, Playwright's `fill`) first moves
-to the target and clicks it, which focuses a text field (Bevy focuses a
-clicked field only if it has a `TabIndex`). How a character becomes key events
-is on `Step::Type` in [`scenario.rs`](../../crates/bevy_stagecraft/src/scenario.rs).
-
-```ron
-steps: [
-    Type(text: "Alpha", into: Text("Name")),   // click the field, then type
-    Type(text: "Smith"),                       // type into the focused widget
-    Tap(key: Enter, modifiers: []),            // keys that are not text stay taps
-],
-```
-
-The file syntax is the struct form `Type(text: "..")`; a bare `Type("..")` is
-not read. Enter, Tab and Backspace are not text: use `Tap`. Typing with no
-focused widget does nothing and does not fail. `Type` only adds a form to
-format version 3, so every older file still loads.
-
 ## A panic in the app
 
 A panic in a system, command or observer (Bevy 0.20 sends it to the world's
 `FallbackErrorHandler`) fails the step during which it happened, naming the
 system and the message. The rest of the steps are skipped and the runner goes on
 with the next scenario. A panic before the run starts, such as in a `Startup`
-system or the first layout, is a setup failure and no step plays. One in a run
+system or the first layout, is a setup failure: no step plays and the expected
+checks are listed as skipped. One in a run
 while no step has started, as in a scenario with no steps, is the report's
 `run_error`, and the expected checks not yet finished are listed as skipped.
 In a recording, one after the last step, while its pictures
@@ -183,68 +151,3 @@ there still ends the gallery; for one between runs there, see
 can be alive in one process; a panic in one beyond that ends its test. How the
 player catches it is in
 [`player/catch.rs`](../../crates/bevy_stagecraft/src/player/catch.rs).
-
-## Several pointer moves in one frame
-
-A real mouse can report several moves before the app reads them. A handler
-that starts each move's delta from a value refreshed only by layout (a drag
-that scrolls, say) then counts only the last one, a regression a one-move-per-
-frame scenario cannot show. `Step::move_burst(positions)`
-(`MoveBurst([(x, y), ..])` in a file) sends every position in one frame, in
-order, and leaves the pointer at the last one. It takes one frame whatever
-the number of positions, names no widget, and never waits for a target.
-
-```ron
-steps: [
-    MoveTo(Name("thumb")),           // put the pointer on the widget
-    Press(Left),                       // and hold it, as a drag does
-    MoveBurst([(200.0, 305.0), (200.0, 310.0), (200.0, 315.0)]),
-    Release(Left),
-],
-```
-
-Like `Screen(..)`, a burst names fixed positions of the window (logical
-pixels), so a variant that runs the scenario in another window size refuses a
-script that holds one; a scale factor or a theme change does not. It only
-adds a form to format version 3, so every older file still loads.
-
-## Touch
-
-A finger is not the mouse. The touch steps write Bevy `TouchInput` messages
-for the primary window (logical positions), so `Touches` works, and a
-`PointerInput` for `PointerId::Touch(finger)` so picking and the widgets see a
-touch pointer, which exists from the finger going down until it lifts. The
-cursor and `Hovered` never move. `finger` is 0 unless a step says, and is left
-out of a file when it is 0. In Rust, `Step::touch_down_with`, `touch_move_with`,
-`touch_up_with` and `touch_cancel_with` take the finger; `TouchTap` and
-`TouchDrag` always use finger 0.
-
-The steps are `TouchDown`, `TouchMove`, `TouchUp`, `TouchCancel` (the system
-takes the finger away: no click, `Pointer<Out>` only, see below), `TouchTap`
-(down, then up on the next frame, as `Click`) and `TouchDrag` (down, along
-`Glide`'s eased path, up); their fields and frame counts are on
-[`Step`](../../crates/bevy_stagecraft/src/scenario.rs). `TouchTap` takes two
-frames because Bevy clicks only an entity the pointer hovered the frame
-before. A step that needs a finger down on one that is not, or a `TouchDown` on
-one that is, fails at once. The steps that aim at a target wait for it to be
-actionable like `Click` and `Drag`, and `Timeout(..)` and `Force(..)` wrap them
-(not `TouchUp` or `TouchCancel`).
-
-On Bevy 0.20 a canceled finger reaches widgets as `Pointer<Out>` and never as
-`Pointer<Cancel>`: `bevy_picking` drops the hits of a pointer that has a cancel
-input, so there is nobody to send it to. A real touch screen does the same, and
-`TouchCancel` sends no `Pointer<Cancel>` of its own, so a scenario cannot pass
-where the gesture fails on a device. An app that must react reads `Touches`
-(`just_canceled`, `any_just_canceled`), which `TouchCancel` updates that frame.
-
-```ron
-steps: [
-    TouchTap(Text("Pause")),
-    TouchDown(at: Name("a"), finger: 1),
-    TouchDown(at: Name("b"), finger: 2),
-    TouchUp(finger: 1),
-    TouchCancel(finger: 2),
-],
-```
-
-They only add forms to format version 3, so every older file still loads.
