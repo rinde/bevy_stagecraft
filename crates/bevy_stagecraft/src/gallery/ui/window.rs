@@ -23,7 +23,7 @@ use super::{
     widgets::{DIM, GAP, PADDING, TEXT, font, label, row},
 };
 use crate::{
-    gallery::{Gallery, GalleryState},
+    gallery::{Gallery, GalleryState, input},
     targets::NotUnderTest,
 };
 
@@ -128,6 +128,7 @@ pub(in crate::gallery) fn spawn_window(
             },
             BackgroundColor(BACKGROUND),
         ))
+        .observe(input::keep_app_focus)
         .with_children(|root| {
             label(root, "Scenarios", TEXT);
             if recording_only {

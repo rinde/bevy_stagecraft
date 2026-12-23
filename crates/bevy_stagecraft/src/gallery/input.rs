@@ -6,8 +6,9 @@ use bevy::{
     app::AppExit,
     asset::uuid::Uuid,
     ecs::{
-        entity::Entity,
-        message::{Message, MessageWriter, Messages},
+        entity::{ContainsEntity, Entity},
+        message::{Message, MessageReader, MessageWriter, Messages},
+        observer::On,
         query::With,
         resource::Resource,
         system::{Commands, Query, Res, ResMut},
@@ -18,6 +19,7 @@ use bevy::{
         mouse::{MouseButton, MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel},
         touch::TouchInput,
     },
+    input_focus::{AcquireFocus, InputFocusVisible},
     log::{error, info},
     math::Vec2,
     picking::{
@@ -169,6 +171,46 @@ fn app_clicks(presses: &[MouseButtonInput], scenarios: Option<Entity>) -> u32 {
         })
         .count();
     u32::try_from(clicks).unwrap_or(u32::MAX)
+}
+
+/// What [`keep_app_focus`] puts back after a click has hidden the focus ring.
+#[derive(Resource, Debug, Default, Clone, Copy)]
+pub(super) struct FocusRingBeforeClick(bool);
+
+/// A press outside the Scenarios window in the same update still hides the ring.
+pub(super) fn save_focus_ring(
+    mut saved: ResMut<FocusRingBeforeClick>,
+    visible: Option<Res<InputFocusVisible>>,
+    mut inputs: MessageReader<PointerInput>,
+    scenarios: Query<Entity, With<ScenariosWindow>>,
+) {
+    let scenarios = scenarios.iter().next();
+    // Counted so that every message is consumed.
+    let app_presses = inputs
+        .read()
+        .filter(|input| {
+            matches!(input.action, PointerAction::Press(_))
+                && !matches!(
+                    input.location.target,
+                    NormalizedRenderTarget::Window(window) if Some(window.entity()) == scenarios
+                )
+        })
+        .count();
+    saved.0 = app_presses == 0 && visible.is_some_and(|visible| visible.0);
+}
+
+/// Observes the Scenarios window's root: a click that reaches the app's window clears its focus.
+pub(super) fn keep_app_focus(
+    mut acquire: On<AcquireFocus>,
+    saved: Res<FocusRingBeforeClick>,
+    visible: Option<ResMut<InputFocusVisible>>,
+) {
+    acquire.propagate(false);
+    if let Some(mut visible) = visible
+        && visible.0 != saved.0
+    {
+        visible.0 = saved.0;
+    }
 }
 
 /// Runs before `route_real_input`, which takes the presses.
