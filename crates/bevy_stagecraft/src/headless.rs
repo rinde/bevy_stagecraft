@@ -4,6 +4,7 @@ use bevy::{
     app::{PluginGroup, PluginGroupBuilder},
     asset::AssetPlugin,
     camera::CameraPlugin,
+    ecs::system::ScheduleSystem,
     gizmos::GizmoPlugin,
     image::{ImagePlugin, TextureAtlasPlugin},
     input::InputPlugin,
@@ -18,7 +19,7 @@ use bevy::{
     platform::time::Instant,
     prelude::{
         App, IntoScheduleConfigs, Local, MinimalPlugins, Plugin, PreUpdate, ResMut, Window,
-        WindowPlugin,
+        WindowPlugin, not, resource_exists,
     },
     render::texture::ManualTextureViews,
     text::TextPlugin,
@@ -29,7 +30,7 @@ use bevy::{
     window::{ExitCondition, WindowResolution},
 };
 
-use crate::input::SyntheticInputPlugin;
+use crate::{input::SyntheticInputPlugin, player::ExternallyDriven};
 
 /// Logical pixels.
 pub const DEFAULT_WINDOW_SIZE: (u32, u32) = (1280, 720);
@@ -147,17 +148,28 @@ struct FixedTimePlugin;
 
 impl Plugin for FixedTimePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP))
-            .add_systems(
-                PreUpdate,
-                // As late as possible: a stall before `pointer_events` counts as time held.
-                time_clicks_in_script_frames
-                    .after(PickingSystems::Backend)
-                    .after(update_is_hovered)
-                    .after(update_is_directly_hovered)
-                    .before(pointer_events),
-            );
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP));
+        // The gallery times them itself, by the frames each update plays.
+        add_click_timing(
+            app,
+            time_clicks_in_script_frames.run_if(not(resource_exists::<ExternallyDriven>)),
+        );
     }
+}
+
+/// As late as possible: a stall before `pointer_events` counts as time held.
+pub(crate) fn add_click_timing<M>(
+    app: &mut App,
+    system: impl IntoScheduleConfigs<ScheduleSystem, M>,
+) {
+    app.add_systems(
+        PreUpdate,
+        system
+            .after(PickingSystems::Backend)
+            .after(update_is_hovered)
+            .after(update_is_directly_hovered)
+            .before(pointer_events),
+    );
 }
 
 /// Bevy times presses and clicks with `Instant::now()`, whatever the app's clock says.
@@ -165,32 +177,46 @@ fn time_clicks_in_script_frames(
     state: Option<ResMut<PointerState>>,
     mut last_update: Local<Option<Instant>>,
 ) {
+    age_clicks(state, &mut last_update, Some(1));
+}
+
+/// Ages every press and click by `frames` script frames since the last update; `None` leaves
+/// them on real time. Call in every update, so that `last_update` never lags.
+pub(crate) fn age_clicks(
+    state: Option<ResMut<PointerState>>,
+    last_update: &mut Option<Instant>,
+    frames: Option<u8>,
+) {
     let now = Instant::now();
     let Some(last) = last_update.replace(now) else {
         return;
     };
-    let Some(mut state) = state else {
+    let (Some(mut state), Some(frames)) = (state, frames) else {
         return;
     };
     for button in state.pointer_buttons.values_mut() {
         for (_, pressed_at, _) in button.pressing.values_mut() {
-            *pressed_at = one_frame_older(*pressed_at, last, now);
+            *pressed_at = frames_older(*pressed_at, last, now, frames);
         }
         for (clicked_at, _) in button.clicking.values_mut() {
-            *clicked_at = one_frame_older(*clicked_at, last, now);
+            *clicked_at = frames_older(*clicked_at, last, now, frames);
         }
     }
 }
 
 /// Rounds the age to whole frames, so that no jitter adds up from update to update.
-fn one_frame_older(instant: Instant, last_update: Instant, now: Instant) -> Instant {
+fn frames_older(instant: Instant, last_update: Instant, now: Instant, more: u8) -> Instant {
     let age_at_last_update = last_update
         .saturating_duration_since(instant)
         .saturating_add(CLICK_MARGIN);
     let frames =
         age_at_last_update.saturating_add(FRAME_STEP / 2).as_nanos() / FRAME_STEP.as_nanos();
     let age = FRAME_STEP
-        .saturating_mul(u32::try_from(frames).unwrap_or(u32::MAX).saturating_add(1))
+        .saturating_mul(
+            u32::try_from(frames)
+                .unwrap_or(u32::MAX)
+                .saturating_add(more.into()),
+        )
         .saturating_sub(CLICK_MARGIN);
     now.checked_sub(age).unwrap_or(instant)
 }

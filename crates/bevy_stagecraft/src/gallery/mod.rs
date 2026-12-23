@@ -41,6 +41,7 @@ pub use ui::{
 };
 
 use crate::{
+    headless::add_click_timing,
     input::{SyntheticInputPlugin, SyntheticInputSystems},
     overlay::CursorOverlayPlugin,
     player::{ExternallyDriven, ScenarioPlayerPlugin, ScenarioSystems},
@@ -289,7 +290,8 @@ impl Plugin for GalleryPlugin {
 
 /// What the clock follows must be settled before it moves.
 fn add_clock_systems(app: &mut App) {
-    app.add_systems(
+    add_click_timing(app, clock::time_clicks);
+    app.init_resource::<clock::DrivenFrames>().add_systems(
         First,
         (
             input::route_keys,

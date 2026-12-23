@@ -1,7 +1,8 @@
 use core::time::Duration;
+use std::thread;
 
 use crate::support::*;
-use bevy::{prelude::*, time::TimeUpdateStrategy, ui_widgets::Activate};
+use bevy::{prelude::*, time::TimeUpdateStrategy, ui::px, ui_widgets::Activate};
 use bevy_stagecraft::{
     Check, FRAME_STEP, Gallery, GalleryAction, GalleryPlugin, GalleryState, Scenario, Speed, Step,
     Target, player::ScenarioReport,
@@ -205,4 +206,74 @@ fn playing_on_from_a_jump_past_a_check_gives_the_app_no_extra_time() {
     let (passed, played) = run_time(&mut app, &actions);
     assert!(finished(app.world()));
     assert_eq!(passed, played);
+}
+
+#[derive(Resource, Default)]
+struct ClickCounts(Vec<u8>);
+
+fn spawn_pad(world: &mut World) {
+    world.init_resource::<ClickCounts>();
+    world
+        .spawn((
+            AppRoot,
+            Node {
+                width: px(100),
+                height: px(100),
+                ..Node::default()
+            },
+        ))
+        .observe(|click: On<PointerClick>, mut counts: ResMut<ClickCounts>| {
+            counts.0.push(click.count);
+        });
+}
+
+fn two_clicks(frames_apart: u16) -> App {
+    let scenario = Scenario::new("two clicks").setup(spawn_pad).steps([
+        Step::move_to(Target::screen(Vec2::splat(50.0))),
+        Step::click(),
+        Step::wait(frames_apart - 1),
+        Step::click(),
+    ]);
+    let mut app =
+        app_with(GalleryPlugin::new(Gallery::new().group("All", [scenario])).with_reset(reset_app));
+    // Longer than a frame, so the app drifts far from the script on real time.
+    app.add_systems(Last, || thread::sleep(Duration::from_millis(30)));
+    app
+}
+
+fn click_counts(app: &App) -> &[u8] {
+    app.world()
+        .get_resource::<ClickCounts>()
+        .map_or(&[], |counts| &counts.0)
+}
+
+#[test]
+fn a_double_click_in_the_gallery_goes_by_script_frames() {
+    for (frames_apart, count) in [(28, 2), (32, 1)] {
+        let mut app = two_clicks(frames_apart);
+        ask(&mut app, GalleryAction::Select(0));
+        run_until(&mut app, 200, finished);
+        assert_eq!(
+            click_counts(&app),
+            [1, count],
+            "{frames_apart} frames apart"
+        );
+    }
+}
+
+#[test]
+fn pausing_the_script_does_not_split_a_double_click() {
+    let mut app = two_clicks(10);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| {
+        world
+            .get_resource::<ClickCounts>()
+            .is_some_and(|counts| counts.0.len() == 1)
+    });
+    ask(&mut app, GalleryAction::TogglePlay);
+    thread::sleep(Duration::from_millis(600));
+    app.update();
+    ask(&mut app, GalleryAction::TogglePlay);
+    run_until(&mut app, 100, finished);
+    assert_eq!(click_counts(&app), [1, 2]);
 }
