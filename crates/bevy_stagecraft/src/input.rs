@@ -9,10 +9,10 @@ use bevy::{
         query::With,
         resource::Resource,
         schedule::{IntoScheduleConfigs, SystemSet},
-        system::{Commands, Local, Query, ResMut},
+        system::{Commands, Local, Query, Res, ResMut},
     },
     input::{
-        ButtonState, InputSystems,
+        ButtonInput, ButtonState, InputSystems,
         keyboard::{Key, KeyCode, KeyboardInput, NativeKey, NativeKeyCode},
         mouse::{MouseButton, MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel},
         touch::{TouchInput, TouchPhase},
@@ -353,7 +353,7 @@ pub(crate) fn character_events(character: char) -> Vec<SyntheticEvent> {
     events
 }
 
-/// Text widgets match on it; `None` for keys whose logical key depends on a layout.
+/// Text widgets match on it; `None` for keys that make a character.
 const fn control_logical_key(key: KeyCode) -> Option<Key> {
     match key {
         KeyCode::ShiftLeft | KeyCode::ShiftRight => Some(Key::Shift),
@@ -364,6 +364,7 @@ const fn control_logical_key(key: KeyCode) -> Option<Key> {
         KeyCode::Delete => Some(Key::Delete),
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Enter),
         KeyCode::Tab => Some(Key::Tab),
+        KeyCode::Space => Some(Key::Space),
         KeyCode::Escape => Some(Key::Escape),
         KeyCode::ArrowLeft => Some(Key::ArrowLeft),
         KeyCode::ArrowRight => Some(Key::ArrowRight),
@@ -403,15 +404,46 @@ const fn touch_input(finger: u64, phase: TouchPhase, position: Vec2, window: Ent
     }
 }
 
-fn key_input(key_code: KeyCode, state: ButtonState, window: Entity) -> KeyboardInput {
+/// The inverse of [`keystroke`], so both assume the same layout.
+fn character_logical_key(key: KeyCode, shift: bool) -> Option<Key> {
+    let stroke = Keystroke { key, shift };
+    (' '..='~')
+        .find(|character| keystroke(*character) == stroke)
+        .map(|character| Key::Character(character.to_string().into()))
+}
+
+fn key_input(key_code: KeyCode, shift: bool, state: ButtonState, window: Entity) -> KeyboardInput {
     KeyboardInput {
         key_code,
         logical_key: control_logical_key(key_code)
+            .or_else(|| character_logical_key(key_code, shift))
             .unwrap_or(Key::Unidentified(NativeKey::Unidentified)),
         state,
         text: None,
         repeat: false,
         window,
+    }
+}
+
+/// `InputSystems` has not seen this frame's keys yet, so Shift is followed through them.
+struct ShiftKeys([(KeyCode, bool); 2]);
+
+impl ShiftKeys {
+    fn new(held: Option<&ButtonInput<KeyCode>>) -> Self {
+        Self(
+            [KeyCode::ShiftLeft, KeyCode::ShiftRight]
+                .map(|key| (key, held.is_some_and(|held| held.pressed(key)))),
+        )
+    }
+
+    fn key_input(&mut self, key: KeyCode, state: ButtonState, window: Entity) -> KeyboardInput {
+        for (shift, down) in &mut self.0 {
+            if *shift == key {
+                *down = state.is_pressed();
+            }
+        }
+        let shifted = self.0.iter().any(|(_, down)| *down);
+        key_input(key, shifted, state, window)
     }
 }
 
@@ -515,6 +547,12 @@ fn take_back_forgotten_location(
     }
 }
 
+fn window_target(window: Entity) -> Option<NormalizedRenderTarget> {
+    WindowRef::Entity(window)
+        .normalize(Some(window))
+        .map(NormalizedRenderTarget::Window)
+}
+
 fn drain_synthetic_input(
     mut input: ResMut<SyntheticInput>,
     mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
@@ -527,6 +565,7 @@ fn drain_synthetic_input(
     mut pointer_inputs: MessageWriter<PointerInput>,
     mut commands: Commands,
     mut touch_positions: Local<BTreeMap<u64, Vec2>>,
+    held: Option<Res<ButtonInput<KeyCode>>>,
 ) {
     if input.queue.is_empty() {
         return;
@@ -536,17 +575,17 @@ fn drain_synthetic_input(
         while input.next_event().is_some() {}
         return;
     };
-    let target = input.target.clone().or_else(|| {
-        WindowRef::Entity(window_entity)
-            .normalize(Some(window_entity))
-            .map(NormalizedRenderTarget::Window)
-    });
+    let target = input
+        .target
+        .clone()
+        .or_else(|| window_target(window_entity));
     let Some(target) = target else {
         warn!("synthetic input dropped: the primary window has no render target");
         while input.next_event().is_some() {}
         return;
     };
 
+    let mut shifts = ShiftKeys::new(held.as_deref());
     while let Some(event) = input.next_event() {
         let location = |position: Vec2| Location {
             target: target.clone(),
@@ -604,7 +643,7 @@ fn drain_synthetic_input(
                 ));
             }
             SyntheticEvent::Key(key_code, state) => {
-                keys.write(key_input(key_code, state, window_entity));
+                keys.write(shifts.key_input(key_code, state, window_entity));
             }
             SyntheticEvent::Character {
                 key,

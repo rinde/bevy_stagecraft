@@ -20,9 +20,9 @@ use bevy::{
     ui_widgets::TextInput,
 };
 use bevy_stagecraft::{
-    Check, HeadlessPlugins, NoiseFilter, Outcome, Scenario, SessionPlugin, Step, Target, TextMatch,
-    WidgetRole, WorldSnapshot, checks_that_hold, session, suggest_checks, target_alternatives,
-    tree_snapshot,
+    Check, HeadlessPlugins, Modifiers, NoiseFilter, Outcome, Scenario, SessionPlugin, Step, Target,
+    TextMatch, WidgetRole, WorldSnapshot, checks_that_hold, session, suggest_checks,
+    target_alternatives, tree_snapshot,
 };
 use common::{dir, primary, real_button, real_click, real_move, write_window_input};
 
@@ -300,4 +300,68 @@ fn a_recorded_click_in_an_empty_field_names_it() {
         real_click(app);
     });
     assert!(steps.contains(&Step::MoveTo(field())), "{steps:?}");
+}
+
+/// Bevy's text field takes Cmd for its shortcuts on macOS, Ctrl elsewhere.
+const COMMAND: Modifiers = if cfg!(target_os = "macos") {
+    Modifiers::SUPER
+} else {
+    Modifiers::CTRL
+};
+
+const fn shortcut(key: KeyCode) -> [Step; 2] {
+    let modifiers = COMMAND;
+    [Step::Key { key, modifiers }, Step::KeyUp { key, modifiers }]
+}
+
+fn greeting_after(name: &str, steps: impl IntoIterator<Item = Step>) -> String {
+    let scenario = Scenario::new(name).setup(spawn_greeting).steps(
+        [Step::move_to(Target::name("Greeting")), Step::click()]
+            .into_iter()
+            .chain(steps)
+            .chain([Step::wait(2)]),
+    );
+    let mut app = scenario.headless_app();
+    let report = scenario.run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    value_in(&mut app)
+}
+
+#[test]
+fn select_all_lets_typing_replace_the_whole_field() {
+    let steps = shortcut(KeyCode::KeyA)
+        .into_iter()
+        .chain([Step::type_text("X")]);
+    assert_eq!(greeting_after("select-all", steps), "X");
+}
+
+#[test]
+fn a_copied_selection_can_be_pasted_after_the_text() {
+    let steps = shortcut(KeyCode::KeyA)
+        .into_iter()
+        .chain(shortcut(KeyCode::KeyC))
+        .chain([Step::tap(KeyCode::End)])
+        .chain(shortcut(KeyCode::KeyV));
+    assert_eq!(greeting_after("copy", steps), "hello worldhello world");
+}
+
+#[test]
+fn cut_empties_the_field_and_paste_brings_the_text_back() {
+    let cut = shortcut(KeyCode::KeyA)
+        .into_iter()
+        .chain(shortcut(KeyCode::KeyX));
+    assert_eq!(greeting_after("cut", cut.clone()), "");
+    let pasted_twice = cut
+        .chain(shortcut(KeyCode::KeyV))
+        .chain(shortcut(KeyCode::KeyV));
+    assert_eq!(
+        greeting_after("cut-paste", pasted_twice),
+        "hello worldhello world"
+    );
+}
+
+#[test]
+fn tapping_a_letter_types_nothing() {
+    let tap = [Step::tap(KeyCode::KeyA)];
+    assert_eq!(greeting_after("tap-letter", tap), GREETING);
 }

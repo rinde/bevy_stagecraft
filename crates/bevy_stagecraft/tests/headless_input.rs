@@ -8,7 +8,7 @@
 use bevy::{
     input::{
         ButtonInput,
-        keyboard::KeyCode,
+        keyboard::{Key, KeyCode, KeyboardInput},
         mouse::{MouseButton, MouseScrollUnit},
     },
     picking::{
@@ -419,6 +419,58 @@ fn key_taps_show_up_in_button_input() {
     let keys = app.world().resource::<ButtonInput<KeyCode>>();
     assert!(keys.just_released(KeyCode::KeyA), "A should be released");
     assert!(!keys.pressed(KeyCode::KeyA), "A should no longer be held");
+}
+
+fn logical_keys_sent(app: &mut App) -> Vec<Key> {
+    app.update();
+    app.world_mut()
+        .resource_mut::<Messages<KeyboardInput>>()
+        .drain()
+        .map(|input| {
+            assert_eq!(input.text, None, "{input:?}");
+            input.logical_key
+        })
+        .collect()
+}
+
+#[test]
+fn keys_send_the_characters_of_a_us_keyboard_in_uppercase_while_shift_is_held() {
+    let mut app = ui_app();
+    let keys = [
+        KeyCode::KeyA,
+        KeyCode::Digit1,
+        KeyCode::Slash,
+        KeyCode::Space,
+    ];
+    let tap = |app: &mut App| {
+        for key in keys {
+            app.world_mut()
+                .resource_mut::<SyntheticInput>()
+                .tap_key(key);
+        }
+        logical_keys_sent(app)
+    };
+    let character = |text: &str| Key::Character(text.into());
+    let plain = vec![character("a"), character("1"), character("/"), Key::Space];
+    let shifted = vec![character("A"), character("!"), character("?"), Key::Space];
+    let doubled = |keys: &[Key]| -> Vec<Key> {
+        keys.iter()
+            .flat_map(|key| [key.clone(), key.clone()])
+            .collect()
+    };
+    assert_eq!(tap(&mut app), doubled(&plain));
+
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_key(KeyCode::ShiftRight);
+    assert_eq!(logical_keys_sent(&mut app), [Key::Shift]);
+    assert_eq!(tap(&mut app), doubled(&shifted));
+
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .release_key(KeyCode::ShiftRight);
+    assert_eq!(logical_keys_sent(&mut app), [Key::Shift]);
+    assert_eq!(tap(&mut app), doubled(&plain));
 }
 
 #[test]
