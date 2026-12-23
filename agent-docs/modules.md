@@ -12,6 +12,9 @@ the tooling modules fit together is in
 | `input` | Queued synthetic mouse, keyboard and touch input (`SyntheticInput`). | `input.rs` |
 | `scenario` | The `Scenario` builder and its `Step`s. | `scenario.rs` |
 | `check` | Checks as data (`Check`), their values, widget states and screenshots. | `check/` |
+| `check::spelling` | How a check is written in a script, and the hints for a wrong one. | `check/spelling.rs` |
+| `check::constructors` | The typed Rust constructors (`CountOf`, `FieldOf`) and `!check`. | `check/constructors.rs` |
+| `check::evaluate` | Judges a check against the world, frame by frame. | `check/evaluate.rs` |
 | `check::pick` | Describes one picked node: targets, checks that hold, app check forms. | `check/pick.rs` |
 | `check::suggest` | World snapshots and the checks suggested from their diff. | `check/suggest.rs` |
 | `outcome` | `Outcome` and `CheckResult`, shared by checks and runners. | `outcome.rs` |

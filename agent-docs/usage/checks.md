@@ -31,7 +31,8 @@ Check::within(30, Check::shows("Saved"))             // waits up to 30 frames
 - What each built-in reads (which components the widget states look at, how
   `Visible` and `OnTop` differ from the others, how `TextOf` joins text and
   reads a `TextInput`) is in
-  [`check/mod.rs`](../../crates/bevy_stagecraft/src/check/mod.rs).
+  [`check/evaluate.rs`](../../crates/bevy_stagecraft/src/check/evaluate.rs) and
+  [`check/widget.rs`](../../crates/bevy_stagecraft/src/check/widget.rs).
 - `Tree(of: .., matches: "..")` compares the UI at and below the target's node
   with an expected tree, a snapshot in the manner of Playwright's aria
   snapshots (see [Tree snapshots](#tree-snapshots) below).
@@ -84,7 +85,7 @@ Capture(name: "x", value: Component(target: Name("popup"), path: "UiGlobalTransf
 The default is `unit: Physical`, the field as it is, so an older file reads the
 same. It applies to numbers and vectors of numbers; the builder is
 `.logical()`, and a check and its capture should name the same unit. The rules
-are on `Unit` in [`check/mod.rs`](../../crates/bevy_stagecraft/src/check/mod.rs).
+are on `Unit` in [`check/value.rs`](../../crates/bevy_stagecraft/src/check/value.rs).
 
 ### Tree snapshots
 
