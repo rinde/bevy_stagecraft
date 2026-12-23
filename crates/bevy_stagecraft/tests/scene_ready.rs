@@ -27,7 +27,7 @@ use bevy::{
     reflect::TypePath,
     scene::{ScenePatch, ScenePlugin, WorldSceneExt, bsn},
 };
-use bevy_stagecraft::{Check, HeadlessPlugins, Outcome, Scenario, ScenarioStatus, Step};
+use bevy_stagecraft::{Check, CheckKind, HeadlessPlugins, Outcome, Scenario, ScenarioStatus, Step};
 
 #[derive(Component, Reflect, Default, Clone, FromTemplate)]
 #[reflect(Component)]
@@ -145,8 +145,18 @@ fn a_scene_that_never_loads_is_a_setup_failure_naming_its_asset() {
         .setup(spawn_outer)
         .action_timeout(5)
         .step(Step::check(Check::count::<Outer>().eq(1)))
+        .expect_check(Check::count::<Outer>().eq(1))
         .run_in(&mut app);
     assert!(!report.passed());
+    assert_eq!(
+        report
+            .checks
+            .iter()
+            .map(|check| (check.kind, &check.outcome))
+            .collect::<Vec<_>>(),
+        [(CheckKind::Expect, &Outcome::Skipped)],
+        "{report:?}"
+    );
     let failure = report.setup_failure.expect("a setup failure");
     assert!(failure.contains("inner.bsn"), "{failure}");
     assert!(failure.contains("after 5 frames"), "{failure}");

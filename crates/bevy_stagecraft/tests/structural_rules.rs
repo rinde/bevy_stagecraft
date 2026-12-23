@@ -45,6 +45,20 @@ fn refused(scenario: &Scenario) -> String {
     assert!(!report.passed(), "{:?}", scenario.script());
     assert!(
         report
+            .checks
+            .iter()
+            .all(|record| record.outcome == Outcome::Skipped),
+        "{:?}",
+        report.checks
+    );
+    assert_eq!(
+        report.checks.len(),
+        scenario.expects().len(),
+        "{:?}",
+        report.checks
+    );
+    assert!(
+        report
             .steps
             .iter()
             .all(|record| record.outcome == Outcome::Skipped),

@@ -73,7 +73,7 @@ a recording suggests, or pick mode.
 
 Picking a scenario calls the app's reset hook, then the scenario's setup and
 view (a setup that fails is shown in the status line, and the run fails with
-every step skipped), resizes the primary window to the scenario's window size and plays it
+every step and expected check skipped), resizes the primary window to the scenario's window size and plays it
 with the cursor overlay. The reset hook must only put the app's own state back:
 it must not despawn the gallery's, the overlay's or the Scenarios window's
 entities. Everything the gallery spawns carries `NotUnderTest`, which target
