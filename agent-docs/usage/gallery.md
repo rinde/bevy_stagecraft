@@ -91,9 +91,11 @@ window for each update and the real one put back afterwards (so the operating
 system's pointer is never moved; an app reading `Window::cursor_position` in
 `First` or `Last` sees the real one). The Scenarios window keeps working: its
 mouse drives a pointer of its own. The app's clock follows the script, as in the other runners: each script frame
-an update plays moves it 1/60 s (at 2x, two frames only where the second one's
-input is already queued), so a paused script stops the app's time,
-timers and animations. While you have taken over, while recording and between
+an update plays moves it 1/60 s, so a paused script stops the app's time,
+timers and animations. At 2x an update plays two frames only where the input of
+both is already queued and they only wait or move the mouse, so a press,
+release, touch, scroll or key gets an update of its own and such stretches play
+slower than double. While you have taken over, while recording and between
 runs the app runs on its own `TimeUpdateStrategy`. With the default,
 `Automatic`, the first update back gets the real time since the clock last
 moved (`Time<Virtual>` caps it at its `max_delta`).
