@@ -1,6 +1,7 @@
 //! Reading state out of the world, for checks.
 
 use bevy::{
+    camera::visibility::InheritedVisibility,
     ecs::{
         component::Component,
         entity::Entity,
@@ -9,9 +10,10 @@ use bevy::{
         resource::Resource,
         world::World,
     },
+    math::Vec2,
     picking::{hover::HoverMap, pointer::PointerId},
     text::EditableText,
-    ui::widget::Text,
+    ui::{ComputedNode, widget::Text},
 };
 
 /// A read-only view of the world handed to checks.
@@ -54,27 +56,72 @@ impl<'w> Probe<'w> {
     }
 
     /// Whether some UI node shows exactly `text`: a text node, or a text input
-    /// holding it.
+    /// holding it, that is not hidden and takes up room. Scrolled or clipped
+    /// away text counts.
     #[must_use]
     pub fn has_text(&self, text: &str) -> bool {
-        let in_text = self
-            .world
-            .try_query::<(Entity, &Text)>()
-            .is_some_and(|query| {
-                query.iter_manual(self.world).any(|(entity, shown)| {
-                    shown.0 == text && !crate::targets::is_tooling(self.world, entity)
-                })
-            });
-        in_text
-            || self
-                .world
-                .try_query::<(Entity, &EditableText)>()
-                .is_some_and(|query| {
-                    query.iter_manual(self.world).any(|(entity, field)| {
-                        field.value() == text && !crate::targets::is_tooling(self.world, entity)
-                    })
-                })
+        self.holding(text)
+            .into_iter()
+            .any(|entity| unseen(self.world, entity).is_none())
     }
+
+    pub(crate) fn text_unseen(self, text: &str) -> Option<Unseen> {
+        self.holding(text)
+            .into_iter()
+            .filter_map(|entity| unseen(self.world, entity))
+            .min()
+    }
+
+    fn holding(self, text: &str) -> Vec<Entity> {
+        let mut holding: Vec<Entity> = Vec::new();
+        if let Some(query) = self.world.try_query::<(Entity, &Text)>() {
+            holding.extend(
+                query
+                    .iter_manual(self.world)
+                    .filter(|(_, shown)| shown.0 == text)
+                    .map(|(entity, _)| entity),
+            );
+        }
+        if let Some(query) = self.world.try_query::<(Entity, &EditableText)>() {
+            holding.extend(
+                query
+                    .iter_manual(self.world)
+                    .filter(|(_, field)| field.value() == text)
+                    .map(|(entity, _)| entity),
+            );
+        }
+        holding.retain(|entity| !crate::targets::is_tooling(self.world, *entity));
+        holding
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Unseen {
+    Hidden,
+    NoRoom,
+}
+
+impl Unseen {
+    pub(crate) const fn words(self) -> &'static str {
+        match self {
+            Self::Hidden => "is hidden",
+            Self::NoRoom => "takes up no room on screen",
+        }
+    }
+}
+
+/// The one rule of `Visible` and `Shows`.
+pub(crate) fn unseen(world: &World, entity: Entity) -> Option<Unseen> {
+    if world
+        .get::<InheritedVisibility>(entity)
+        .is_some_and(|visibility| !visibility.get())
+    {
+        return Some(Unseen::Hidden);
+    }
+    world
+        .get::<ComputedNode>(entity)
+        .is_some_and(|node| node.size().cmple(Vec2::ZERO).any())
+        .then_some(Unseen::NoRoom)
 }
 
 pub(crate) fn hovered_entities(world: &World) -> Vec<Entity> {

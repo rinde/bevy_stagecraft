@@ -33,7 +33,7 @@ use super::{
 use crate::{
     extension::AppCheckValue,
     outcome::Outcome,
-    probe::Probe,
+    probe::{Probe, unseen},
     targets::{Target, is_tooling},
 };
 
@@ -306,26 +306,27 @@ impl WorldSnapshot {
             });
         labels.sort();
         // A text input's value counts as a text only, for `Shows` and its `Not`.
-        let values: Vec<String> =
-            world
-                .try_query::<(Entity, &EditableText)>()
-                .map_or_default(|query| {
-                    query
-                        .iter_manual(world)
-                        .filter(|(entity, _)| !is_tooling(world, *entity))
-                        .map(|(_, field)| field.value().to_string())
-                        .filter(|value| !value.is_empty())
-                        .collect()
-                });
-        for value in values {
-            *self.texts.entry(value).or_default() += 1;
-        }
-        for (text, _) in &labels {
-            *self.texts.entry(text.clone()).or_default() += 1;
+        let values: Vec<(String, Entity)> = world
+            .try_query::<(Entity, &EditableText)>()
+            .map_or_default(|query| {
+                query
+                    .iter_manual(world)
+                    .filter(|(entity, _)| !is_tooling(world, *entity))
+                    .map(|(entity, field)| (field.value().to_string(), entity))
+                    .filter(|(value, _)| !value.is_empty())
+                    .collect()
+            });
+        // Targets find hidden nodes too, so `held` counts them and `texts` does not.
+        let mut held: BTreeMap<String, usize> = BTreeMap::new();
+        for (text, node) in values.iter().chain(&labels) {
+            *held.entry(text.clone()).or_default() += 1;
+            if unseen(world, *node).is_none() {
+                *self.texts.entry(text.clone()).or_default() += 1;
+            }
         }
         for (text, node) in labels {
             // A text shown twice names no widget: a target could not find it.
-            if text.is_empty() || self.texts.get(&text) != Some(&1) {
+            if text.is_empty() || held.get(&text) != Some(&1) {
                 continue;
             }
             let widget = widget::widget(world, node);

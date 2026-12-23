@@ -205,6 +205,39 @@ fn closing_the_app_window_ends_the_app() {
 }
 
 #[test]
+fn the_apps_own_exit_ends_the_app_only_after_take_over() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    assert!(
+        app.should_exit().is_none(),
+        "ignored while the script plays"
+    );
+
+    ask(&mut app, GalleryAction::TakeOver);
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::Success));
+}
+
+#[test]
+fn an_error_or_a_closed_window_ends_the_app_while_a_script_plays() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    app.world_mut().write_message(AppExit::from_code(130));
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::from_code(130)));
+
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    let first = primary(&mut app);
+    app.world_mut().despawn(first);
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::Success));
+}
+
+#[test]
 fn a_scenario_whose_setup_fails_says_so_and_plays_no_step() {
     let lost = Scenario::new("lost save")
         .app_setup(GallerySetup::Lost)

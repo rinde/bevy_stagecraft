@@ -7,7 +7,7 @@ use alloc::sync::Arc;
 use std::path::PathBuf;
 
 use bevy::{
-    app::{App, Last, Plugin, PostUpdate, PreUpdate, Startup, Update},
+    app::{App, Last, OnAppExitSystems, Plugin, PostUpdate, PreUpdate, Startup, Update},
     ecs::{
         schedule::{IntoScheduleConfigs, SystemSet},
         system::Res,
@@ -119,7 +119,7 @@ impl GalleryPlugin {
 
     /// Plays every entry once, failing ones included, then exits with
     /// [`bevy::app::AppExit::error`] if any failed, if there was nothing to play
-    /// or if a window closed first. The controls do nothing meanwhile.
+    /// or if the run ended early. The controls do nothing meanwhile.
     #[must_use]
     pub const fn with_run_all(mut self) -> Self {
         self.run_all = true;
@@ -287,13 +287,20 @@ impl Plugin for GalleryPlugin {
 
 fn add_window_exit_systems(app: &mut App) {
     app.add_systems(Update, input::exit_with_either_window)
-        // Bevy can close a window and exit with success in one `Last`, before `Update` sees it.
         .add_systems(
             Last,
-            input::exit_with_either_window
-                .run_if(|state: Res<GalleryState>| state.is_running_all())
+            (
+                // Bevy can close a window and exit with success in one `Last`, before `Update` sees it.
+                input::exit_with_either_window
+                    .run_if(|state: Res<GalleryState>| state.is_running_all()),
+                input::ignore_app_exit,
+                control::cut_run_short,
+            )
+                .chain()
                 .after(close_when_requested)
-                .after(ExitSystems),
+                .after(ExitSystems)
+                // Winit drops every window there on an exit.
+                .before(OnAppExitSystems),
         );
 }
 
