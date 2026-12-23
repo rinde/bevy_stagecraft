@@ -1460,7 +1460,7 @@ impl Running {
         let Readiness::Ready(held) = readiness else {
             return None;
         };
-        let outcomes = checks
+        let mut outcomes = checks
             .iter()
             .zip(held)
             .map(|(check, held)| {
@@ -1471,7 +1471,7 @@ impl Running {
                 }
             })
             .collect::<Vec<_>>();
-        screenshot::conclude(world, &outcomes, &mut report.screenshots);
+        screenshot::conclude(world, &mut outcomes, &mut report.screenshots);
         Some(outcomes)
     }
 }
