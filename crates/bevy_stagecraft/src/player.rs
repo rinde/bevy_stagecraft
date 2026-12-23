@@ -7,7 +7,6 @@ use bevy::{
     asset::{AssetServer, Assets, UntypedAssetId, UntypedHandle},
     ecs::{
         entity::Entity,
-        error::ErrorHandler,
         query::With,
         reflect::AppTypeRegistry,
         resource::Resource,
@@ -302,7 +301,7 @@ pub struct ScenarioPlayer {
     trace: Option<ScenarioTrace>,
     halt_before: Option<usize>,
     halted: bool,
-    previous_handler: Option<ErrorHandler>,
+    catching: Option<catch::Catching>,
     /// The panics so far of frames that run before a `start` still to come.
     held: Option<Vec<String>>,
 }
@@ -339,19 +338,20 @@ impl ScenarioPlayer {
     }
 
     fn sync_error_handler(&mut self, world: &mut World) {
-        match (
-            self.is_active() || self.held.is_some(),
-            self.previous_handler,
-        ) {
-            (true, None) => self.previous_handler = Some(catch::install(world)),
+        match (self.is_active() || self.held.is_some(), &self.catching) {
+            (true, None) => self.catching = catch::install(world),
             (false, Some(_)) => self.restore_handler(world),
             (true, Some(_)) | (false, None) => {}
         }
     }
 
+    fn take_caught(&self) -> Vec<String> {
+        self.catching.as_ref().map_or_default(catch::Catching::take)
+    }
+
     fn restore_handler(&mut self, world: &mut World) {
-        if let Some(previous) = self.previous_handler.take() {
-            catch::restore(world, previous);
+        if let Some(catching) = self.catching.take() {
+            catching.restore(world);
         }
     }
 
@@ -368,7 +368,7 @@ impl ScenarioPlayer {
     #[cfg(feature = "gallery")]
     pub(crate) fn release_panics(&mut self, world: &mut World) -> Vec<String> {
         let mut panics = self.held.take().unwrap_or_default();
-        keep_new(&mut panics, catch::take());
+        keep_new(&mut panics, self.take_caught());
         self.restore_handler(world);
         panics
     }
@@ -464,7 +464,7 @@ fn trace_point(world: &mut World) {
 }
 
 fn catching(player: Option<bevy::ecs::system::Res<ScenarioPlayer>>) -> bool {
-    player.is_some_and(|player| player.previous_handler.is_some())
+    player.is_some_and(|player| player.catching.is_some())
 }
 
 pub(crate) fn sync_error_handler(world: &mut World) {
@@ -481,10 +481,12 @@ pub(crate) fn catch_panics<T>(
     app: &mut App,
     frames: impl FnOnce(&mut App) -> T,
 ) -> (T, Vec<String>) {
-    let previous = catch::install(app.world_mut());
+    let catching = catch::install(app.world_mut());
     let value = frames(app);
-    let caught = catch::take();
-    catch::restore(app.world_mut(), previous);
+    let caught = catching.as_ref().map_or_default(catch::Catching::take);
+    if let Some(catching) = catching {
+        catching.restore(app.world_mut());
+    }
     let mut panics = Vec::new();
     keep_new(&mut panics, caught);
     (value, panics)
@@ -554,13 +556,14 @@ pub(crate) fn fail_with_panics(report: &mut ScenarioReport, panics: &[String]) {
 }
 
 fn fail_caught_errors(world: &mut World) {
-    let caught = catch::take();
-    if caught.is_empty() {
-        return;
-    }
     let Some(mut player) = world.remove_resource::<ScenarioPlayer>() else {
         return;
     };
+    let caught = player.take_caught();
+    if caught.is_empty() {
+        world.insert_resource(player);
+        return;
+    }
     if let Some(held) = player.held.as_mut() {
         keep_new(held, caught);
     } else if let Some(mut report) = world.get_resource_mut::<ScenarioReport>() {
@@ -1431,7 +1434,7 @@ impl Running {
 }
 
 impl Running {
-    /// Records one that has no outcome yet as skipped.
+    /// An expected check with no outcome yet is recorded as skipped.
     fn record_expects(&self, report: &mut ScenarioReport) {
         let outcomes = self.expected.as_deref().unwrap_or_default();
         for (index, expect) in self.scenario.expects().iter().enumerate() {

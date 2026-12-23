@@ -103,7 +103,9 @@ A file with a mistake in the script's shape is refused when it loads, and a
 scenario built in Rust with the same mistake fails when it starts, as a setup
 failure with the same message, before any step plays: a misplaced `Timeout(..)`
 or `Force(..)`, a blank group name, a name captured twice or used before it is
-captured, a malformed `Tree`, or a bad screenshot name or tolerance.
+captured, a count over no components or compared with what is not a count,
+reversed `Between` bounds, a malformed `Tree`, or a bad screenshot name or
+tolerance.
 
 Frames are fixed at 1/60 s and stability is told by Bevy's change detection
 over frames, not by a clock, so the wait takes the same frames on every run
@@ -175,8 +177,10 @@ In a recording, one after the last step, while its pictures
 arrive, fails that step, or is the `run_error` if there is none.
 A panic directly inside a setup or view closure is not caught. In the gallery,
 the app's own `Startup` systems run before any scenario is picked, so a panic
-there still ends the gallery. How the player catches it, and the one-thread
-limit, is in [`player/catch.rs`](../../crates/bevy_stagecraft/src/player/catch.rs).
+there still ends the gallery. Apps that enable Bevy's `multi_threaded` are
+covered too. At most 256 apps that have played a scenario can be alive in one
+process; a panic in one beyond that ends its test. How the player catches it is in
+[`player/catch.rs`](../../crates/bevy_stagecraft/src/player/catch.rs).
 
 ## Several pointer moves in one frame
 

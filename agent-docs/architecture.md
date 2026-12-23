@@ -31,7 +31,7 @@ change a window under a step in logical pixels. At run time the world
 supplies the values and the same lookups read them. Anything a load check can
 catch must not wait until a run.
 
-The rules on a script's shape and scale factor need no registry
+The rules on a script's shape, counts and scale factor need no registry
 (`check_structure` in `script`), so the player applies them too when it begins a
 scenario, and a Rust-built one fails with the message its file would. There it
 also gets the world's registry, to compare a field's `Between` bounds.
@@ -62,14 +62,19 @@ A panic in a system, command or observer reaches Bevy's
 `FallbackErrorHandler`, whose default panics again and would end the run.
 While a scenario is active the player installs its own handler
 (`player::catch`) in a `First` system and puts the app's back afterwards. The
-handler keeps errors of severity `Panic` in a thread local, so tests running
-in parallel threads stay apart; every other error, and any error on a thread
-that is not catching, goes to Bevy's default. A `Last` system turns what was
-kept into a failed step: the step last started, which aborts the script like
-any failed step. If no step has started it is the report's `run_error`, or
-joins the `setup_failure` if there is one, and the run is dropped with its
-unfinished expected checks listed as skipped. `run_in` syncs the handler around its
-own loop too.
+handler keeps errors of severity `Panic`; every other error goes to Bevy's
+default. Bevy calls it on whichever thread ran the system (a pool thread with
+`multi_threaded`) and it is a bare `fn`, so there is one function per slot. A
+world claims a free slot the first time it catches, which keeps parallel tests
+apart, and keeps it until it is dropped: a running schedule calls the handler it
+started with, even after a restore. With all 256 slots taken nothing is
+installed, and a panic ends the test.
+
+A `Last` system turns what was kept into a failed step: the step last started,
+which aborts the script like any failed step. If no step has started it is the
+report's `run_error`, or joins the `setup_failure` if there is one, and the run
+is dropped with its unfinished expected checks listed as skipped. `run_in` syncs
+the handler around its own loop too.
 
 Frames outside a run use `player::catch_panics`, which wraps a closure. The
 gallery's are ordinary app updates, so it has the player hold the handler from

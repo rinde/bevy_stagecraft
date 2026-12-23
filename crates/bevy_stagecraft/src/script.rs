@@ -464,7 +464,10 @@ fn check_steps<'a>(
         check_wrapper(step, &used_by)?;
         match step {
             Step::Check(check) => check_shape(check, captured, &used_by, "this step", types)?,
-            Step::Capture { name, .. } => {
+            Step::Capture { name, value } => {
+                value
+                    .shape_problem()
+                    .map_err(|problem| load_error(problem, &used_by, false))?;
                 if captured.contains(&name.as_str()) {
                     return Err(LoadError::Invalid {
                         used_by,
@@ -490,7 +493,9 @@ fn check_shape(
 ) -> Result<(), LoadError> {
     for part in check.parts() {
         part.shape_problem()
-            .and_then(|()| types.map_or(Ok(()), |types| part.bounds_problem(types)))
+            .map_err(|problem| load_error(problem, used_by, true))?;
+        types
+            .map_or(Ok(()), |types| part.bounds_problem(types))
             .map_err(|message| LoadError::BadCheck {
                 used_by: used_by.to_owned(),
                 message,
