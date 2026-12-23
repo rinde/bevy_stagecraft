@@ -4,6 +4,27 @@ A scenario must produce the same frames in every runner. So: fixed 1/60 s
 steps, no wall clock, and no `HashMap`/`HashSet` iteration where the order
 reaches behavior (use ordered collections or sort first).
 
+## Click times
+
+Bevy's picking stamps each press and click with `Instant::now()`, not the app's
+clock, and takes from those the click count (`multi_click_interval`) and
+`PointerClick::duration`. Wherever the crate moves the clock, a system moves
+the stamps in `PointerState` forward on every update, so that their age counts
+script frames: one per update in headless and recorded runs, and in the gallery
+the frames its clock got (`gallery::clock`), none while paused. It rounds each
+age to whole frames, so that jitter does not add up from update to update.
+While the gallery leaves the app its own clock, the stamps follow real time.
+
+Real time that passes between that system and `pointer_events` reading the clock
+still counts, so the system runs right before it and takes `CLICK_MARGIN`
+(8 ms) off each age. A gap of exactly the interval (30 frames at Bevy's 500 ms)
+is a double click as long as that stall stays under the margin; a longer stall,
+on a very busy machine, splits it, and no margin covers every stall.
+`tests/click_times.rs` plays at full speed and with a pause in each update, and
+`tests/gallery/clock.rs` does the same in the gallery.
+
+## System order
+
 Nor may a scenario depend on the order of systems nothing orders. Bevy 0.20
 can shuffle those (`ScheduleBuildSettings::shuffle_seed`, behind Bevy's `debug`
 feature, enabled for this crate's dev-dependencies only). `tests/determinism.rs`

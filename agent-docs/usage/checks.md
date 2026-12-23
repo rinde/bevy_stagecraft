@@ -31,7 +31,8 @@ Check::within(30, Check::shows("Saved"))             // waits up to 30 frames
 - What each built-in reads (which components the widget states look at, how
   `Visible` and `OnTop` differ from the others, how `TextOf` joins text and
   reads a `TextInput`) is in
-  [`check/mod.rs`](../../crates/bevy_stagecraft/src/check/mod.rs).
+  [`check/evaluate.rs`](../../crates/bevy_stagecraft/src/check/evaluate.rs) and
+  [`check/widget.rs`](../../crates/bevy_stagecraft/src/check/widget.rs).
 - `Tree(of: .., matches: "..")` compares the UI at and below the target's node
   with an expected tree, a snapshot in the manner of Playwright's aria
   snapshots (see [Tree snapshots](#tree-snapshots) below).
@@ -62,6 +63,15 @@ Hidden means `Visibility::Hidden`, on the node or a parent; a node with
 `Display::None`, or below one, takes up no room. `Not(Shows("Saved"))` holds
 for such text. A `Shows` that fails over it says it is there but not seen.
 
+### Text made of spans
+
+The text of a text node is its `Text` joined with its `TextSpan`s, as on
+screen: `Text("Score: ")` with a span `"42"` below it reads `Score: 42`.
+`Shows`, `Text(..)` targets, `Role(..)` labels, `TextOf` and suggested checks
+all read it so. `Shows` and `Text(..)` also match the first part, the `Text`
+alone. A `Text(..)` target takes that match only where no whole text matches;
+inside `Within(..)`, only the nodes below the outer match count for this.
+
 ### Reading physical pixels as logical
 
 Bevy's UI holds some numbers in **physical** pixels — `ComputedNode.size`,
@@ -84,7 +94,7 @@ Capture(name: "x", value: Component(target: Name("popup"), path: "UiGlobalTransf
 The default is `unit: Physical`, the field as it is, so an older file reads the
 same. It applies to numbers and vectors of numbers; the builder is
 `.logical()`, and a check and its capture should name the same unit. The rules
-are on `Unit` in [`check/mod.rs`](../../crates/bevy_stagecraft/src/check/mod.rs).
+are on `Unit` in [`check/value.rs`](../../crates/bevy_stagecraft/src/check/value.rs).
 
 ### Tree snapshots
 

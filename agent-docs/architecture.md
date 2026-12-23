@@ -54,7 +54,9 @@ as a step:
   below).
 
 Time is fixed at 1/60 s per update (`headless`), and nothing reads the wall
-clock, so a frame count means the same everywhere (see `determinism.md`).
+clock, so a frame count means the same everywhere (see `determinism.md`). The
+gallery moves the clock by 1/60 s per script frame (`gallery::clock`), so what
+decides how many frames an update plays runs in `First`, before `TimeSystems`.
 
 ## Errors from the app
 

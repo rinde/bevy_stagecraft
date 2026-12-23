@@ -216,6 +216,21 @@ pub fn ask(app: &mut App, action: GalleryAction) {
     app.update();
 }
 
+pub fn pick_button(app: &mut App, text: &str) {
+    ask(app, GalleryAction::TogglePick);
+    assert!(
+        app.world().resource::<GalleryState>().is_picking(),
+        "pick mode is on"
+    );
+    let window = primary(app);
+    let at = button_center(app, text);
+    move_in(app, window, at);
+    app.update();
+    app.update();
+    click_in(app, window);
+    app.update();
+}
+
 pub fn run_until(app: &mut App, limit: usize, done: impl Fn(&World) -> bool) {
     for _ in 0..limit {
         if done(app.world()) {

@@ -12,6 +12,9 @@ the tooling modules fit together is in
 | `input` | Queued synthetic mouse, keyboard and touch input (`SyntheticInput`). | `input.rs` |
 | `scenario` | The `Scenario` builder and its `Step`s. | `scenario.rs` |
 | `check` | Checks as data (`Check`), their values, widget states and screenshots. | `check/` |
+| `check::spelling` | How a check is written in a script, and the hints for a wrong one. | `check/spelling.rs` |
+| `check::constructors` | The typed Rust constructors (`CountOf`, `FieldOf`) and `!check`. | `check/constructors.rs` |
+| `check::evaluate` | Judges a check against the world, frame by frame. | `check/evaluate.rs` |
 | `check::pick` | Describes one picked node: targets, checks that hold, app check forms. | `check/pick.rs` |
 | `check::suggest` | World snapshots and the checks suggested from their diff. | `check/suggest.rs` |
 | `outcome` | `Outcome` and `CheckResult`, shared by checks and runners. | `outcome.rs` |
@@ -38,6 +41,10 @@ the tooling modules fit together is in
 | `capture` | Frame pixels, PNG and GIF encoding, filmstrips (feature `record`). | `capture.rs` |
 | `index` | The per-scenario files, `trace.html` and `index.html` (feature `record`). | `index.rs` |
 | `session` | Records real input into scenario steps and checkpoints. | `session/` |
+| `session::recorder` | Starts and stops a session and logs the real input. | `session/recorder.rs` |
+| `session::checkpoint_keys` | Takes the checkpoint key and the typed name from the app. | `session/checkpoint_keys.rs` |
+| `session::saved` | The written session (`SavedSession`) and its rewrites. | `session/saved.rs` |
+| `session::log` | Turns the log of input into steps (`read_log`). | `session/log.rs`, `session/log/` |
 | `scene_file` | Loads a saved world, for `save` and file setups (`SaveError`). | `scene_file.rs` |
 | `save` | Saves a checkpoint as a setup other scenarios load. | `save.rs` |
 | `gallery` | The window that plays, records and edits scenarios (feature `gallery`). | `gallery/` |

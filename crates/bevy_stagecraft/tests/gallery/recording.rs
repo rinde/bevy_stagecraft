@@ -8,8 +8,8 @@ use bevy::{
 };
 use bevy_stagecraft::gallery::GalleryPhase;
 use bevy_stagecraft::{
-    Check, GalleryAction, GalleryPlugin, GalleryState, RECORDING_WINDOW_SIZE, Registry, Scenario,
-    Script, SessionRecorder, Step, Target, WidgetRole, overlay::OverlayCheckpointFlash,
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, RECORDING_WINDOW_SIZE, Registry,
+    Scenario, Script, SessionRecorder, Step, Target, WidgetRole, overlay::OverlayCheckpointFlash,
     script::Setup,
 };
 
@@ -58,6 +58,110 @@ fn export_writes_the_selected_scenario_as_ron_that_loads_again() {
             .contains("add_2.ron"),
         "the status says where it went"
     );
+}
+
+#[test]
+fn export_takes_the_next_free_name_instead_of_replacing_a_file() {
+    let dir = dir("gallery-export-twice");
+    std::fs::create_dir_all(&dir).expect("a directory");
+    std::fs::write(dir.join("add_2.ron"), "something else").expect("written");
+    let mut app = app_with(
+        GalleryPlugin::new(gallery())
+            .with_reset(reset_app)
+            .with_export_dir(&dir),
+    );
+    ask(&mut app, GalleryAction::Select(0));
+    ask(&mut app, GalleryAction::Export);
+    let first = std::fs::read_to_string(dir.join("add_2-2.ron")).expect("the next free name");
+    assert!(status(&app).contains("add_2-2.ron"), "{}", status(&app));
+
+    ask(&mut app, GalleryAction::Export);
+    assert!(status(&app).contains("add_2-2.ron"), "{}", status(&app));
+    assert_eq!(
+        files(&dir).len(),
+        2,
+        "the same scenario is not written twice"
+    );
+
+    let changed = adds(2).expect_check(Check::resource::<Count>(".0").eq(2));
+    app.insert_resource(Gallery::new().group("Counting", [changed]));
+    ask(&mut app, GalleryAction::Select(0));
+    ask(&mut app, GalleryAction::Export);
+    assert!(status(&app).contains("add_2-3.ron"), "{}", status(&app));
+    assert_eq!(
+        files(&dir),
+        [
+            ("add_2-2.ron".to_owned(), first),
+            (
+                "add_2-3.ron".to_owned(),
+                std::fs::read_to_string(dir.join("add_2-3.ron")).expect("written")
+            ),
+            ("add_2.ron".to_owned(), "something else".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn export_leaves_an_entry_loaded_from_the_export_directory_until_it_is_edited() {
+    let dir = scenario_dir("export-loaded");
+    let ron = |steps: u16| {
+        let text = Scenario::new("Recording")
+            .steps([Step::wait(steps)])
+            .to_ron()
+            .expect("a scenario exports");
+        format!("// by hand\n{text}")
+    };
+    std::fs::write(dir.join("recording.ron"), ron(1)).expect("written");
+    std::fs::write(dir.join("recording-2.ron"), ron(2)).expect("written");
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().directory("Files", &dir, &Registry::default()))
+            .with_reset(reset_app)
+            .with_export_dir(&dir),
+    );
+    let before = files(&dir);
+
+    ask(&mut app, GalleryAction::Select(0));
+    ask(&mut app, GalleryAction::Export);
+    ask(&mut app, GalleryAction::Select(1));
+    ask(&mut app, GalleryAction::Export);
+    assert_eq!(files(&dir), before);
+    assert!(
+        status(&app).contains("recording.ron") || status(&app).contains("recording-2.ron"),
+        "{}",
+        status(&app)
+    );
+
+    ask(&mut app, GalleryAction::ToggleLoop);
+    ask(&mut app, GalleryAction::Restart);
+    spawn_app(app.world_mut());
+    app.update();
+    app.update();
+    pick_button(&mut app, "Add");
+    ask(&mut app, GalleryAction::AddPickedCheck(0));
+    ask(&mut app, GalleryAction::Export);
+    assert!(status(&app).contains("recording-3.ron"), "{}", status(&app));
+    let after = files(&dir);
+    assert_eq!(after.len(), 3);
+    assert!(before.iter().all(|file| after.contains(file)), "{after:?}");
+}
+
+fn status(app: &App) -> String {
+    app.world().resource::<GalleryState>().status().to_owned()
+}
+
+fn files(dir: &std::path::Path) -> Vec<(String, String)> {
+    let mut files: Vec<(String, String)> = std::fs::read_dir(dir)
+        .expect("a directory")
+        .map(|entry| {
+            let entry = entry.expect("an entry");
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                std::fs::read_to_string(entry.path()).expect("text"),
+            )
+        })
+        .collect();
+    files.sort();
+    files
 }
 
 #[test]

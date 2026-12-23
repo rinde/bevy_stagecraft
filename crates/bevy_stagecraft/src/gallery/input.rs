@@ -187,8 +187,32 @@ pub(super) fn blur_filter(
     }
 }
 
-pub(super) fn route_real_input(
+pub(super) fn route_keys(
     mut state: ResMut<GalleryState>,
+    primary: Query<Entity, With<PrimaryWindow>>,
+    scenarios: Query<Entity, With<ScenariosWindow>>,
+    mut keys: ResMut<Messages<KeyboardInput>>,
+) {
+    let picking = state.is_picking();
+    let scripted = state.input_is_scripted() || picking;
+    let primary = primary.iter().next();
+    let scenarios = scenarios.iter().next();
+    let route = |window: Entity| {
+        if Some(window) == scenarios || (picking && Some(window) == primary) {
+            Route::Take
+        } else if scripted && Some(window) == primary {
+            Route::Drop
+        } else {
+            Route::Keep
+        }
+    };
+    for key in sort_messages(&mut keys, |message| message.window, route) {
+        press_key(&mut state, &key, scenarios);
+    }
+}
+
+pub(super) fn route_real_input(
+    state: Res<GalleryState>,
     mut settings: ResMut<PointerInputSettings>,
     mut scroll: ResMut<ScenariosScroll>,
     primary: Query<Entity, With<PrimaryWindow>>,
@@ -196,7 +220,6 @@ pub(super) fn route_real_input(
     mut cursor_moved: ResMut<Messages<CursorMoved>>,
     mut buttons: ResMut<Messages<MouseButtonInput>>,
     mut wheel: ResMut<Messages<MouseWheel>>,
-    mut keys: ResMut<Messages<KeyboardInput>>,
     mut touches: ResMut<Messages<TouchInput>>,
     mut pointer_inputs: MessageWriter<PointerInput>,
     mut pick_clicks: ResMut<PickClicks>,
@@ -234,15 +257,6 @@ pub(super) fn route_real_input(
             route_mouse(window)
         }
     };
-    let route_keys = |window: Entity| {
-        if Some(window) == scenarios || (picking && Some(window) == primary) {
-            Route::Take
-        } else if scripted && Some(window) == primary {
-            Route::Drop
-        } else {
-            Route::Keep
-        }
-    };
     let route_touch = |window: Entity| {
         if scripted && Some(window) == primary {
             Route::Drop
@@ -251,9 +265,6 @@ pub(super) fn route_real_input(
         }
     };
 
-    for key in sort_messages(&mut keys, |message| message.window, route_keys) {
-        press_key(&mut state, &key, scenarios);
-    }
     drop(sort_messages(
         &mut touches,
         |message| message.window,

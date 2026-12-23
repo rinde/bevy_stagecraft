@@ -20,6 +20,17 @@ logical pixels, and the first move of a run counts from the window's top left
 corner. Touch steps write none. While a script or pick mode has the mouse, the
 gallery drops the real device's motion.
 
+## Double clicks and press times
+
+They follow the script, not the machine, in all three runners. At
+Bevy's 500 ms `multi_click_interval`, a press up to 30 frames after the last
+click makes a double click, and `PointerClick::duration` counts 1/60 s per
+frame, less about 8 ms. A gap of exactly 30 frames can still come out as two
+clicks if a busy machine stalls for more than those 8 ms, so leave a frame or
+more to spare in a scenario that depends on it. In the gallery a paused script
+ages nothing, and while you have taken over, while recording and between runs
+they follow real time. How is in [determinism.md](../determinism.md#click-times).
+
 ## Typing text
 
 `Step::type_text("Alpha")` (`Type(text: "Alpha")` in a file) types into
@@ -43,6 +54,14 @@ The file syntax is the struct form `Type(text: "..")`; a bare `Type("..")` is
 not read. Enter, Tab and Backspace are not text: use `Tap`. Typing with no
 focused widget does nothing and does not fail. `Type` only adds a form to
 format version 3, so every older file still loads.
+
+## Tapping keys
+
+`Step::tap(key)` and `Step::tap_with(key, modifiers)`
+(`Tap(key: KeyS, modifiers: [Ctrl])`) press the modifiers and the key in one
+frame and release them on the next, so the app sees them held: a system that
+asks for Control held and S just pressed sees it, and a text field deletes a
+word on Control+Backspace. A `Tap` takes two frames.
 
 ## Several pointer moves in one frame
 

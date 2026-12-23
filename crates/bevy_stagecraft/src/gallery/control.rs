@@ -1,7 +1,11 @@
 //! `release_held` cancels every finger the script holds so the app sees a cancel.
 //! A jump pauses at its step and is refused while recording.
 
-use std::fs;
+use std::{
+    fs,
+    io::{self, ErrorKind, Write as _},
+    path::{Path, PathBuf},
+};
 
 use bevy::{
     app::AppExit,
@@ -324,6 +328,7 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict 
         drive: Drive::Playing,
     };
     state.tick = 0;
+    state.clock_ahead = false;
     state.status = match (&setup, view) {
         (Err(error), _) => format!("Setup failed: {error}"),
         (Ok(()), Err(error)) => format!("View failed: {error}"),
@@ -455,6 +460,13 @@ fn export(world: &World, state: &mut GalleryState) {
         "Select a scenario to export".clone_into(&mut state.status);
         return;
     };
+    if let Some(source) = entry.source()
+        && !entry.is_edited()
+        && is_directly_in(source, &state.export_dir)
+    {
+        state.status = format!("Nothing to export: loaded from {}", source.display());
+        return;
+    }
     let ron = match entry.scenario.to_ron() {
         Ok(ron) => ron,
         Err(error) => {
@@ -462,14 +474,49 @@ fn export(world: &World, state: &mut GalleryState) {
             return;
         }
     };
-    let path = state
-        .export_dir
-        .join(format!("{}.ron", file_stem(entry.scenario.name())));
-    let written = fs::create_dir_all(&state.export_dir).and_then(|()| fs::write(&path, ron));
-    state.status = match written {
-        Ok(()) => format!("Exported {}", path.display()),
+    let stem = file_stem(entry.scenario.name());
+    state.status = match write_without_replacing(&state.export_dir, &stem, &ron) {
+        Ok(Exported::Written(path)) => format!("Exported {}", path.display()),
+        Ok(Exported::AlreadyThere(path)) => {
+            format!("Nothing to export: {} holds this scenario", path.display())
+        }
         Err(error) => format!("Export failed: {error}"),
     };
+}
+
+fn is_directly_in(file: &Path, dir: &Path) -> bool {
+    let parent = file
+        .parent()
+        .and_then(|parent| fs::canonicalize(parent).ok());
+    file.exists()
+        && parent.is_some_and(|parent| fs::canonicalize(dir).is_ok_and(|dir| dir == parent))
+}
+
+#[derive(Debug)]
+enum Exported {
+    Written(PathBuf),
+    AlreadyThere(PathBuf),
+}
+
+/// Takes the first of `{stem}.ron`, `{stem}-2.ron`, ... that is free or holds `ron`.
+fn write_without_replacing(dir: &Path, stem: &str, ron: &str) -> io::Result<Exported> {
+    fs::create_dir_all(dir)?;
+    for number in 1..=u32::MAX {
+        let path = dir.join(format!("{}.ron", save::numbered_stem(stem, number)));
+        match fs::File::create_new(&path) {
+            Ok(mut file) => {
+                file.write_all(ron.as_bytes())?;
+                return Ok(Exported::Written(path));
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                if fs::read(&path).is_ok_and(|held| held == ron.as_bytes()) {
+                    return Ok(Exported::AlreadyThere(path));
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other("every file name is taken"))
 }
 
 /// Does nothing but say so while a script plays: the world differs every frame.
@@ -660,7 +707,7 @@ fn place_check(world: &mut World, state: &mut GalleryState, check: Check, record
             .get_resource_mut::<Gallery>()
             .and_then(|mut gallery| {
                 let entry = gallery.get_mut(index)?;
-                entry.scenario.push_expect(check.clone());
+                entry.add_expect(check.clone());
                 Some(entry.scenario.name().to_owned())
             })
             .unwrap_or_default();
@@ -889,12 +936,11 @@ fn start(world: &mut World, state: &mut GalleryState) {
 
 fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
     state.tick = state.tick.wrapping_add(1);
-    // A jump plays one frame per update at any speed, as the headless runner does.
-    let frames = match state.run.drive() {
-        Some(Drive::Stepping(_) | Drive::Jumping(_)) => 1,
-        Some(Drive::Playing) => state.speed.frames_at(state.tick),
-        Some(Drive::Paused | Drive::TakenOver) | None => 0,
-    };
+    let player = world.get_resource::<ScenarioPlayer>();
+    let frames = state.frames_due(state.tick, player);
+    let halts = player.is_some_and(ScenarioPlayer::halts_next);
+    let counted = |world: &World| world.get_resource::<ScenarioReport>().map(|r| r.frames);
+    let before = counted(world);
     for index in 0..frames {
         // Only the first frame of an update sees fresh layout and picking.
         advance_world(world, index == 0);
@@ -902,6 +948,10 @@ fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
     let halted = world
         .get_resource::<ScenarioPlayer>()
         .is_some_and(ScenarioPlayer::halted);
+    if frames > 0 {
+        // Instant steps before the target ran in a frame the player has not counted.
+        state.clock_ahead = halted && !halts && counted(world) == before;
+    }
     if halted {
         arrive(world, state);
     }

@@ -25,11 +25,14 @@ to a 30 frame `Wait`, idle time over 1 s before the pointer goes to a widget
 waits for that widget to be actionable anyway, a modifier held around a key
 folds into a `Tap` (followed by a `Wait` for the frames folded away), and
 consecutive keys that typed text (as the keyboard reported it, so other layouts
-record right), each released quickly, merge into one `Type(text: "..")`; Enter,
+record right), each released quickly, merge into one `Type(text: "..")`, a
+letter still down when the next key is pressed included; Enter,
 Tab, Backspace, Control, Alt and Super chords and held keys stay `Key`, `KeyUp`
 and `Tap` steps. A step holds at most 65,535
 frames, so a longer pause, glide or drag is written as several steps that play
-the same total frames and path. The thresholds are `StepOptions`. The app plugs in through its own reflected
+the same total frames and path. A wheel turn counted in lines is saved in
+pixels, at the app's `MouseScrollPixelsPerLine` (Bevy's default without it). The
+thresholds are `StepOptions`. The app plugs in through its own reflected
 types (see [The app's own setups, views and targets](extension-points.md#the-apps-own-setups-views-and-targets)):
 
 - `AppSetup::capture` runs on start and turns the state into one of the app's
@@ -39,9 +42,10 @@ types (see [The app's own setups, views and targets](extension-points.md#the-app
 - `AppView::current` names the view, the script's `view: App(..)`.
 - `AppTarget::at` is offered every click that hit no widget it can name
   (rails turns ground clicks into lattice points); the rest stay
-  `screen(..)`. Only a click on a widget with a role (not a slider, where the
-  position matters) or on a text is named; a click on a bare panel keeps its
-  position.
+  `screen(..)`. Only a click on a widget with a role or on a text is named; a
+  click on a slider or a text field that holds text, where the position
+  matters, or on a bare panel keeps its position. Drags and touches follow the
+  same rule.
 
 and through `SessionHooks`:
 
