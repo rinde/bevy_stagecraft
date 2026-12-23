@@ -187,7 +187,7 @@ mod tests {
             );
         }
 
-        let caught = second.map(|second| second.take()).unwrap_or_default();
+        let caught = second.map_or_default(|second| second.take());
         assert_eq!(caught.len(), 1, "{caught:?}");
     }
 }
