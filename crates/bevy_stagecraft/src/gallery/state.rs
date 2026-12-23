@@ -791,6 +791,30 @@ impl GalleryState {
     pub const fn input_is_scripted(&self) -> bool {
         self.run.entry().is_some() && !self.run.is_taken_over()
     }
+
+    pub(super) fn frames_due(&self, tick: u32) -> u8 {
+        // A jump plays one frame per update at any speed, as the headless runner does.
+        match self.run.drive() {
+            Some(Drive::Stepping(_) | Drive::Jumping(_)) => 1,
+            Some(Drive::Playing) => self.speed.frames_at(tick),
+            Some(Drive::Paused | Drive::TakenOver) | None => 0,
+        }
+    }
+
+    /// Frames of time this update gives the app, `None` while its own clock runs.
+    pub(super) fn clock_frames(&self) -> Option<u8> {
+        if self.recording == Recording::On || self.is_taken_over() {
+            return None;
+        }
+        match self.run.phase() {
+            // The headless runner's settle updates move the clock too.
+            GalleryPhase::Settling(_) => Some(1),
+            GalleryPhase::Running => Some(self.frames_due(self.tick.wrapping_add(1))),
+            // This update restarts the scenario.
+            GalleryPhase::Finished(0) if self.is_playing() => Some(1),
+            GalleryPhase::Finished(_) | GalleryPhase::Idle => None,
+        }
+    }
 }
 
 fn short_type_name(type_path: &str) -> String {

@@ -90,7 +90,14 @@ Bevy's own mouse picking is off, and the script's cursor position is put on the
 window for each update and the real one put back afterwards (so the operating
 system's pointer is never moved; an app reading `Window::cursor_position` in
 `First` or `Last` sees the real one). The Scenarios window keeps working: its
-mouse drives a pointer of its own. **Take over** pauses the script and hands
+mouse drives a pointer of its own. The app's clock follows the script, as in the other runners: each script frame
+an update plays moves it 1/60 s, so a paused script stops the app's time,
+timers and animations. While you have taken over, while recording and between
+runs the app runs on its own `TimeUpdateStrategy`. With the default,
+`Automatic`, the first update back gets the real time since the clock last
+moved (`Time<Virtual>` caps it at its `max_delta`).
+
+**Take over** pauses the script and hands
 the window back and lifts any finger the script still holds down (as a
 cancel); **Resume script** carries on. Scripted touch plays in the primary
 window the same way: real touch to it is removed, the step list, the Trace tab

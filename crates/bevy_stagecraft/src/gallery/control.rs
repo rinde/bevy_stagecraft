@@ -889,12 +889,7 @@ fn start(world: &mut World, state: &mut GalleryState) {
 
 fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
     state.tick = state.tick.wrapping_add(1);
-    // A jump plays one frame per update at any speed, as the headless runner does.
-    let frames = match state.run.drive() {
-        Some(Drive::Stepping(_) | Drive::Jumping(_)) => 1,
-        Some(Drive::Playing) => state.speed.frames_at(state.tick),
-        Some(Drive::Paused | Drive::TakenOver) | None => 0,
-    };
+    let frames = state.frames_due(state.tick);
     for index in 0..frames {
         // Only the first frame of an update sees fresh layout and picking.
         advance_world(world, index == 0);
