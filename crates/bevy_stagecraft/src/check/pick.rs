@@ -21,7 +21,7 @@ use super::{
 use crate::{
     extension::{AppCheckValue, AppField, AppVariant, Extension, app_target_at, app_type},
     outcome::Outcome,
-    probe::node_text,
+    probe::{label_of, node_text, text_of},
     targets::{Detail, Lookup, PointerSpace, Target, WidgetRole, is_tooling, locate},
 };
 
@@ -190,7 +190,7 @@ fn is_test_id(registration: &TypeRegistration, filter: &NoiseFilter) -> bool {
 fn role_target(world: &World, subject: Entity) -> Option<Target> {
     let entity = world.get_entity(subject).ok()?;
     let role = WidgetRole::of(&entity)?;
-    let label = widget::label_of(world, subject);
+    let label = label_of(world, subject);
     Some(if label.is_empty() {
         Target::of_role(role)
     } else {
@@ -209,7 +209,7 @@ pub fn checks_that_hold(
 ) -> Vec<Check> {
     let mut candidates = Vec::new();
     if matches!(widget::node(world, target, Detail::Full), Lookup::Found(_)) {
-        let text = widget::text_of(world, subject);
+        let text = text_of(world, subject);
         if !text.is_empty() {
             candidates.push(if *target == Target::text(text.clone()) {
                 Check::shows(text)
@@ -452,7 +452,7 @@ pub fn app_check_forms(
     let Ok(Some(check_type)) = app_type(&types, Extension::Check) else {
         return Vec::new();
     };
-    let text = widget::text_of(world, subject);
+    let text = text_of(world, subject);
     check_type
         .variants
         .into_iter()

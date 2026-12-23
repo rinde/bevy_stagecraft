@@ -8,6 +8,7 @@
 //! the script loads against a [`Registry`](crate::Registry), so a misspelled variant is a
 //! load error, not a failure part way through a run.
 
+pub(crate) mod check;
 mod setup;
 mod target;
 mod view;
@@ -31,6 +32,7 @@ use bevy::{
 use ron::value::RawValue;
 use serde::{Deserialize, Serialize};
 
+use self::check::{AppCheck, ReflectAppCheck};
 pub use self::{
     setup::{AppSetup, ReflectAppSetup, Setup},
     target::{AppTarget, ReflectAppTarget},
@@ -38,7 +40,6 @@ pub use self::{
 };
 pub use crate::problem::Extension;
 use crate::{
-    check::{AppCheck, ReflectAppCheck},
     problem::{Problem, several_message},
     targets::Target,
 };

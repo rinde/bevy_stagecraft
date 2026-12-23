@@ -21,8 +21,13 @@ use bevy::{
     ui_widgets::SliderValue,
 };
 
-use super::{reflect::close_names, widget::label_of};
-use crate::{probe::is_within, targets::WidgetRole, targets::is_tooling, targets::is_ui_node};
+use super::reflect::close_names;
+use crate::{
+    probe::{is_within, label_of},
+    targets::WidgetRole,
+    targets::is_tooling,
+    targets::is_ui_node,
+};
 
 const INDENT: usize = 2;
 

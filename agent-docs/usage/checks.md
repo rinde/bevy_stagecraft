@@ -31,8 +31,9 @@ Check::within(30, Check::shows("Saved"))             // waits up to 30 frames
 - What each built-in reads (which components the widget states look at, how
   `Visible` and `OnTop` differ from the others, how `TextOf` joins text and
   reads a `TextInput`) is in
-  [`check/evaluate.rs`](../../crates/bevy_stagecraft/src/check/evaluate.rs) and
-  [`check/widget.rs`](../../crates/bevy_stagecraft/src/check/widget.rs).
+  [`check/evaluate.rs`](../../crates/bevy_stagecraft/src/check/evaluate.rs),
+  [`check/widget.rs`](../../crates/bevy_stagecraft/src/check/widget.rs) and
+  [`probe.rs`](../../crates/bevy_stagecraft/src/probe.rs).
 - `Tree(of: .., matches: "..")` compares the UI at and below the target's node
   with an expected tree, a snapshot in the manner of Playwright's aria
   snapshots (see [Tree snapshots](#tree-snapshots) below).

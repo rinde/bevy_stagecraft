@@ -23,6 +23,9 @@ pub mod probe;
 mod problem;
 #[cfg(feature = "record")]
 pub mod recorder;
+#[cfg(feature = "record")]
+mod recording;
+mod report;
 mod ron_text;
 #[cfg(test)]
 mod round_trip;
@@ -34,7 +37,9 @@ pub mod session;
 pub mod targets;
 #[cfg(test)]
 mod test_dir;
+mod tooling;
 pub mod trace;
+mod type_lookup;
 pub mod variant;
 pub mod wording;
 

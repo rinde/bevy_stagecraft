@@ -7,7 +7,9 @@ use crate::{
     capture::{CaptureError, FilmstripCell, Frame, GifStream, Mark, filmstrip},
     check::{ScreenshotRecord, ScreenshotResult, suggest::SnapshotChange},
     player::{CheckKind, Outcome, ScenarioReport, ScenarioStatus, StepRecord},
-    recorder::{Capture, RecordError, RecordingOutcome, ScenarioRecording, create_dir, write_file},
+    recording::{
+        Capture, RecordError, RecordingOutcome, ScenarioRecording, create_dir, write_file,
+    },
     trace::{ScenarioTrace, StepView, TracePoint, step_title},
 };
 

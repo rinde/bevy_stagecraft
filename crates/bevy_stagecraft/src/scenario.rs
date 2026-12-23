@@ -1,7 +1,8 @@
 //! Scenario definition: setup, view, steps and checks.
 //!
 //! Steps, targets and checks are plain data, so a scenario converts to a serializable
-//! [`Script`] and back. The setup and view closures are Rust only and stay out of the script.
+//! [`Script`](crate::script::Script) and back. The setup and view closures are Rust only and
+//! stay out of the script.
 //!
 //! A [`Step::Group`] is only a label: [`flatten`] gives the leaf steps with their path of
 //! names, and everything that plays, numbers or reports steps works on that flat list.
@@ -23,7 +24,6 @@ use crate::{
     annotation::Disabled,
     check::{Check, Measure},
     extension::{AppSetup, AppView, Setup, View, call_app},
-    script::{FORMAT_VERSION, LoadError, Registry, Script},
     targets::{DEFAULT_ACTION_TIMEOUT, Target},
 };
 
@@ -590,24 +590,24 @@ type HookFn = dyn Fn(&mut World) + Send + Sync;
 /// ```
 #[derive(Clone)]
 pub struct Scenario {
-    name: String,
-    setup: Option<Arc<HookFn>>,
-    view: Option<Arc<HookFn>>,
-    window: Option<(u32, u32)>,
-    scale_factor: Option<f32>,
+    pub(crate) name: String,
+    pub(crate) setup: Option<Arc<HookFn>>,
+    pub(crate) view: Option<Arc<HookFn>>,
+    pub(crate) window: Option<(u32, u32)>,
+    pub(crate) scale_factor: Option<f32>,
     /// Set only by a variant, so it is not in the script.
-    rem_size: Option<f32>,
-    action_timeout: Option<u16>,
-    app_setup: Option<Setup>,
-    base_dir: Option<PathBuf>,
-    app_view: Option<View>,
-    variants: Vec<String>,
-    tags: Vec<String>,
-    skip: Option<String>,
-    fixme: Option<String>,
-    should_fail: Option<String>,
-    steps: Vec<Step>,
-    expects: Vec<Check>,
+    pub(crate) rem_size: Option<f32>,
+    pub(crate) action_timeout: Option<u16>,
+    pub(crate) app_setup: Option<Setup>,
+    pub(crate) base_dir: Option<PathBuf>,
+    pub(crate) app_view: Option<View>,
+    pub(crate) variants: Vec<String>,
+    pub(crate) tags: Vec<String>,
+    pub(crate) skip: Option<String>,
+    pub(crate) fixme: Option<String>,
+    pub(crate) should_fail: Option<String>,
+    pub(crate) steps: Vec<Step>,
+    pub(crate) expects: Vec<Check>,
 }
 
 impl fmt::Debug for Scenario {
@@ -940,82 +940,6 @@ impl Scenario {
             call_app(format_args!("the view closure"), || hook(world))?;
         }
         Ok(Ok(()))
-    }
-}
-
-impl Scenario {
-    /// Closures cannot be written out, so only the app's own setup and view are in it.
-    #[must_use]
-    pub fn to_script(&self) -> Script {
-        Script {
-            format_version: FORMAT_VERSION,
-            name: self.name.clone(),
-            window_size: self.window,
-            scale_factor: self.scale_factor,
-            action_timeout: self.action_timeout,
-            setup: self.app_setup.clone(),
-            view: self.app_view.clone(),
-            variants: self.variants.clone(),
-            tags: self.tags.clone(),
-            skip: self.skip.clone(),
-            fixme: self.fixme.clone(),
-            should_fail: self.should_fail.clone(),
-            steps: self.steps.clone(),
-            expect: self.expects.clone(),
-        }
-    }
-
-    /// # Errors
-    ///
-    /// [`LoadError`] for an unsupported format version, an `App(..)` value that does not read
-    /// as the app's type, or a check naming a type or field `registry` lacks.
-    pub fn from_script(script: Script, registry: &Registry) -> Result<Self, LoadError> {
-        crate::script::build_scenario(script, registry)
-    }
-
-    /// Chain `.expect_check(..)` to add checks to a recorded file.
-    ///
-    /// # Errors
-    ///
-    /// See [`Scenario::from_script`]; also a syntax error in the text.
-    pub fn from_ron(text: &str) -> Result<Self, LoadError> {
-        Self::from_ron_with(text, &Registry::default())
-    }
-
-    /// # Errors
-    ///
-    /// See [`Scenario::from_script`]; also a syntax error in the text.
-    pub fn from_ron_with(text: &str, registry: &Registry) -> Result<Self, LoadError> {
-        Self::from_script(Script::from_ron(text)?, registry)
-    }
-
-    /// # Errors
-    ///
-    /// [`crate::script::ExportError`] if serialization fails.
-    pub fn to_ron(&self) -> Result<String, crate::script::ExportError> {
-        crate::script::export_ron(&self.to_script())
-    }
-
-    pub(crate) fn assemble(script: Script) -> Self {
-        Self {
-            name: script.name,
-            setup: None,
-            view: None,
-            window: script.window_size,
-            scale_factor: script.scale_factor,
-            rem_size: None,
-            action_timeout: script.action_timeout,
-            app_setup: script.setup,
-            base_dir: None,
-            app_view: script.view,
-            variants: script.variants,
-            tags: script.tags,
-            skip: script.skip,
-            fixme: script.fixme,
-            should_fail: script.should_fail,
-            steps: script.steps,
-            expects: script.expect,
-        }
     }
 }
 
