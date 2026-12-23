@@ -70,7 +70,7 @@ fn the_apps_setup_view_and_targets_in_a_file_work_with_no_registration_call() {
     assert!(report.passed(), "{:?}", report.failures());
 
     let mut world = World::new();
-    assert_eq!(scenario.run_view(&mut world), Ok(true));
+    assert_eq!(scenario.run_view(&mut world), Ok(()));
     assert_eq!(
         world.get_resource::<Arranged>(),
         Some(&Arranged(UiView::Zoomed(2.0)))
