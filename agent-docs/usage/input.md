@@ -13,6 +13,14 @@ logical pixels, and the first move of a run counts from the window's top left
 corner. Touch steps write none. While a script or pick mode has the mouse, the
 gallery drops the real device's motion.
 
+## Double clicks and press times
+
+In headless and recorded runs they follow the script, not the machine: at
+Bevy's 500 ms `multi_click_interval`, a press 30 frames or fewer after the
+last click makes a double click, and `PointerClick::duration` counts 1/60 s per frame,
+less a few milliseconds. In the gallery they still follow real time. How is in
+[determinism.md](../determinism.md#click-times).
+
 ## Typing text
 
 `Step::type_text("Alpha")` (`Type(text: "Alpha")` in a file) types into
