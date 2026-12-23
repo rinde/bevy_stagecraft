@@ -1093,3 +1093,66 @@ fn update_caption(
             .set_if_neq(display);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::expect_used,
+        clippy::disallowed_methods,
+        reason = "tests may panic on a broken setup"
+    )]
+
+    use bevy::{camera::Camera2d, ecs::system::RunSystemOnce as _};
+
+    use super::*;
+    use crate::HeadlessPlugins;
+
+    // Drawing converts back with the same factor, so no drawn outline shows a wrong one here.
+    #[test]
+    fn the_rectangle_to_outline_is_in_logical_pixels_at_a_window_scale_above_one() {
+        for window_scale in [1.5, 2.0] {
+            let mut app = App::new();
+            app.add_plugins(HeadlessPlugins::default().with_scale_factor(window_scale));
+            app.finish();
+            app.cleanup();
+            app.world_mut().spawn(Camera2d);
+            let widget = app
+                .world_mut()
+                .spawn(Node {
+                    position_type: PositionType::Absolute,
+                    left: px(200),
+                    top: px(100),
+                    width: px(120),
+                    height: px(30),
+                    ..Node::default()
+                })
+                .id();
+            for _ in 0..3 {
+                app.update();
+            }
+
+            let rect = app
+                .world_mut()
+                .run_system_once(
+                    move |nodes: Query<
+                        (
+                            &ComputedNode,
+                            &UiGlobalTransform,
+                            Option<&ComputedUiTargetCamera>,
+                        ),
+                        Without<OverlayRoot>,
+                    >,
+                          cameras: Query<&Camera>| {
+                        logical_rect(&nodes, &cameras, widget)
+                    },
+                )
+                .expect("the system runs");
+
+            assert_eq!(
+                rect,
+                Some((Vec2::new(200.0, 100.0), Vec2::new(120.0, 30.0))),
+                "window scale {window_scale}"
+            );
+        }
+    }
+}
