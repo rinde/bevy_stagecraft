@@ -21,6 +21,7 @@ use bevy::{
     math::Vec2,
     picking::{
         PickingSystems,
+        hover::PointerCaptureMap,
         pointer::{
             Location, PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
         },
@@ -188,6 +189,7 @@ pub struct SyntheticInputPlugin;
 impl Plugin for SyntheticInputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SyntheticInput>()
+            .init_resource::<ForgottenLocation>()
             .add_systems(
                 PreUpdate,
                 (forget_mouse_pointer, drain_synthetic_input)
@@ -195,6 +197,15 @@ impl Plugin for SyntheticInputPlugin {
                     .in_set(SyntheticInputSystems::Drain)
                     .before(InputSystems)
                     .before(PickingSystems::ProcessInput),
+            )
+            .add_systems(
+                PreUpdate,
+                (
+                    lend_forgotten_location
+                        .after(PickingSystems::Backend)
+                        .before(PickingSystems::Hover),
+                    take_back_forgotten_location.after(PickingSystems::Hover),
+                ),
             )
             .add_systems(Last, despawn_ended_touch_pointers);
     }
@@ -436,14 +447,58 @@ fn touch_pointer_input(
     PointerInput::new(pointer, at, action)
 }
 
+/// Bevy sends no `Pointer<Out>` for a pointer without a location, so `Hover` gets
+/// it back after the backends, which must not hit it, have run.
+#[derive(Resource, Default)]
+struct ForgottenLocation(Option<Location>);
+
 fn forget_mouse_pointer(
     mut input: ResMut<SyntheticInput>,
+    mut forgotten: ResMut<ForgottenLocation>,
+    captures: Option<ResMut<PointerCaptureMap>>,
     mut pointers: Query<(&PointerId, &mut PointerLocation)>,
 ) {
     if !input.cursor_forgotten {
         return;
     }
     input.cursor_forgotten = false;
+    if let Some(mut captures) = captures {
+        captures.release(PointerId::Mouse);
+    }
+    for (id, mut pointer) in &mut pointers {
+        if *id == PointerId::Mouse {
+            forgotten.0 = pointer.location.take();
+        }
+    }
+}
+
+fn lend_forgotten_location(
+    mut forgotten: ResMut<ForgottenLocation>,
+    mut pointers: Query<(&PointerId, &mut PointerLocation)>,
+) {
+    if forgotten.0.is_none() {
+        return;
+    }
+    for (id, mut pointer) in &mut pointers {
+        if *id != PointerId::Mouse {
+            continue;
+        }
+        // A move queued after forgetting has already placed the pointer.
+        if pointer.location.is_some() {
+            forgotten.0 = None;
+        } else {
+            pointer.location.clone_from(&forgotten.0);
+        }
+    }
+}
+
+fn take_back_forgotten_location(
+    mut forgotten: ResMut<ForgottenLocation>,
+    mut pointers: Query<(&PointerId, &mut PointerLocation)>,
+) {
+    if forgotten.0.take().is_none() {
+        return;
+    }
     for (id, mut pointer) in &mut pointers {
         if *id == PointerId::Mouse {
             pointer.location = None;

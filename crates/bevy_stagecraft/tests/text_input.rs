@@ -83,15 +83,6 @@ fn outcome_after_typing(check: Check) -> Outcome {
 }
 
 #[test]
-fn a_text_input_is_found_by_its_role_and_label_and_typed_into() {
-    let report = Scenario::new("typed")
-        .setup(spawn_field)
-        .steps([Step::type_into("Alice", field()), Step::wait(2)])
-        .run_headless();
-    assert!(report.passed(), "{:?}", report.failures());
-}
-
-#[test]
 fn the_value_of_a_text_input_is_checked_as_text() {
     assert_eq!(
         outcome_after_typing(Check::text_of(field(), TextMatch::exact("Alice"))),

@@ -70,7 +70,7 @@ frame; the snapshot reads it like any other, and the suggested
 The file, and whatever the app's `AppSetup::capture` wrote, go to the
 gallery's export directory (or the `SessionPlugin`'s). Load it like any other
 script: its setup is the app's own value, so it plays with nothing else added;
-see `tests/session.rs`, `tests/gallery.rs` and the example.
+see `tests/session.rs`, `tests/gallery/recording.rs` and the example.
 
 ## Saving a checkpoint as a setup
 

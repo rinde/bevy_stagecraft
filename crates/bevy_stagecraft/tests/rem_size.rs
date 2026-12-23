@@ -4,19 +4,16 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod common;
+
 use bevy::{
     prelude::*,
     text::RemSize,
     ui::{percent, px},
     ui_widgets::{Activate, Button},
 };
-use bevy_stagecraft::{
-    AppSetup, Check, ReflectAppSetup, Scenario, ScenarioReport, Step, Target, Variant,
-};
-
-#[derive(Resource, Default, Reflect)]
-#[reflect(Resource)]
-struct Activations(u32);
+use bevy_stagecraft::{AppSetup, Check, ReflectAppSetup, Scenario, Step, Target, Variant};
+use common::{Activations, play_in_variant};
 
 #[derive(Resource)]
 struct SeenRem(f32);
@@ -79,18 +76,11 @@ fn press_label() -> Scenario {
         .expect_check(Check::resource::<Activations>(".0").eq(1_u32))
 }
 
-fn play(scenario: &Scenario, variant: &Variant) -> ScenarioReport {
-    variant
-        .apply(scenario)
-        .expect("the variant applies")
-        .run_headless()
-}
-
 #[test]
 fn a_label_that_overflows_at_a_larger_rem_size_fails_a_check_that_passes_at_the_default() {
     let scenario = press_label();
-    let at_default = play(&scenario, &Variant::default());
-    let at_large = play(&scenario, &Variant::new("large text").rem_size(LARGE_REM));
+    let at_default = play_in_variant(&scenario, &Variant::default());
+    let at_large = play_in_variant(&scenario, &Variant::new("large text").rem_size(LARGE_REM));
     assert!(at_default.passed(), "{at_default:#?}");
     assert!(!at_large.passed(), "{at_large:#?}");
 }

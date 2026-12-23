@@ -7,8 +7,11 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod common;
+
 use bevy::{prelude::*, ui_widgets::Button};
-use bevy_stagecraft::{HeadlessPlugins, NotUnderTest, Target, WidgetRole, entity_of, resolve};
+use bevy_stagecraft::{NotUnderTest, Target, WidgetRole, entity_of, resolve};
+use common::headless_app;
 
 #[derive(Component, Reflect, Debug, Default)]
 #[reflect(Component)]
@@ -18,17 +21,9 @@ struct SharedSelection;
 #[reflect(Component)]
 struct Holder;
 
-fn app() -> App {
-    let mut app = App::new();
-    app.add_plugins(HeadlessPlugins::default());
-    app.finish();
-    app.cleanup();
-    app
-}
-
 #[test]
 fn a_component_locator_finds_a_bare_entity_without_a_node() {
-    let mut app = app();
+    let mut app = headless_app();
     let bare = app.world_mut().spawn(SharedSelection).id();
     app.world_mut().spawn((Button, Node::default()));
     let world = app.world();
@@ -43,14 +38,14 @@ fn a_component_locator_finds_a_bare_entity_without_a_node() {
 
 #[test]
 fn a_name_locator_finds_a_bare_entity_without_a_node() {
-    let mut app = app();
+    let mut app = headless_app();
     let bare = app.world_mut().spawn(Name::new("selection")).id();
     assert_eq!(entity_of(app.world(), &Target::name("selection")), Ok(bare));
 }
 
 #[test]
 fn entity_of_returns_the_entity_itself_not_the_button_around_it() {
-    let mut app = app();
+    let mut app = headless_app();
     let label = app.world_mut().spawn(Name::new("label")).id();
     app.world_mut()
         .spawn((Button, Node::default()))
@@ -60,7 +55,7 @@ fn entity_of_returns_the_entity_itself_not_the_button_around_it() {
 
 #[test]
 fn nth_and_within_pick_between_bare_entities() {
-    let mut app = app();
+    let mut app = headless_app();
     let list = app.world_mut().spawn_empty().id();
     let first = app.world_mut().spawn((Holder, ChildOf(list))).id();
     let second = app.world_mut().spawn((Holder, ChildOf(list))).id();
@@ -93,7 +88,7 @@ fn nth_and_within_pick_between_bare_entities() {
 
 #[test]
 fn entities_of_the_tooling_are_not_found() {
-    let mut app = app();
+    let mut app = headless_app();
     app.world_mut().spawn((Name::new("hidden"), NotUnderTest));
     let message = entity_of(app.world(), &Target::name("hidden")).expect_err("tooling is skipped");
     assert!(
@@ -104,7 +99,7 @@ fn entities_of_the_tooling_are_not_found() {
 
 #[test]
 fn entity_of_says_why_a_target_names_no_entity() {
-    let mut app = app();
+    let mut app = headless_app();
     app.world_mut().spawn(Name::new("selection"));
     let world = app.world();
     let missing = entity_of(world, &Target::name("selectoin")).expect_err("a typo");

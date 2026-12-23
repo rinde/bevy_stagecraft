@@ -75,8 +75,10 @@ a recording suggests, or pick mode.
 
 Picking a scenario calls the app's reset hook, then the scenario's setup and
 view (a setup that fails is shown in the status line, and the run fails with
-every step and expected check skipped), resizes the primary window to the scenario's window size and plays it
-with the cursor overlay. The reset hook must only put the app's own state back:
+every step and expected check skipped), resizes the primary window to the
+scenario's window size and plays it with the cursor overlay. The mouse pointer
+also leaves what it was over, so an entity the reset keeps gets its
+`PointerOut`. The reset hook must only put the app's own state back:
 it must not despawn the gallery's, the overlay's or the Scenarios window's
 entities. Everything the gallery spawns carries `NotUnderTest`, which target
 lookups, `Probe::count` and `Probe::has_text` skip, so a script that clicks
@@ -107,7 +109,7 @@ without the gallery. Where it panics, as Bevy's default does for severity
 to 32 until the next selection, and changes no result or report. The next
 selection runs the reset hook; a system still panicking after that fails that
 scenario's setup. See
-[a panic in the app](scenarios.md#a-panic-in-the-app) for one during a run.
+[a panic in the app](panics.md) for one during a run.
 
 ## Editing scenario files while the gallery runs
 

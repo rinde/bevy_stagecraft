@@ -5,25 +5,19 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod common;
+
 use bevy::{
     picking::Pickable,
     prelude::*,
     ui::{CalculatedClip, FixedNode, Overflow, UiTransform, px},
-    ui_widgets::{Activate, Button},
+    ui_widgets::Button,
 };
-use bevy_stagecraft::{
-    Check, HeadlessPlugins, Outcome, Scenario, ScenarioReport, Step, Target, node_at,
-};
+use bevy_stagecraft::{Check, HeadlessPlugins, Outcome, Scenario, Step, Target, node_at};
+use common::{Activations, center, count_activation, failure, play, text_node};
 
 const SETTLE_FRAMES: u16 = 3;
 const SHORT_TIMEOUT: u16 = 5;
-
-#[derive(Resource, Default)]
-struct Activations(u32);
-
-fn count(_: On<Activate>, mut activations: ResMut<Activations>) {
-    activations.0 += 1;
-}
 
 fn rotated_panel() -> impl Bundle {
     (
@@ -61,20 +55,6 @@ fn spawn_camera(world: &mut World) {
     world.spawn(Camera2d);
 }
 
-fn play(scenario: &Scenario) -> (ScenarioReport, u32) {
-    let mut app = scenario.headless_app();
-    let report = scenario.run_in(&mut app);
-    let activations = app.world().get_resource::<Activations>().map_or(0, |a| a.0);
-    (report, activations)
-}
-
-fn failure(report: &ScenarioReport, index: usize) -> String {
-    match &report.steps[index].outcome {
-        Outcome::Fail(message) => message.clone(),
-        other => panic!("step {index} should fail, it was {other:?}"),
-    }
-}
-
 fn app_with(setup: impl FnOnce(&mut World)) -> App {
     let mut app = App::new();
     app.add_plugins(HeadlessPlugins::default());
@@ -85,23 +65,6 @@ fn app_with(setup: impl FnOnce(&mut World)) -> App {
         app.update();
     }
     app
-}
-
-fn text_node(app: &mut App, text: &str) -> Entity {
-    let world = app.world_mut();
-    world
-        .query::<(Entity, &Text)>()
-        .iter(world)
-        .find(|(_, shown)| shown.0 == text)
-        .expect("a node shows the text")
-        .0
-}
-
-fn center(app: &App, entity: Entity) -> Vec2 {
-    let world = app.world();
-    let node = world.get::<ComputedNode>(entity).expect("laid out");
-    let transform = world.get::<UiGlobalTransform>(entity).expect("positioned");
-    transform.affine().translation * node.inverse_scale_factor
 }
 
 fn is_label_or_button(app: &App, hit: Entity, label: Entity) -> bool {
@@ -115,8 +78,12 @@ fn is_label_or_button(app: &App, hit: Entity, label: Entity) -> bool {
 fn rotated_clip(world: &mut World) {
     spawn_camera(world);
     world.spawn(rotated_panel()).with_children(|panel| {
-        panel.spawn(small_button(150, "Shown")).observe(count);
-        panel.spawn(small_button(220, "Away")).observe(count);
+        panel
+            .spawn(small_button(150, "Shown"))
+            .observe(count_activation);
+        panel
+            .spawn(small_button(220, "Away"))
+            .observe(count_activation);
     });
 }
 
@@ -170,7 +137,9 @@ fn fully_clipped(world: &mut World) {
             UiTransform::from_scale(Vec2::ZERO),
         ))
         .with_children(|panel| {
-            panel.spawn(small_button(10, "Gone")).observe(count);
+            panel
+                .spawn(small_button(10, "Gone"))
+                .observe(count_activation);
         });
 }
 
@@ -225,7 +194,7 @@ fn fixed_in_clip(world: &mut World) {
                     BackgroundColor(Color::WHITE),
                     children![Text::new("Fixed")],
                 ))
-                .observe(count);
+                .observe(count_activation);
         });
 }
 
@@ -291,7 +260,9 @@ fn fixed_over_button(world: &mut World, z: i32, pickable: Pickable) {
             ..Node::default()
         })
         .with_children(|container| {
-            container.spawn(small_button(20, "Go")).observe(count);
+            container
+                .spawn(small_button(20, "Go"))
+                .observe(count_activation);
             container.spawn((
                 FixedNode,
                 Name::new("Cover"),

@@ -6,7 +6,7 @@ use bevy::{
     reflect::{CreateTypeData, Reflect},
 };
 
-use super::{AppValue, TargetPoint};
+use super::{AppValue, TargetPoint, call_app};
 use crate::targets::ResolvedTarget;
 
 /// A target the app defines, on one reflected enum marked `#[reflect(AppTarget)]`.
@@ -102,7 +102,13 @@ impl fmt::Debug for ReflectAppTarget {
 }
 
 impl AppValue<TargetPoint> {
-    pub(crate) fn resolve(&self, world: &World) -> Result<ResolvedTarget, String> {
-        self.typed_in(world, |target, world| target.resolve(world))?
+    /// The outer error means the app's code panicked, which must not read as a missing target.
+    pub(crate) fn resolve(&self, world: &World) -> Result<Result<ResolvedTarget, String>, String> {
+        self.typed_in(world, |target, world| {
+            call_app(format_args!("the app target `{self}`"), || {
+                target.resolve(world)
+            })
+        })
+        .unwrap_or_else(|untyped| Ok(Err(untyped)))
     }
 }

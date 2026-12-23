@@ -5,34 +5,15 @@
     reason = "tests may panic on a broken setup, and the app under test panics on purpose"
 )]
 
-extern crate alloc;
+mod common;
 
-use alloc::sync::Arc;
-use std::{io, sync::Mutex};
-
-use bevy::{
-    log::{tracing, tracing_subscriber},
-    prelude::*,
-};
+use bevy::prelude::*;
 use bevy_stagecraft::{
     Gallery, GalleryPlugin, HeadlessPlugins, Scenario, Step,
     gallery::{GalleryAction, GalleryState},
     player::ScenarioReport,
 };
-
-#[derive(Clone, Default)]
-struct Logged(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Logged {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().expect("the log").extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
+use common::logged_during;
 
 #[derive(Resource)]
 struct Armed;
@@ -56,12 +37,7 @@ fn lines_with(text: &str, part: &str) -> usize {
 
 #[test]
 fn a_panic_between_runs_is_logged_once_per_message_and_only_up_to_a_limit() {
-    let logged = Logged::default();
-    let writer = logged.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .finish();
-    tracing::subscriber::with_default(subscriber, || {
+    let text = logged_during(|| {
         let scenario = Scenario::new("calm").steps([Step::wait(2)]);
         let mut app = App::new();
         app.add_plugins((
@@ -85,7 +61,6 @@ fn a_panic_between_runs_is_logged_once_per_message_and_only_up_to_a_limit() {
             app.update();
         }
     });
-    let text = String::from_utf8_lossy(&logged.0.lock().expect("the log")).into_owned();
 
     assert_eq!(lines_with(&text, "the same every frame"), 1, "{text}");
     assert_eq!(lines_with(&text, ""), 32, "{text}");

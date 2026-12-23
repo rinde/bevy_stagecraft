@@ -5,8 +5,10 @@
     reason = "tests may panic on a broken setup, and the app under test panics on purpose"
 )]
 
+mod app_types;
 mod common;
 
+use app_types::UiSetup;
 use bevy::{
     ecs::{
         change_detection::Tick,
@@ -20,10 +22,10 @@ use bevy::{
     utils::prelude::DebugName,
 };
 use bevy_stagecraft::{
-    AppCheck, Check, CheckKind, CheckResult, Outcome, Probe, ReflectAppCheck, Registry, Scenario,
-    ScenarioPlayer, ScenarioReport, ScenarioStatus, Step, Target, files::run_ron_files,
+    AppCheck, AppTarget, Check, CheckKind, CheckResult, Outcome, Probe, ReflectAppCheck,
+    ReflectAppTarget, Registry, ResolvedTarget, Scenario, ScenarioPlayer, ScenarioReport,
+    ScenarioStatus, Step, Target, files::run_ron_files,
 };
-use common::UiSetup;
 
 fn spawn_panicking_button(world: &mut World) {
     world.spawn(Camera2d);
@@ -101,6 +103,18 @@ enum Exploding {
 impl AppCheck for Exploding {
     fn run(&self, _: &Probe) -> CheckResult {
         panic!("the check blew up");
+    }
+}
+
+#[derive(Reflect, Debug, Clone, PartialEq)]
+#[reflect(AppTarget)]
+enum ExplodingTarget {
+    Now,
+}
+
+impl AppTarget for ExplodingTarget {
+    fn resolve(&self, _: &World) -> Result<ResolvedTarget, String> {
+        panic!("the target blew up");
     }
 }
 
@@ -427,11 +441,97 @@ fn a_panic_on_another_thread_fails_the_step_of_its_own_world_only() {
     assert!(report.passed(), "{report:?}");
 }
 
+const CHECK_PANIC: &str = "the app check `Now` panicked: the check blew up";
+const TARGET_PANIC: &str = "the app target `Now` panicked: the target blew up";
+
+fn step_outcome(report: &ScenarioReport, index: usize) -> Option<&Outcome> {
+    report.steps.get(index).map(|record| &record.outcome)
+}
+
+fn check_outcomes(report: &ScenarioReport) -> Vec<&Outcome> {
+    report.checks.iter().map(|check| &check.outcome).collect()
+}
+
 #[test]
-fn a_panicking_app_check_returns_a_failed_report() {
+fn a_panicking_app_check_fails_its_step_and_the_run_goes_on() {
     let report = Scenario::new("exploding check")
-        .steps([Step::check(Check::app(Exploding::Now))])
+        .steps([Step::check(Check::app(Exploding::Now)), Step::wait(1)])
         .run_headless();
 
-    assert!(!report.passed(), "{report:?}");
+    assert_eq!(report.name, "exploding check");
+    assert!(report.finished, "{report:?}");
+    assert_eq!(
+        step_outcome(&report, 0),
+        Some(&Outcome::Fail(CHECK_PANIC.into())),
+        "{report:?}"
+    );
+    assert_eq!(step_outcome(&report, 1), Some(&Outcome::Pass), "{report:?}");
+}
+
+#[test]
+fn a_panicking_app_check_fails_within_and_not_and_each_expected_check() {
+    let panics = Check::app(Exploding::Now);
+    let report = Scenario::new("exploding expectations")
+        .steps([Step::wait(1)])
+        .expect_check(!Check::shows("nothing"))
+        .expect_check(!panics.clone())
+        .expect_check(Check::within(5, panics))
+        .run_headless();
+
+    assert!(report.finished, "{report:?}");
+    assert_eq!(
+        check_outcomes(&report),
+        [
+            &Outcome::Pass,
+            &Outcome::Fail(CHECK_PANIC.into()),
+            &Outcome::Fail(CHECK_PANIC.into()),
+        ],
+        "{report:?}"
+    );
+}
+
+#[test]
+fn a_panicking_app_target_fails_the_step_at_once() {
+    let target = Target::app(ExplodingTarget::Now);
+    for step in [
+        Step::move_to(target.clone()),
+        Step::move_to(target).forced(),
+    ] {
+        let report = Scenario::new("exploding target")
+            .steps([step, Step::wait(1)])
+            .run_headless();
+
+        assert!(report.finished, "{report:?}");
+        assert_eq!(
+            step_outcome(&report, 0),
+            Some(&Outcome::Fail(TARGET_PANIC.into())),
+            "{report:?}"
+        );
+        assert_eq!(
+            step_outcome(&report, 1),
+            Some(&Outcome::Skipped),
+            "{report:?}"
+        );
+    }
+}
+
+#[test]
+fn a_negated_check_does_not_pass_on_a_panicking_app_target() {
+    let target = Target::app(ExplodingTarget::Now);
+    let report = Scenario::new("exploding target in a check")
+        .steps([Step::wait(1)])
+        .expect_check(!Check::exists(target.clone()))
+        .expect_check(!Check::visible(Target::within(
+            target.clone(),
+            Target::text("Boom"),
+        )))
+        .expect_check(!Check::hovered(target))
+        .run_headless();
+
+    assert!(report.finished, "{report:?}");
+    assert_eq!(
+        check_outcomes(&report),
+        [&Outcome::Fail(TARGET_PANIC.into()); 3],
+        "{report:?}"
+    );
 }

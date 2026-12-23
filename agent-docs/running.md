@@ -45,6 +45,9 @@ test profile inherits):
 
 No environment variable is needed locally or in CI. To debug with variables,
 override per run: `CARGO_PROFILE_DEV_DEBUG=2 cargo test -p bevy_stagecraft
---test <name>`, preferably for one test binary. Merging the integration tests
-into fewer binaries was not done: it would save little once debuginfo is
-trimmed and would slow incremental builds. `cargo clean` frees the rest.
+--test <name>`, preferably for one test binary. `cargo clean` frees the rest.
+
+The integration tests are not merged into fewer binaries. Several declare their
+own `App*` types, and an app may have only one type per extension point, so two
+of them in one binary would be a load error. Merging would also save little once
+debuginfo is trimmed, and would slow incremental builds.

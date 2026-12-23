@@ -70,6 +70,11 @@ apart, and keeps it until it is dropped: a running schedule calls the handler it
 started with, even after a restore. With all 256 slots taken nothing is
 installed, and a panic ends the test.
 
+`AppCheck::run` and `AppTarget::resolve` are called by the player, not by the
+executor, so no handler sees their panics. `extension::call_app` catches them
+where they are called; a panic there is a broken check or a target that will
+never resolve, never a missing one.
+
 A `Last` system turns what was kept into a failed step: the step last started,
 which aborts the script like any failed step. If no step has started it is the
 report's `run_error`, or joins the `setup_failure` if there is one, and the run

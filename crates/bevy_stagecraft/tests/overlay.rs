@@ -5,16 +5,18 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod common;
+
 use bevy::{
     camera::{Camera, RenderTarget, visibility::Visibility},
     ecs::{component::Component, query::Or},
     input::keyboard::KeyCode,
     prelude::*,
     ui::{
-        UiTargetCamera, px,
+        UiTargetCamera,
         widget::{ImageNode, Text},
     },
-    ui_widgets::{Activate, Button},
+    ui_widgets::Button,
     window::WindowRef,
 };
 use bevy_stagecraft::{
@@ -28,10 +30,7 @@ use bevy_stagecraft::{
         OverlayTheme, OverlayTouchMark, OverlayTrailDot, PickHighlight,
     },
 };
-
-#[derive(Resource, Default, Reflect)]
-#[reflect(Resource)]
-struct Activations(u32);
+use common::{Activations, spawn_ui};
 
 #[derive(Reflect, Debug, Clone, PartialEq, Eq)]
 #[reflect(AppCheck)]
@@ -60,26 +59,6 @@ impl AppCheck for OverlayCheck {
             Self::Never => Err("always fails".to_owned()),
         }
     }
-}
-
-fn spawn_ui(world: &mut World) {
-    world.init_resource::<Activations>();
-    world.spawn(Camera2d);
-    world
-        .spawn((
-            Button,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(100),
-                top: px(25),
-                width: px(100),
-                height: px(50),
-                ..Node::default()
-            },
-            BackgroundColor(Color::WHITE),
-            children![Text::new("Pause")],
-        ))
-        .observe(|_: On<Activate>, mut count: ResMut<Activations>| count.0 += 1);
 }
 
 fn overlay_app() -> App {

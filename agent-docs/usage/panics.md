@@ -1,0 +1,27 @@
+# A panic in the app
+
+A panic in a system, command or observer (Bevy 0.20 sends it to the world's
+`FallbackErrorHandler`) fails the step during which it happened, naming the
+system and the message. The rest of the steps are skipped and the runner goes on
+with the next scenario. A panic before the run starts, such as in a `Startup`
+system or the first layout, is a setup failure: no step plays and the expected
+checks are listed as skipped. One in a run
+while no step has started, as in a scenario with no steps, is the report's
+`run_error`, and the expected checks not yet finished are listed as skipped.
+In a recording, one after the last step, while its pictures
+arrive, fails that step, or is the `run_error` if there is none.
+
+The player calls [an app's own check or target](extension-points.md) itself, so
+a panic there is reported as that check's or target's failure, naming it and the
+message. The check counts as one that cannot run: `Not` does not turn it into a
+pass, and like any failed check it does not skip the rest of the steps. A step
+whose target panics fails at once, without waiting.
+
+A panic directly inside a setup or view, whether a closure or an `AppSetup` or
+`AppView`, is not caught. In the gallery, the app's own `Startup` systems run
+before any scenario is picked, so a panic there still ends the gallery; for one
+between runs there, see [the gallery guide](gallery.md#a-panic-between-runs).
+Apps that enable Bevy's `multi_threaded` are covered too. At most 256 apps that have played a scenario
+can be alive in one process; a panic in one beyond that ends its test. How the
+player catches it is in
+[`player/catch.rs`](../../crates/bevy_stagecraft/src/player/catch.rs).

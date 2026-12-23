@@ -11,7 +11,10 @@ use bevy::{
         keyboard::KeyCode,
         mouse::{MouseButton, MouseScrollUnit},
     },
-    picking::pointer::PointerInput,
+    picking::{
+        hover::{HoverMap, PointerCaptureMap},
+        pointer::{PointerId, PointerInput, PointerLocation},
+    },
     prelude::*,
     ui::{ScrollPosition, px},
     ui_widgets::{Activate, Button, ScrollArea},
@@ -177,6 +180,104 @@ fn a_click_after_forgetting_the_cursor_misses_what_was_under_it() {
         .release_button(MouseButton::Left);
     settle(&mut app);
     assert_eq!(app.world().resource::<Activations>().0, 0);
+}
+
+#[derive(Resource, Default)]
+struct Departures {
+    out: u32,
+    leave: u32,
+    drag_leave: u32,
+}
+
+/// `Out` and `DragLeave` bubble, so count each only where it was sent.
+fn count_departures(app: &mut App) {
+    app.init_resource::<Departures>();
+    app.world_mut()
+        .add_observer(|event: On<PointerOut>, mut seen: ResMut<Departures>| {
+            seen.out += u32::from(event.entity == event.original_event_target());
+        });
+    app.world_mut()
+        .add_observer(|_: On<PointerLeave>, mut seen: ResMut<Departures>| seen.leave += 1);
+    app.world_mut().add_observer(
+        |event: On<PointerDragLeave>, mut seen: ResMut<Departures>| {
+            seen.drag_leave += u32::from(event.entity == event.original_event_target());
+        },
+    );
+}
+
+fn mouse_location(app: &mut App) -> Option<Vec2> {
+    let mut query = app.world_mut().query::<(&PointerId, &PointerLocation)>();
+    query
+        .iter(app.world())
+        .find(|(id, _)| **id == PointerId::Mouse)
+        .and_then(|(_, pointer)| pointer.location())
+        .map(|location| location.position)
+}
+
+fn button(app: &mut App) -> Entity {
+    let mut query = app.world_mut().query_filtered::<Entity, With<Button>>();
+    query.iter(app.world()).next().expect("there is a button")
+}
+
+#[test]
+fn forgetting_the_cursor_sends_out_and_leave_to_what_it_hovered() {
+    let mut app = ui_app();
+    count_departures(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .forget_cursor();
+    settle(&mut app);
+    let seen = app.world().resource::<Departures>();
+    assert_eq!((seen.out, seen.leave), (1, 1));
+    assert_eq!(mouse_location(&mut app), None);
+}
+
+#[test]
+fn forgetting_the_cursor_during_a_drag_sends_drag_leave() {
+    let mut app = ui_app();
+    count_departures(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(SCROLL_CENTER);
+    settle(&mut app);
+    app.world_mut().resource_mut::<Departures>().drag_leave = 0;
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .forget_cursor();
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Departures>().drag_leave, 1);
+}
+
+#[test]
+fn forgetting_the_cursor_ends_a_capture() {
+    let mut app = ui_app();
+    count_departures(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    let captured = button(&mut app);
+    let hit = app.world().resource::<HoverMap>()[&PointerId::Mouse][&captured].clone();
+    app.world_mut()
+        .resource_mut::<PointerCaptureMap>()
+        .capture(PointerId::Mouse, captured, hit);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .forget_cursor();
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Departures>().out, 1);
 }
 
 #[test]
