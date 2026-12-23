@@ -3,6 +3,13 @@
 What the scripted mouse, keyboard and touch steps send. How a step waits for its
 target is in [scenarios.md](scenarios.md#waiting-for-a-target-to-be-actionable).
 
+## Positions
+
+Scripted positions (`Screen(..)`, `MoveBurst`) are logical pixels of the
+window, whatever Bevy's `UiScale` and the camera's viewport are. A widget under
+either is found where it is drawn, and one whose middle lies outside its
+camera's viewport is not actionable.
+
 ## Mouse motion
 
 Each scripted pointer move (`MoveTo`, `Glide`, `Drag`, a `Type` with `into`

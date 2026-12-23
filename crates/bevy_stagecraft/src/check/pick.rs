@@ -22,7 +22,7 @@ use crate::{
     extension::{AppCheckValue, AppField, AppVariant, Extension, app_target_at, app_type},
     outcome::Outcome,
     probe::node_text,
-    targets::{Detail, Lookup, Target, WidgetRole, is_tooling, locate},
+    targets::{Detail, Lookup, PointerSpace, Target, WidgetRole, is_tooling, locate},
 };
 
 const SCREEN_PRECISION: f32 = 10.0;
@@ -57,9 +57,10 @@ fn is_hit(world: &World, entity: Entity, position: Vec2) -> bool {
     {
         return false;
     }
-    // Layout is in physical pixels; positions are logical.
-    let point = position / node.inverse_scale_factor;
-    node.contains_point(*transform, point)
+    let space = PointerSpace::of(world, entity, node);
+    let point = space.to_layout(position);
+    space.in_viewport(position)
+        && node.contains_point(*transform, point)
         && world
             .get::<CalculatedClip>(entity)
             .is_none_or(|clip| clip.contains_point(point))
@@ -75,7 +76,7 @@ pub fn subject_of(world: &World, node: Entity) -> Entity {
 fn center_of(world: &World, entity: Entity) -> Option<Vec2> {
     let node = world.get::<ComputedNode>(entity)?;
     let transform = world.get::<UiGlobalTransform>(entity)?;
-    let center = transform.affine().translation * node.inverse_scale_factor;
+    let center = PointerSpace::of(world, entity, node).to_window(transform.affine().translation);
     Some((center * SCREEN_PRECISION).round() / SCREEN_PRECISION)
 }
 
