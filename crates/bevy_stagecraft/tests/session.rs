@@ -23,9 +23,9 @@ use bevy::{
     ui_widgets::{Activate, Button},
 };
 use bevy_stagecraft::{
-    AppSetup, AppTarget, AppView, Check, HeadlessPlugins, ReflectAppSetup, ReflectAppTarget,
-    ReflectAppView, Registry, ResolvedTarget, Scenario, Script, SessionError, SessionPlugin,
-    SessionRecorder, Step, Target, WidgetRole,
+    AppSetup, AppTarget, AppView, Check, HeadlessPlugins, Modifiers, ReflectAppSetup,
+    ReflectAppTarget, ReflectAppView, Registry, ResolvedTarget, Scenario, Script, SessionError,
+    SessionPlugin, SessionRecorder, Step, Target, WidgetRole,
     headless::FRAME_STEP,
     script::{Setup, View},
     session::{self, SessionConfig},
@@ -906,6 +906,57 @@ fn a_recorded_typing_session_exports_a_single_type_step() {
     );
     let text = fs::read_to_string(&saved.path).expect("written");
     assert!(text.contains("text: \"Hi5\","), "{text}");
+}
+
+#[derive(Resource, Default)]
+struct Saves(u32);
+
+fn save_on_shortcut(keys: Res<ButtonInput<KeyCode>>, mut saves: ResMut<Saves>) {
+    if keys.pressed(KeyCode::ControlLeft) && keys.just_pressed(KeyCode::KeyS) {
+        saves.0 += 1;
+    }
+}
+
+#[test]
+fn a_recorded_quick_shortcut_saves_once_when_replayed() {
+    let dir = dir("session-shortcut");
+    let mut app = app(&dir);
+    app.init_resource::<Saves>()
+        .add_systems(Update, save_on_shortcut);
+    session::start(app.world_mut(), "Shortcut").expect("recording starts");
+    let s = || Key::Character("s".into());
+    real_key(
+        &mut app,
+        KeyCode::ControlLeft,
+        Key::Control,
+        ButtonState::Pressed,
+    );
+    real_key(&mut app, KeyCode::KeyS, s(), ButtonState::Pressed);
+    real_key(&mut app, KeyCode::KeyS, s(), ButtonState::Released);
+    real_key(
+        &mut app,
+        KeyCode::ControlLeft,
+        Key::Control,
+        ButtonState::Released,
+    );
+    assert_eq!(app.world().resource::<Saves>().0, 1);
+    let saved = session::stop(app.world_mut()).expect("the session is saved");
+    let tap = Step::tap_with(KeyCode::KeyS, Modifiers::CTRL);
+    assert!(
+        saved.script.steps.contains(&tap),
+        "{:?}",
+        saved.script.steps
+    );
+
+    let registry = Registry::default();
+    let scenario = Scenario::from_script(saved.script, &registry).expect("the script loads");
+    let mut replayed = scenario.headless_app();
+    replayed
+        .init_resource::<Saves>()
+        .add_systems(Update, save_on_shortcut);
+    let report = scenario.run_in(&mut replayed);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(replayed.world().resource::<Saves>().0, 1);
 }
 
 fn real_touch(app: &mut App, phase: TouchPhase, position: Vec2) {
