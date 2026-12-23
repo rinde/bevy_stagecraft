@@ -20,7 +20,7 @@ use bevy::{
     ui_widgets::{Activate, Button, ScrollArea},
     window::PrimaryWindow,
 };
-use bevy_stagecraft::{HeadlessPlugins, SyntheticInput};
+use bevy_stagecraft::{HeadlessPlugins, SyntheticInput, SyntheticInputSystems};
 
 #[derive(Resource, Default)]
 struct Activations(u32);
@@ -433,6 +433,94 @@ fn a_move_queued_before_forgetting_the_cursor_is_forgotten_too() {
         .click(MouseButton::Left);
     settle(&mut app);
     assert_eq!(app.world().resource::<Activations>().0, 0);
+}
+
+#[derive(Resource, Default)]
+struct SeenLocations {
+    while_lent: Vec<Option<Vec2>>,
+    taken_back: Vec<Option<Vec2>>,
+}
+
+#[test]
+fn a_system_can_be_ordered_against_the_lending_of_a_forgotten_location() {
+    let mut app = ui_app();
+    app.init_resource::<SeenLocations>().add_systems(
+        PreUpdate,
+        (
+            (|pointers: Query<(&PointerId, &PointerLocation)>, mut seen: ResMut<SeenLocations>| {
+                seen.while_lent.push(mouse_position(&pointers));
+            })
+            .after(SyntheticInputSystems::LendForgottenLocation)
+            .before(SyntheticInputSystems::TakeBackForgottenLocation),
+            (|pointers: Query<(&PointerId, &PointerLocation)>, mut seen: ResMut<SeenLocations>| {
+                seen.taken_back.push(mouse_position(&pointers));
+            })
+            .after(SyntheticInputSystems::TakeBackForgottenLocation),
+        ),
+    );
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    *app.world_mut().resource_mut::<SeenLocations>() = SeenLocations::default();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .forget_cursor();
+    app.update();
+    let seen = app.world().resource::<SeenLocations>();
+    assert_eq!(seen.while_lent, [Some(BUTTON_CENTER)]);
+    assert_eq!(seen.taken_back, [None]);
+}
+
+fn mouse_position(pointers: &Query<(&PointerId, &PointerLocation)>) -> Option<Vec2> {
+    pointers
+        .iter()
+        .find(|(id, _)| **id == PointerId::Mouse)
+        .and_then(|(_, pointer)| pointer.location.as_ref())
+        .map(|location| location.position)
+}
+
+#[derive(Resource, Default)]
+struct TouchPointerCounts {
+    before: Vec<usize>,
+    after: Vec<usize>,
+}
+
+fn touch_pointers(pointers: &Query<&PointerId>) -> usize {
+    pointers
+        .iter()
+        .filter(|id| id.get_touch_id().is_some())
+        .count()
+}
+
+#[test]
+fn a_system_can_be_ordered_against_the_despawning_of_ended_touch_pointers() {
+    let mut app = ui_app();
+    app.init_resource::<TouchPointerCounts>().add_systems(
+        Last,
+        (
+            (|pointers: Query<&PointerId>, mut counts: ResMut<TouchPointerCounts>| {
+                counts.before.push(touch_pointers(&pointers));
+            })
+            .before(SyntheticInputSystems::DespawnEndedTouchPointers),
+            (|pointers: Query<&PointerId>, mut counts: ResMut<TouchPointerCounts>| {
+                counts.after.push(touch_pointers(&pointers));
+            })
+            .after(SyntheticInputSystems::DespawnEndedTouchPointers),
+        ),
+    );
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .touch_down(0, BUTTON_CENTER);
+    settle(&mut app);
+    *app.world_mut().resource_mut::<TouchPointerCounts>() = TouchPointerCounts::default();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .touch_up(0, BUTTON_CENTER);
+    app.update();
+    let counts = app.world().resource::<TouchPointerCounts>();
+    assert_eq!(counts.before, [1]);
+    assert_eq!(counts.after, [0]);
 }
 
 #[test]
