@@ -20,8 +20,8 @@ use bevy::{
     utils::prelude::DebugName,
 };
 use bevy_stagecraft::{
-    Check, Outcome, Registry, Scenario, ScenarioPlayer, ScenarioReport, ScenarioStatus, Step,
-    Target, files::run_ron_files,
+    AppCheck, Check, CheckResult, Outcome, Probe, ReflectAppCheck, Registry, Scenario,
+    ScenarioPlayer, ScenarioReport, ScenarioStatus, Step, Target, files::run_ron_files,
 };
 use common::UiSetup;
 
@@ -73,6 +73,18 @@ fn explode_in_update_too() {
 
 #[derive(Resource)]
 struct Armed;
+
+#[derive(Reflect, Debug, Clone, PartialEq)]
+#[reflect(AppCheck)]
+enum Exploding {
+    Now,
+}
+
+impl AppCheck for Exploding {
+    fn run(&self, _: &Probe) -> CheckResult {
+        panic!("the check blew up");
+    }
+}
 
 fn run_with<M>(
     schedule: impl ScheduleLabel,
@@ -378,4 +390,13 @@ fn a_panic_on_another_thread_fails_the_step_of_its_own_world_only() {
     assert!(failure.contains("worker_system"), "{report:?}");
     let report = other.world().resource::<ScenarioReport>();
     assert!(report.passed(), "{report:?}");
+}
+
+#[test]
+fn a_panicking_app_check_returns_a_failed_report() {
+    let report = Scenario::new("exploding check")
+        .steps([Step::check(Check::app(Exploding::Now))])
+        .run_headless();
+
+    assert!(!report.passed(), "{report:?}");
 }

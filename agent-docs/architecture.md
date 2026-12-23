@@ -64,9 +64,11 @@ While a scenario is active the player installs its own handler
 (`player::catch`) in a `First` system and puts the app's back afterwards. The
 handler keeps errors of severity `Panic`; every other error goes to Bevy's
 default. Bevy calls it on whichever thread ran the system (a pool thread with
-`multi_threaded`) and it is a bare `fn`, so there is one function per slot and
-each catching world claims a free one, which keeps parallel tests apart. With
-all 256 slots taken nothing is installed, and a panic ends the test.
+`multi_threaded`) and it is a bare `fn`, so there is one function per slot. A
+world claims a free slot the first time it catches, which keeps parallel tests
+apart, and keeps it until it is dropped: a running schedule calls the handler it
+started with, even after a restore. With all 256 slots taken nothing is
+installed, and a panic ends the test.
 
 A `Last` system turns what was kept into a failed step: the step last started,
 which aborts the script like any failed step. If no step has started it is the
