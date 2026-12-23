@@ -6,8 +6,8 @@ use bevy::{
     prelude::*,
 };
 use bevy_stagecraft::{
-    Check, Gallery, GalleryAction, GalleryState, NoiseFilter, Registry, Scenario, Script, Step,
-    Target, WidgetRole,
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, HeadlessPlugins, NoiseFilter,
+    Registry, Scenario, Script, Step, Target, WidgetRole,
     overlay::{OverlayPickOutline, PickHighlight},
     player::ScenarioReport,
 };
@@ -210,6 +210,27 @@ fn a_check_picked_while_paused_is_added_to_the_scenarios_expect_and_runs_at_its_
         "the picked check ran at the end: {:?}",
         report.checks
     );
+}
+
+#[test]
+fn pick_mode_picks_the_button_under_the_pointer_at_a_window_scale_above_one() {
+    for scale in [1.5, 2.0] {
+        let mut app = app_on(
+            HeadlessPlugins::default().with_scale_factor(scale),
+            GalleryPlugin::new(gallery()).with_reset(reset_app),
+        );
+        ask(&mut app, GalleryAction::Select(FORM));
+        run_until(&mut app, 100, |world| frames(world) >= 2);
+
+        pick_button(&mut app, "Save");
+
+        let save = button_entity(&mut app, "Save");
+        assert_eq!(
+            app.world().resource::<PickHighlight>().selected,
+            Some(save),
+            "window scale {scale}"
+        );
+    }
 }
 
 #[test]

@@ -179,8 +179,12 @@ pub fn gallery() -> Gallery {
 }
 
 pub fn app_with(plugin: GalleryPlugin) -> App {
+    app_on(HeadlessPlugins::default(), plugin)
+}
+
+pub fn app_on(headless: HeadlessPlugins, plugin: GalleryPlugin) -> App {
     let mut app = App::new();
-    app.add_plugins((HeadlessPlugins::default(), plugin))
+    app.add_plugins((headless, plugin))
         .init_resource::<Count>()
         .init_resource::<Resets>()
         .init_resource::<SeenCursor>()
