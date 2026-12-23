@@ -18,10 +18,9 @@ use bevy::{
 
 use crate::{
     check::suggest::{NoiseFilter, SnapshotChange, WorldSnapshot, state_names},
-    overlay::{TargetDescriptions, describe_step},
     player::{Outcome, StepRecord},
-    scenario::{Step, with_group_path},
     targets::{is_tooling, is_ui_node},
+    wording::{TargetDescriptions, step_line},
 };
 
 /// Deeper nodes are dropped so a runaway hierarchy cannot make a trace huge.
@@ -203,18 +202,13 @@ pub fn step_title(
     descriptions: &TargetDescriptions,
 ) -> Option<String> {
     let record = steps.get(index)?;
-    let before: Vec<Step> = steps
-        .iter()
-        .take(index)
-        .map(|earlier| earlier.step.clone())
-        .collect();
-    Some(with_group_path(
+    let earlier = steps.get(..index)?.iter().map(|earlier| &earlier.step);
+    Some(step_line(
+        &record.step,
+        earlier,
         &record.group,
-        &format!(
-            "{}. {}",
-            index + 1,
-            describe_step(&record.step, &before, descriptions)
-        ),
+        Some(index + 1),
+        descriptions,
     ))
 }
 
@@ -348,6 +342,7 @@ mod tests {
     #![allow(clippy::expect_used, reason = "tests may panic")]
 
     use super::*;
+    use crate::scenario::Step;
 
     fn point(frame: u32, started: usize, finished: bool) -> TracePoint {
         TracePoint {

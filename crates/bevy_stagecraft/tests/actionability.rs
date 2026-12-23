@@ -414,18 +414,18 @@ fn a_timeout_around_a_step_that_does_not_wait_is_refused_when_the_script_loads()
 #[test]
 fn the_wrappers_read_as_the_step_inside_them() {
     let descriptions = TargetDescriptions::default();
-    let before = [Step::move_to(Target::text("Go"))];
+    let last = Target::text("Go");
     assert_eq!(
-        describe_step(&Step::click().forced(), &before, &descriptions),
+        describe_step(&Step::click().forced(), Some(&last), &descriptions),
         format!(
             "{} (forced)",
-            describe_step(&Step::click(), &before, &descriptions)
+            describe_step(&Step::click(), Some(&last), &descriptions)
         )
     );
     assert!(
         describe_step(
             &Step::move_to(Target::text("Go")).with_timeout(9),
-            &[],
+            None,
             &descriptions
         )
         .ends_with("(waits up to 9 frames)")
