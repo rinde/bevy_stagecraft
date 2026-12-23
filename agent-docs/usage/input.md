@@ -71,6 +71,16 @@ Control with A, C, X and V, but on macOS Bevy uses Cmd (`Super`) instead. In an
 app with Bevy's `system_clipboard` feature, copy, cut and paste use the real
 clipboard during a test.
 
+## Held input between runs
+
+A run that finishes or fails between a press and its release leaves that input
+down, so that the app can still be looked at as the run left it. The next
+`ScenarioPlayer::start`, `ScenarioPlayer::stop` or `Scenario::run_in` releases
+it, as it does for a run it cuts short: buttons and keys are released where the
+pointer is, and fingers are canceled. It happens at the player's next update,
+before the new run's first one. A release over the widget that was pressed
+clicks it, as a real one does.
+
 ## Several pointer moves in one frame
 
 A real mouse can report several moves before the app reads them. A handler
