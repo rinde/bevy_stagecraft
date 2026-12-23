@@ -9,7 +9,6 @@ use crate::{
     player::{CheckKind, Outcome, ScenarioReport, ScenarioStatus, StepRecord},
     recorder::{Capture, RecordError, RecordingOutcome, ScenarioRecording, create_dir, write_file},
     trace::{ScenarioTrace, StepView, TracePoint, step_title},
-    wording::TargetDescriptions,
 };
 
 pub const FILMSTRIP_THUMB_WIDTH: u32 = 320;
@@ -310,8 +309,10 @@ fn card(out: &mut String, scenario: &ScenarioRecording) {
     }
     snapshot_links(out, &slug, &report.screenshots);
     out.push_str("</ul>");
-    if !scenario.passed() && trace.is_some() {
-        card_steps(out, &report.steps, &slug);
+    if !scenario.passed()
+        && let Some(trace) = trace
+    {
+        card_steps(out, &report.steps, trace, &slug);
     }
     let trace_link = if trace.is_some() {
         format!(" \u{b7} <a href=\"{slug}/{TRACE_FILE}\">trace</a>")
@@ -325,10 +326,6 @@ fn card(out: &mut String, scenario: &ScenarioRecording) {
     );
 }
 
-fn title(index: usize, steps: &[StepRecord]) -> String {
-    step_title(index, steps, &TargetDescriptions::default()).unwrap_or_default()
-}
-
 const fn outcome_mark(outcome: &Outcome) -> (&'static str, &'static str) {
     match outcome {
         Outcome::Pass => ("\u{2714}", "pass"),
@@ -337,14 +334,15 @@ const fn outcome_mark(outcome: &Outcome) -> (&'static str, &'static str) {
     }
 }
 
-fn card_steps(out: &mut String, steps: &[StepRecord], slug: &str) {
+fn card_steps(out: &mut String, steps: &[StepRecord], trace: &ScenarioTrace, slug: &str) {
+    let descriptions = trace.descriptions();
     out.push_str("<ol class=\"steps\">");
     for (index, record) in steps.iter().enumerate() {
         let (mark, class) = outcome_mark(&record.outcome);
         let _ = write!(
             out,
             "<li class=\"{class}\"><a href=\"{slug}/{TRACE_FILE}#step-{index}\">{mark} {}</a></li>",
-            escape(&title(index, steps))
+            escape(&step_title(index, steps, &descriptions).unwrap_or_default())
         );
     }
     out.push_str("</ol>");
@@ -391,7 +389,7 @@ pub fn trace_html(recording: &ScenarioRecording, trace: &ScenarioTrace, frames: 
         );
     }
     let steps = &report.steps;
-    let descriptions = TargetDescriptions::default();
+    let descriptions = trace.descriptions();
     for index in 0..steps.len() {
         if let Some(view) = StepView::new(index, steps, trace, &descriptions, trace.filter()) {
             step_section(&mut out, &view, frames);
@@ -1033,6 +1031,36 @@ mod tests {
     fn a_failed_scenario_with_a_trace_links_its_steps_from_the_index() {
         let html = index_html(&[traced_failure()]);
         assert!(html.contains("shows-it/trace.html#step-1"), "{html}");
+    }
+
+    #[test]
+    fn the_index_and_trace_pages_word_targets_as_the_app_describes_them() {
+        let scenario = crate::Scenario::new("describes")
+            .steps([Step::move_to(crate::Target::Name("popup".into()))]);
+        let mut app = bevy::prelude::App::new();
+        app.add_plugins(crate::HeadlessPlugins::default());
+        let mut words = crate::TargetDescriptions::default();
+        words.add(|_| Some("the <menu>".into()));
+        app.insert_resource(words);
+        app.finish();
+        app.cleanup();
+        let (report, trace) = scenario.run_in_traced(&mut app, crate::NoiseFilter::default());
+        drop(app);
+        let recording = unplayed(
+            "describes",
+            "A",
+            RecordingOutcome::Played {
+                report: Box::new(report),
+                pictures: 0,
+                trace: Some(trace.clone()),
+            },
+        );
+        for html in [
+            trace_html(&recording, &trace, &[]),
+            index_html(core::slice::from_ref(&recording)),
+        ] {
+            assert!(html.contains("1. Move to the &lt;menu&gt;"), "{html}");
+        }
     }
 
     #[test]

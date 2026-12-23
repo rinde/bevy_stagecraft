@@ -137,8 +137,9 @@ feature `record`.
 
 With tracing on, the player takes a `TracePoint` (a world snapshot and UI
 tree) at each step boundary where a later step became due, and at the end. It
-also keeps each step's targets, checks and captured values. `StepView`
-(`trace`) joins one step with its points and is the single description that
+also keeps each step's targets, checks and captured values, and the app's
+`TargetDescriptions`, because the recorder writes its pages without the app.
+`StepView` (`trace`) joins one step with its points and is the single description that
 `index::trace_html` and the gallery's Trace tab both render. `pause_before`
 lets the gallery jump to a step by halting before that step's operations are
 expanded and taking the frame back, so the world equals the trace's
