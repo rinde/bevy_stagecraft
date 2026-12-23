@@ -6,14 +6,16 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod app_types;
 mod common;
 
+use app_types::{UiCheck, UiSetup, registry};
 use bevy::prelude::*;
 use bevy_stagecraft::{
     AppCheck, AppField, Check, CheckResult, Extension, LoadError, Outcome, Probe, ReflectAppCheck,
     Registry, Scenario, Step, Target,
 };
-use common::{UiCheck, UiSetup, registry, spawn_ui};
+use common::{load_steps, spawn_ui};
 
 #[derive(Reflect, Debug, Clone)]
 #[reflect(AppCheck, no_auto_register)]
@@ -25,13 +27,6 @@ impl AppCheck for OtherCheck {
     fn run(&self, _probe: &Probe) -> CheckResult {
         Ok(())
     }
-}
-
-fn load(steps: &str) -> Result<Scenario, LoadError> {
-    Scenario::from_ron_with(
-        &format!("(format_version: 3, name: \"x\", steps: [Wait(1), {steps}])"),
-        &registry(),
-    )
 }
 
 #[test]
@@ -89,7 +84,7 @@ fn an_app_check_written_to_ron_loads_and_plays() {
 
 #[test]
 fn a_file_value_is_read_as_the_app_type_and_written_back_in_its_own_form() {
-    let scenario = load("Check(App( Activated( 3 ) ))").unwrap();
+    let scenario = load_steps("Check(App( Activated( 3 ) ))", &registry()).unwrap();
     assert_eq!(
         scenario.script()[1],
         Step::check(Check::app(UiCheck::Activated(3)))
@@ -104,7 +99,7 @@ fn a_file_value_is_read_as_the_app_type_and_written_back_in_its_own_form() {
 
 #[test]
 fn a_misspelt_variant_is_a_load_error_naming_the_step_and_listing_the_variants() {
-    let error = load("Check(App(Actvated(1)))").unwrap_err();
+    let error = load_steps("Check(App(Actvated(1)))", &registry()).unwrap_err();
     let LoadError::BadAppValue {
         extension,
         used_by,
@@ -151,7 +146,7 @@ fn a_wrong_argument_is_a_load_error_naming_the_step_and_listing_the_variants() {
         ),
         ("Check(App(ActivatedBetween(at_least: 1)))", "step 1"),
     ] {
-        let error = load(steps).unwrap_err();
+        let error = load_steps(steps, &registry()).unwrap_err();
         assert!(
             matches!(&error, LoadError::BadAppValue { used_by, variants, .. }
                 if used_by == step && variants.len() == 4),
@@ -176,13 +171,13 @@ fn a_second_app_check_type_is_a_load_error_naming_both() {
             used_by: "the expect list".into(),
             types: vec![
                 "app_checks::OtherCheck".into(),
-                "app_checks::common::UiCheck".into()
+                "app_checks::app_types::UiCheck".into()
             ],
         }
     );
     let text = error.to_string();
     assert!(
-        text.contains("`app_checks::OtherCheck` and `app_checks::common::UiCheck`"),
+        text.contains("`app_checks::OtherCheck` and `app_checks::app_types::UiCheck`"),
         "{text}"
     );
     let several = registry.app_type(Extension::Check).unwrap_err();
@@ -216,7 +211,7 @@ fn an_app_check_with_no_app_check_type_is_a_load_error_saying_how_to_declare_one
 #[test]
 fn the_registry_lists_the_app_check_variants_and_their_field_types() {
     let found = registry().app_type(Extension::Check).unwrap().unwrap();
-    assert_eq!(found.type_path, "app_checks::common::UiCheck");
+    assert_eq!(found.type_path, "app_checks::app_types::UiCheck");
     assert_eq!(found.short_type_path, "UiCheck");
     let names: Vec<&str> = found.variants.iter().map(|v| v.name.as_str()).collect();
     assert_eq!(

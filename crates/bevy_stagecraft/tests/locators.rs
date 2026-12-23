@@ -8,18 +8,20 @@
     reason = "tests may panic on a broken setup; the twin components are `pub` in private modules"
 )]
 
+mod app_types;
 mod common;
 
+use app_types::UiCheck;
 use bevy::{
     prelude::*,
-    ui::{ComputedNode, UiGlobalTransform, px},
+    ui::px,
     ui_widgets::{Activate, Button, Checkbox, MenuButton, MenuItem, RadioButton},
 };
 use bevy_stagecraft::{
-    Check, HeadlessPlugins, LoadError, Outcome, Registry, Scenario, ScenarioReport, Step, Target,
-    WidgetRole, entity_of, target_alternatives,
+    Check, LoadError, Outcome, Registry, Scenario, ScenarioReport, Step, Target, WidgetRole,
+    entity_of, target_alternatives,
 };
-use common::UiCheck;
+use common::{center, click, headless_app, load_steps, outcomes};
 
 #[derive(Component, Reflect, Debug, Default)]
 #[reflect(Component)]
@@ -114,34 +116,14 @@ fn spawn(world: &mut World) {
     ));
 }
 
-fn app() -> App {
-    let mut app = App::new();
-    app.add_plugins(HeadlessPlugins::default());
-    app.finish();
-    app.cleanup();
-    app
-}
-
 fn run(scenario: &Scenario) -> (ScenarioReport, Clicks) {
-    let mut app = app();
+    let mut app = headless_app();
     let report = scenario.run_in(&mut app);
     let clicks = app
         .world_mut()
         .remove_resource::<Clicks>()
         .expect("the setup ran");
     (report, clicks)
-}
-
-fn outcomes(report: &ScenarioReport) -> Vec<Outcome> {
-    report
-        .steps
-        .iter()
-        .map(|record| record.outcome.clone())
-        .collect()
-}
-
-const fn click(target: Target) -> [Step; 3] {
-    [Step::move_to(target), Step::click(), Step::wait(1)]
 }
 
 fn delete_in(row: &str) -> Target {
@@ -258,7 +240,7 @@ fn a_hovered_target_that_can_never_be_looked_up_fails_even_inside_not() {
                 }
             })
             .step(Step::check(!Check::hovered(target.clone())));
-        let report = scenario.run_in(&mut app());
+        let report = scenario.run_in(&mut headless_app());
         let failures = report.failures();
         assert!(
             failures.iter().any(|line| line.contains(why)),
@@ -288,7 +270,7 @@ fn a_check_of_the_ui_over_an_entity_outside_it_fails_even_inside_not() {
             })
             .step(Step::check(check.clone()));
         let (outcomes, message) = {
-            let report = scenario.run_in(&mut app());
+            let report = scenario.run_in(&mut headless_app());
             (outcomes(&report), report.failures().join("\n"))
         };
         assert!(
@@ -306,7 +288,7 @@ fn exists_holds_for_an_entity_outside_the_ui() {
             world.spawn(Name::new("lens"));
         })
         .step(Step::check(Check::exists(Target::name("lens"))));
-    let report = scenario.run_in(&mut app());
+    let report = scenario.run_in(&mut headless_app());
     assert!(report.passed(), "{:?}", report.failures());
 }
 
@@ -318,7 +300,7 @@ fn a_bare_entity_below_a_widget_is_judged_as_the_widget() {
             world.spawn((Name::new("part"), ChildOf(go)));
         })
         .step(Step::check(!Check::disabled(Target::name("part"))));
-    let report = scenario.run_in(&mut app());
+    let report = scenario.run_in(&mut headless_app());
     assert!(report.passed(), "{:?}", report.failures());
 }
 
@@ -459,13 +441,6 @@ fn every_locator_is_spelled_out_in_ron_and_plays_from_a_file() {
     assert_eq!(clicks.deleted, ["Pears", "Pears"]);
 }
 
-fn load(steps: &str) -> Result<Scenario, LoadError> {
-    Scenario::from_ron_with(
-        &format!("(format_version: 3, name: \"x\", steps: [Wait(1), {steps}])"),
-        &Registry::default(),
-    )
-}
-
 #[test]
 fn a_misspelt_component_is_a_load_error_wherever_the_target_is() {
     for steps in [
@@ -474,7 +449,7 @@ fn a_misspelt_component_is_a_load_error_wherever_the_target_is() {
         "Check(Not(Hovered(Nth(0, Component(\"PauseButon\")))))",
         "Check(App(Found(Component(\"PauseButon\"))))",
     ] {
-        let error = load(steps).unwrap_err();
+        let error = load_steps(steps, &Registry::default()).unwrap_err();
         assert!(
             matches!(
                 &error,
@@ -495,40 +470,40 @@ fn a_misspelt_component_is_a_load_error_wherever_the_target_is() {
 
 #[test]
 fn a_component_target_must_name_one_reflected_component_and_nesting_must_name_widgets() {
-    let error = load("MoveTo(Component(\"NotAComponent\"))").unwrap_err();
+    let error =
+        load_steps("MoveTo(Component(\"NotAComponent\"))", &Registry::default()).unwrap_err();
     assert_eq!(
         error.to_string(),
         "step 1: `NotAComponent` is not a reflected component; add `#[reflect(Component)]`"
     );
-    let error = load("MoveTo(Component(\"Twin\"))").unwrap_err();
+    let error = load_steps("MoveTo(Component(\"Twin\"))", &Registry::default()).unwrap_err();
     assert!(
         error
             .to_string()
             .contains("`Twin` names more than one registered type"),
         "{error}"
     );
-    let error = load("MoveTo(Nth(0, Screen((1.0, 2.0))))").unwrap_err();
+    let error = load_steps("MoveTo(Nth(0, Screen((1.0, 2.0))))", &Registry::default()).unwrap_err();
     assert_eq!(
         error.to_string(),
         "step 1: `Nth(..)` narrows down targets that name widgets, and Screen(Vec2(1.0, 2.0)) is a position"
     );
-    assert!(load("MoveTo(Component(\"bevy_ui_widgets::button::Button\"))").is_ok());
+    assert!(
+        load_steps(
+            "MoveTo(Component(\"bevy_ui_widgets::button::Button\"))",
+            &Registry::default()
+        )
+        .is_ok()
+    );
 }
 
 fn laid_out() -> App {
-    let mut app = app();
+    let mut app = headless_app();
     spawn(app.world_mut());
     for _ in 0..3 {
         app.update();
     }
     app
-}
-
-fn center(app: &App, entity: Entity) -> Vec2 {
-    let world = app.world();
-    let node = world.get::<ComputedNode>(entity).expect("laid out");
-    let transform = world.get::<UiGlobalTransform>(entity).expect("positioned");
-    transform.affine().translation * node.inverse_scale_factor
 }
 
 fn named(app: &mut App, name: &str) -> Entity {

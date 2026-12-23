@@ -493,17 +493,7 @@ mod tests {
     use bevy::prelude::*;
 
     use super::*;
-    use crate::{scenario::Step, script::assert_round_trips, targets::Target};
-
-    fn scratch_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "bevy_stagecraft_files_{}_{name}",
-            std::process::id()
-        ));
-        fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir).expect("a directory");
-        dir
-    }
+    use crate::{scenario::Step, script::assert_round_trips, targets::Target, test_dir::TestDir};
 
     fn write_scenario(dir: &Path, name: &str, scenario: &Scenario) {
         fs::write(
@@ -668,7 +658,7 @@ mod tests {
 
     #[test]
     fn listing_names_every_selected_test_and_plays_none() {
-        let dir = scratch_dir("list");
+        let dir = TestDir::new("files-list");
         write_annotated(&dir);
         fs::write(dir.join("d_broken.ron"), "this is not a scenario").expect("writes");
         let variants = [
@@ -692,7 +682,7 @@ mod tests {
 
     #[test]
     fn ignored_only_keeps_skip_and_fixme_scenarios_and_plays_none() {
-        let dir = scratch_dir("ignored_only");
+        let dir = TestDir::new("files-ignored_only");
         write_annotated(&dir);
         fs::write(dir.join("d_broken.ron"), "this is not a scenario").expect("writes");
         let variants = [Variant::default()];
@@ -710,7 +700,7 @@ mod tests {
 
     #[test]
     fn a_file_the_filter_excludes_is_not_even_read() {
-        let dir = scratch_dir("filter_first");
+        let dir = TestDir::new("files-filter_first");
         write_scenario(&dir, "good", &Scenario::new("good").step(Step::wait(1)));
         fs::write(dir.join("broken.ron"), "this is not a scenario").expect("writes");
         let results = run_ron_variants(
@@ -737,7 +727,7 @@ mod tests {
 
     #[test]
     fn a_screen_position_in_a_non_default_variant_is_a_failed_file_result() {
-        let dir = scratch_dir("refused_pair");
+        let dir = TestDir::new("files-refused_pair");
         write_pair(&dir);
         let variants = [
             Variant::default(),
@@ -781,7 +771,7 @@ mod tests {
 
     #[test]
     fn the_runner_prints_one_line_per_file_and_variant_and_fails_when_one_failed() {
-        let dir = scratch_dir("printed");
+        let dir = TestDir::new("files-printed");
         write_pair(&dir);
         let variants = [
             Variant::default(),
@@ -805,7 +795,7 @@ mod tests {
 
     #[test]
     fn the_runner_succeeds_when_every_test_passed_and_the_filter_selects_by_name() {
-        let dir = scratch_dir("passing");
+        let dir = TestDir::new("files-passing");
         write_pair(&dir);
         let variants = [
             Variant::default(),
@@ -823,7 +813,7 @@ mod tests {
 
     #[test]
     fn a_file_restricted_to_other_variants_is_skipped_not_failed() {
-        let dir = scratch_dir("skipped");
+        let dir = TestDir::new("files-skipped");
         write_scenario(
             &dir,
             "only_default",
@@ -861,7 +851,7 @@ mod tests {
 
     #[test]
     fn the_runner_prints_skipped_tests_apart_from_failed_ones() {
-        let dir = scratch_dir("printed_skip");
+        let dir = TestDir::new("files-printed_skip");
         write_scenario(
             &dir,
             "only_default",
@@ -895,7 +885,7 @@ mod tests {
 
     #[test]
     fn skip_and_fixme_scenarios_are_listed_as_ignored_with_their_reason() {
-        let dir = scratch_dir("ignored");
+        let dir = TestDir::new("files-ignored");
         write_scenario(&dir, "a_skipped", &failing("a_skipped").skip("flaky"));
         write_scenario(&dir, "b_fixme", &failing("b_fixme").fixme("not built"));
         write_scenario(&dir, "c_fine", &Scenario::new("c_fine").step(Step::wait(1)));
@@ -917,7 +907,7 @@ mod tests {
 
     #[test]
     fn a_should_fail_scenario_passes_only_by_failing() {
-        let dir = scratch_dir("should_fail");
+        let dir = TestDir::new("files-should_fail");
         write_scenario(&dir, "bug", &failing("bug").should_fail("issue 7"));
         let (passed, out, _) = print_for(&dir, "", &[Variant::default()]);
         assert!(passed, "a known bug that still fails is a pass: {out}");
@@ -929,7 +919,7 @@ mod tests {
 
     #[test]
     fn a_should_fail_scenario_that_passes_fails_naming_the_fix() {
-        let dir = scratch_dir("fixed_bug");
+        let dir = TestDir::new("files-fixed_bug");
         write_scenario(
             &dir,
             "bug",
@@ -947,7 +937,7 @@ mod tests {
 
     #[test]
     fn the_tag_filter_keeps_required_tags_and_drops_forbidden_ones() {
-        let dir = scratch_dir("tags");
+        let dir = TestDir::new("files-tags");
         let wait = |name: &str| Scenario::new(name).step(Step::wait(1));
         write_scenario(&dir, "bridge_fast", &wait("bridge_fast").tags(["bridge"]));
         write_scenario(
@@ -994,7 +984,7 @@ mod tests {
 
     #[test]
     fn the_runner_fails_naming_a_directory_it_cannot_read() {
-        let dir = scratch_dir("missing").join("nothing_here");
+        let dir = TestDir::new("files-missing").join("nothing_here");
         let (passed, out, err) = print_for(&dir, "", &[Variant::default()]);
         assert!(!passed);
         assert!(out.is_empty(), "{out}");

@@ -5,21 +5,21 @@
     reason = "tests may panic on a broken setup"
 )]
 
-use std::{fs, path::PathBuf};
+mod common;
+
+use std::fs;
 
 use bevy::{
-    input::{ButtonState, mouse::MouseButtonInput},
     prelude::*,
     state::{app::StatesPlugin, reflect::ReflectState},
-    ui::{ComputedNode, UiGlobalTransform, px},
+    ui::px,
     ui_widgets::{Activate, Button},
-    window::{CursorMoved, PrimaryWindow, WindowEvent},
 };
 use bevy_stagecraft::{
-    AppCheck, Check, CheckResult, HeadlessPlugins, NoiseFilter, Probe, ReflectAppCheck, Registry,
-    Scenario, ScenarioReport, Script, SessionHooks, SessionPlugin, WorldSnapshot, session,
-    suggest_checks,
+    AppCheck, Check, CheckResult, HeadlessPlugins, NoiseFilter, Probe, ReflectAppCheck, Script,
+    SessionHooks, SessionPlugin, WorldSnapshot, session, suggest_checks,
 };
+use common::{button_center, dir, play_file, real_click, real_move};
 
 #[derive(Resource, Default, Reflect)]
 #[reflect(Resource)]
@@ -139,68 +139,11 @@ fn recording_app(dir: &std::path::Path, hooks: SessionHooks) -> App {
     app
 }
 
-fn dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    drop(fs::remove_dir_all(&dir));
-    dir
-}
-
-fn primary(app: &mut App) -> Entity {
-    app.world_mut()
-        .query_filtered::<Entity, With<PrimaryWindow>>()
-        .single(app.world())
-        .expect("a primary window")
-}
-
-fn real_move(app: &mut App, position: Vec2) {
-    let window = primary(app);
-    if let Some(mut window) = app.world_mut().get_mut::<Window>(window) {
-        window.set_cursor_position(Some(position));
-    }
-    let moved = CursorMoved {
-        window,
-        position,
-        delta: None,
-    };
-    app.world_mut()
-        .write_message(WindowEvent::from(moved.clone()));
-    app.world_mut().write_message(moved);
-    app.update();
-}
-
-fn real_click(app: &mut App) {
-    let window = primary(app);
-    for state in [ButtonState::Pressed, ButtonState::Released] {
-        let input = MouseButtonInput {
-            button: MouseButton::Left,
-            state,
-            window,
-        };
-        app.world_mut().write_message(WindowEvent::from(input));
-        app.world_mut().write_message(input);
-        app.update();
-    }
-}
-
-fn button_center(app: &mut App) -> Vec2 {
-    let world = app.world_mut();
-    let label = world
-        .query::<(Entity, &Text)>()
-        .iter(world)
-        .find(|(_, shown)| shown.0 == "+1")
-        .expect("the button's label")
-        .0;
-    let button = world.get::<ChildOf>(label).expect("a button").parent();
-    let node = world.get::<ComputedNode>(button).expect("laid out");
-    let transform = world.get::<UiGlobalTransform>(button).expect("positioned");
-    transform.affine().translation * node.inverse_scale_factor
-}
-
 fn record_one_click(name: &str, hooks: SessionHooks) -> session::SavedSession {
     let dir = dir(name);
     let mut app = recording_app(&dir, hooks);
     session::start(app.world_mut(), "one click").expect("recording starts");
-    let center = button_center(&mut app);
+    let center = button_center(&mut app, "+1");
     real_move(&mut app, center);
     real_move(&mut app, center);
     real_click(&mut app);
@@ -209,18 +152,6 @@ fn record_one_click(name: &str, hooks: SessionHooks) -> session::SavedSession {
     }
     assert_eq!(app.world().resource::<Counter>().0, 1, "the click counted");
     session::stop(app.world_mut()).expect("the session is saved")
-}
-
-fn play(path: &std::path::Path) -> ScenarioReport {
-    let text = fs::read_to_string(path).expect("the file was written");
-    let script = Script::from_ron(&text).expect("the file reads back");
-    let scenario = Scenario::from_script(script, &Registry::default())
-        .expect("every suggested check loads")
-        .setup(spawn_ui);
-    let mut app = bare_app();
-    app.finish();
-    app.cleanup();
-    scenario.run_in(&mut app)
 }
 
 #[test]
@@ -283,7 +214,7 @@ fn an_app_check_that_implements_facts_is_suggested() {
 fn every_suggested_check_is_written_as_expect_and_passes_when_played_back() {
     let saved = record_one_click("suggest-playback", SessionHooks::new());
     assert_eq!(saved.script.expect, saved.candidates, "all start ticked");
-    let report = play(&saved.path);
+    let report = play_file(&saved.path, spawn_ui, bare_app());
     assert!(report.passed(), "{:#?}", report.failures());
     assert_eq!(
         report.checks.len(),
@@ -308,7 +239,7 @@ fn only_the_ticked_candidates_are_kept_in_the_file_and_they_pass_when_played_bac
     let script = Script::from_ron(&text).expect("it reads back");
     assert_eq!(script.expect, ticked, "{text}");
     assert!(!text.contains("Tally"), "unticked: {text}");
-    let report = play(&saved.path);
+    let report = play_file(&saved.path, spawn_ui, bare_app());
     assert!(report.passed(), "{:#?}", report.failures());
     assert_eq!(report.checks.len(), ticked.len());
 }

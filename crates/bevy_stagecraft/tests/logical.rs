@@ -5,14 +5,17 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod common;
+
 use bevy::{
     prelude::*,
     ui::{ComputedNode, UiGlobalTransform, px},
 };
 use bevy_stagecraft::{
-    Check, Comparison, HeadlessPlugins, LoadError, Measure, Registry, Scenario, ScenarioReport,
-    Step, Target, Unit, Value, Variant,
+    Check, Comparison, HeadlessPlugins, LoadError, Measure, Scenario, Step, Target, Unit, Value,
+    Variant,
 };
+use common::{play_in_variant, registry_of};
 
 #[derive(Component, Reflect, Debug)]
 #[reflect(Component)]
@@ -27,10 +30,6 @@ fn app() -> App {
     app.finish();
     app.cleanup();
     app
-}
-
-fn registry() -> Registry {
-    Registry::default().with_types_of(app().world())
 }
 
 fn spawn(world: &mut World) {
@@ -95,18 +94,11 @@ fn at_both_scales() -> [Variant; 2] {
     ]
 }
 
-fn play(scenario: &Scenario, variant: &Variant) -> ScenarioReport {
-    variant
-        .apply(scenario)
-        .expect("the variant applies")
-        .run_headless()
-}
-
 #[test]
 fn a_logical_component_check_passes_at_scale_factors_one_and_two() {
     let scenario = logical_scenario();
     for variant in at_both_scales() {
-        let report = play(&scenario, &variant);
+        let report = play_in_variant(&scenario, &variant);
         assert!(report.passed(), "in {variant}: {:?}", report.failures());
     }
 }
@@ -123,8 +115,11 @@ fn the_same_size_read_unscaled_fails_at_scale_factor_two() {
             ),
         ]);
     let [plain, retina] = at_both_scales();
-    assert!(play(&scenario, &plain).passed(), "it holds at scale 1");
-    let report = play(&scenario, &retina);
+    assert!(
+        play_in_variant(&scenario, &plain).passed(),
+        "it holds at scale 1"
+    );
+    let report = play_in_variant(&scenario, &retina);
     assert!(!report.passed(), "it does not hold at scale 2");
     let message = report.failures().join(" ");
     assert!(message.contains("is 200"), "{message}");
@@ -154,7 +149,7 @@ fn a_captured_logical_size_works_in_a_later_check() {
             ),
         ]);
     for variant in at_both_scales() {
-        let report = play(&scenario, &variant);
+        let report = play_in_variant(&scenario, &variant);
         assert!(report.passed(), "in {variant}: {:?}", report.failures());
     }
 }
@@ -164,7 +159,7 @@ fn a_logical_check_on_a_non_number_is_a_load_error() {
     let text = "(format_version: 3, name: \"bad\", steps: [\
         Check(Component(target: Name(\"panel\"), path: \"Tag.text\", unit: Logical, is: Eq(\"x\")))\
     ])";
-    let error = Scenario::from_ron_with(text, &registry()).unwrap_err();
+    let error = Scenario::from_ron_with(text, &registry_of(&app())).unwrap_err();
     assert!(
         matches!(&error, LoadError::BadCheck { used_by, .. } if used_by == "step 0"),
         "{error}"

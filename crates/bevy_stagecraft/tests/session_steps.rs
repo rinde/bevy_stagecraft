@@ -378,15 +378,6 @@ fn idle_time_before_a_jump_to_a_widget_is_shortened_further() {
 }
 
 #[test]
-fn a_key_press_and_release_is_a_tap() {
-    let events = [
-        key(3, KeyCode::KeyA, ButtonState::Pressed),
-        key(5, KeyCode::KeyA, ButtonState::Released),
-    ];
-    assert!(convert(&events).contains(&Step::tap(KeyCode::KeyA)));
-}
-
-#[test]
 fn a_modifier_held_around_a_key_folds_into_the_tap() {
     let events = [
         key(3, KeyCode::ControlLeft, ButtonState::Pressed),

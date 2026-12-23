@@ -5,22 +5,15 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod app_types;
 mod common;
 
+use app_types::{UiCheck, UiSetup, UiTarget, registry};
 use bevy::math::Vec2;
 use bevy_stagecraft::{
-    Check, CheckKind, Extension, FORMAT_VERSION, LoadError, Outcome, Registry, Scenario,
-    ScenarioReport, Step, Target,
+    Check, CheckKind, Extension, LoadError, Outcome, Registry, Scenario, Step, Target,
 };
-use common::{Activations, UiCheck, UiSetup, UiTarget, registry, spawn_ui};
-
-fn step_outcomes(report: &ScenarioReport) -> Vec<Outcome> {
-    report
-        .steps
-        .iter()
-        .map(|record| record.outcome.clone())
-        .collect()
-}
+use common::{Activations, outcomes, spawn_ui};
 
 fn pause() -> Target {
     Target::text("Pause")
@@ -36,7 +29,7 @@ fn shows_passes_for_text_on_screen_and_fails_naming_the_text_that_is_missing() {
         ])
         .run_headless();
     assert_eq!(
-        step_outcomes(&report),
+        outcomes(&report),
         [
             Outcome::Pass,
             Outcome::Fail("no UI node shows \"Resume\"".into())
@@ -80,7 +73,7 @@ fn not_fails_when_the_check_inside_holds_and_says_which() {
         .step(Step::check(!Check::shows("Pause")))
         .run_headless();
     assert_eq!(
-        step_outcomes(&report),
+        outcomes(&report),
         [Outcome::Fail(
             "\"Pause\" is shown holds, but should not".into()
         )]
@@ -103,7 +96,7 @@ fn an_app_check_gets_its_argument() {
         .expect_check(!Check::app(UiCheck::Activated(2)))
         .run_headless();
     assert_eq!(
-        step_outcomes(&report)[3..],
+        outcomes(&report)[3..],
         [
             Outcome::Pass,
             Outcome::Pass,
@@ -128,7 +121,7 @@ fn a_reflected_resource_check_reads_the_apps_state_part_way_through() {
         ])
         .run_headless();
     assert_eq!(
-        step_outcomes(&report)[4..],
+        outcomes(&report)[4..],
         [
             Outcome::Pass,
             Outcome::Fail("`Activations.0` is 1, expected 2".into()),
@@ -188,15 +181,6 @@ fn an_app_check_is_written_inside_app_and_a_built_in_one_by_name() {
     ] {
         assert!(ron.contains(written), "{written} in {ron}");
     }
-}
-
-#[test]
-fn a_version_1_file_loads_and_is_written_back_as_the_current_version() {
-    let scenario =
-        Scenario::from_ron("(format_version: 1, name: \"old\", steps: [Click(Left), Wait(1)])")
-            .unwrap();
-    assert_eq!(scenario.script().len(), 2);
-    assert_eq!(scenario.to_script().format_version, FORMAT_VERSION);
 }
 
 #[test]

@@ -6,10 +6,12 @@
     reason = "tests may panic on a broken setup, and the app under test panics on purpose"
 )]
 
+mod app_types;
 mod common;
 
-use std::{fs, path::PathBuf};
+use std::fs;
 
+use app_types::UiSetup;
 use bevy::{
     camera::RenderTarget,
     ecs::{intern::Interned, schedule::ScheduleLabel},
@@ -21,7 +23,7 @@ use bevy_stagecraft::{
     overlay::{OverlayTheme, PickHighlight},
     recorder::request_capture,
 };
-use common::{Activations, SHUFFLE_SEEDS, UiSetup, shuffle, shuffled_schedules, spawn_ui};
+use common::{Activations, SHUFFLE_SEEDS, dir, near, shuffle, shuffled_schedules, spawn_ui, srgb8};
 
 fn click_pause(name: &str, broken: bool) -> Scenario {
     let wanted: u32 = if broken { 2 } else { 1 };
@@ -36,12 +38,6 @@ fn click_pause(name: &str, broken: bool) -> Scenario {
             Step::wait(2),
             Step::check(Check::resource::<Activations>(".0").eq(wanted)),
         ])
-}
-
-fn output_dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    dir
 }
 
 fn wait_for_pictures(app: &mut App) {
@@ -113,7 +109,7 @@ fn gpu_a_click_reaches_a_button_through_an_image_targeted_camera() {
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_recording_a_plain_ui_scenario_writes_a_filmstrip_a_gif_and_an_index() {
-    let dir = output_dir("recorder-plain-ui");
+    let dir = dir("recorder-plain-ui");
     let recording = Recorder::new(|_app| {})
         .every(5)
         .grouped("Buttons", click_pause("click the pause button", false))
@@ -208,7 +204,7 @@ fn explosive(name: &str) -> Scenario {
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_recording_goes_on_past_a_system_that_panics_every_frame() {
-    let dir = output_dir("recorder-panic-every-frame");
+    let dir = dir("recorder-panic-every-frame");
     let recording = Recorder::new(|app| {
         app.add_systems(
             Update,
@@ -234,7 +230,7 @@ fn gpu_recording_goes_on_past_a_system_that_panics_every_frame() {
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_recording_survives_a_system_that_starts_panicking_after_a_step() {
-    let dir = output_dir("recorder-panic-after-a-step");
+    let dir = dir("recorder-panic-after-a-step");
     let recording = Recorder::new(|app| {
         app.add_systems(
             Update,
@@ -254,7 +250,7 @@ fn gpu_recording_survives_a_system_that_starts_panicking_after_a_step() {
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_a_panic_while_the_pictures_arrive_fails_the_recording() {
-    let dir = output_dir("recorder-panic-while-draining");
+    let dir = dir("recorder-panic-while-draining");
     let recording = Recorder::new(|app| {
         app.add_systems(
             Update,
@@ -302,7 +298,7 @@ fn gpu_checking_scenarios_reports_outcomes_without_writing_or_taking_pictures() 
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_a_failed_scenario_gets_a_trace_page_with_snapshots_and_pictures_per_step() {
-    let dir = output_dir("recorder-trace");
+    let dir = dir("recorder-trace");
     let recording = Recorder::new(|_app| {})
         .every(5)
         .grouped("Buttons", click_pause("click it twice", true))
@@ -345,7 +341,7 @@ fn record_frames(
     dir: &str,
     shuffled: Vec<(Interned<dyn ScheduleLabel>, u64)>,
 ) -> Vec<(String, Vec<u8>)> {
-    let dir = output_dir(dir);
+    let dir = common::dir(dir);
     Recorder::new(move |app| {
         for &(schedule, seed) in &shuffled {
             shuffle(app, schedule, seed);
@@ -423,22 +419,10 @@ fn gpu_shuffling_the_order_of_unordered_systems_changes_no_recorded_frame() {
     }
 }
 
-fn srgb8(color: Color) -> [u8; 3] {
-    let [red, green, blue, _] = color.to_srgba().to_u8_array();
-    [red, green, blue]
-}
-
-fn near(pixel: [u8; 4], wanted: [u8; 3]) -> bool {
-    pixel
-        .iter()
-        .zip(wanted)
-        .all(|(have, want)| have.abs_diff(want) <= 6)
-}
-
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_the_pick_outlines_are_drawn_just_outside_the_node_in_a_recorded_frame() {
-    let dir = output_dir("recorder-pick-outline");
+    let dir = dir("recorder-pick-outline");
     let scenario = Scenario::new("pick outline")
         .window_size(320, 240)
         .setup(|world| {
@@ -504,7 +488,7 @@ fn png_size(path: &std::path::Path) -> (u32, u32) {
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_recording_variants_writes_one_entry_per_scenario_and_variant() {
-    let dir = output_dir("recorder-variants");
+    let dir = dir("recorder-variants");
     let recording = Recorder::new(|_app| {})
         .every(5)
         .variants([
@@ -562,7 +546,7 @@ fn gpu_recording_variants_writes_one_entry_per_scenario_and_variant() {
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_a_variant_a_scenario_cannot_run_in_is_recorded_as_a_failed_entry() {
-    let dir = output_dir("recorder-variant-refused");
+    let dir = dir("recorder-variant-refused");
     let fixed = Scenario::new("fixed spot")
         .window_size(320, 240)
         .setup(spawn_ui)
@@ -595,7 +579,7 @@ struct NeverSettles;
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_a_scenario_that_never_settles_does_not_lose_the_others() {
-    let dir = output_dir("recorder-never-settles");
+    let dir = dir("recorder-never-settles");
     let stuck = click_pause("never settles", false).view(|world| {
         world.insert_resource(NeverSettles);
     });
@@ -630,7 +614,7 @@ fn gpu_a_scenario_that_never_settles_does_not_lose_the_others() {
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_a_failed_setup_is_reported_although_the_settle_closure_never_holds() {
-    let dir = output_dir("recorder-failed-setup");
+    let dir = dir("recorder-failed-setup");
     let recording = Recorder::new(|_app| {})
         .settle(|_world| false)
         .scenario(Scenario::new("broken setup").app_setup(UiSetup::MissingSave("start".into())))
@@ -648,7 +632,7 @@ fn gpu_a_failed_setup_is_reported_although_the_settle_closure_never_holds() {
 
 #[test]
 fn a_scenario_restricted_to_another_variant_is_recorded_as_skipped() {
-    let dir = output_dir("recorder-variant-skipped");
+    let dir = dir("recorder-variant-skipped");
     // Plays nothing, so no GPU is needed.
     let scenario = Scenario::new("only the default").variants(["default"]);
     let recording = Recorder::new(|_app| {})
@@ -684,7 +668,7 @@ fn a_scenario_restricted_to_another_variant_is_recorded_as_skipped() {
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_the_trace_page_and_the_index_name_the_group_of_each_step() {
-    let dir = output_dir("recorder-groups");
+    let dir = dir("recorder-groups");
     let grouped = Scenario::new("grouped click")
         .window_size(320, 240)
         .setup(spawn_ui)
@@ -737,7 +721,7 @@ fn gpu_the_trace_page_and_the_index_name_the_group_of_each_step() {
 
 #[test]
 fn recording_into_a_file_is_an_io_error_naming_it() {
-    let dir = output_dir("recorder-into-a-file");
+    let dir = dir("recorder-into-a-file");
     fs::write(&dir, "in the way").expect("a file");
 
     let error = Recorder::new(|_app| {})
@@ -753,7 +737,7 @@ fn recording_into_a_file_is_an_io_error_naming_it() {
 
 #[test]
 fn an_index_that_cannot_be_written_is_an_io_error_naming_it() {
-    let dir = output_dir("recorder-unwritable-index");
+    let dir = dir("recorder-unwritable-index");
     let index = dir.join("index.html");
     fs::create_dir_all(&index).expect("a directory in the way");
 

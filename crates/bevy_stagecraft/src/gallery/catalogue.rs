@@ -412,14 +412,11 @@ mod tests {
     #![allow(clippy::expect_used, reason = "tests may panic")]
 
     use super::*;
-    use crate::Step;
+    use crate::{Step, test_dir::TestDir};
 
     #[test]
     fn a_file_restored_with_the_same_stamp_is_reloaded_and_reported() {
-        let dir =
-            std::env::temp_dir().join(format!("rin-catalogue-restored-{}", std::process::id()));
-        drop(fs::remove_dir_all(&dir));
-        fs::create_dir_all(&dir).expect("a temp directory");
+        let dir = TestDir::new("catalogue-restored");
         let file = dir.join("a.ron");
         let away = dir.join("elsewhere");
         let text = Scenario::new("a")
@@ -427,7 +424,8 @@ mod tests {
             .to_ron()
             .expect("a scenario exports");
         fs::write(&file, text).expect("written");
-        let mut gallery = Gallery::new().directory("Files", &dir, &Registry::default());
+        let mut gallery =
+            Gallery::new().directory("Files", dir.to_path_buf(), &Registry::default());
         let revision = gallery.revision();
 
         fs::rename(&file, &away).expect("moved away");
@@ -446,6 +444,35 @@ mod tests {
         assert!(matches!(reloads.as_slice(), [Reload::Changed(0)]));
         assert!(gallery.get(0).is_some_and(|entry| entry.error().is_none()));
         assert_ne!(gallery.revision(), revision, "the catalogue is told again");
-        drop(fs::remove_dir_all(&dir));
+    }
+
+    #[test]
+    fn an_entry_matches_every_word_of_the_filter_in_its_name_or_description() {
+        let entry = GalleryEntry::new(Scenario::new("add 2")).described("Two clicks");
+        assert!(entry.matches("Group", ""));
+        assert!(entry.matches("Group", "ADD"));
+        assert!(entry.matches("Group", "two"));
+        assert!(entry.matches("Group", "add  clicks"));
+        assert!(!entry.matches("Group", "add three"));
+    }
+
+    fn two_groups() -> Gallery {
+        Gallery::new()
+            .group("Counting", [Scenario::new("add 2"), Scenario::new("add 3")])
+            .group("Forms", [Scenario::new("form")])
+    }
+
+    #[test]
+    fn a_word_found_only_in_a_group_title_matches_every_entry_of_the_group() {
+        let gallery = two_groups();
+        assert_eq!(gallery.matching("counting"), [0, 1]);
+        assert_eq!(gallery.matching("FORMS"), [2]);
+    }
+
+    #[test]
+    fn a_word_split_across_name_and_group_title_matches() {
+        let gallery = two_groups();
+        assert_eq!(gallery.matching("counting add 3"), [1]);
+        assert_eq!(gallery.matching("counting nothing"), Vec::<usize>::new());
     }
 }
