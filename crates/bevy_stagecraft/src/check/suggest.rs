@@ -14,7 +14,8 @@ use alloc::collections::BTreeMap;
 use core::fmt::Write as _;
 
 use bevy::{
-    ecs::{entity::Entity, reflect::AppTypeRegistry, world::World},
+    ecs::{component::ComponentId, entity::Entity, reflect::AppTypeRegistry, world::World},
+    platform::collections::{HashMap, HashSet},
     reflect::{
         PartialReflect, ReflectRef, TypePathTable, TypeRegistration, TypeRegistry,
         serde::TypedReflectSerializer,
@@ -231,12 +232,22 @@ impl WorldSnapshot {
             return snapshot;
         };
         let types = registry.read();
+        let counted: HashSet<ComponentId> = types
+            .iter()
+            .filter(|registration| {
+                Role::Component.fits(registration)
+                    && !Role::Resource.fits(registration)
+                    && !filter.ignores(registration.type_info().type_path_table())
+            })
+            .filter_map(|registration| world.components().get_id(registration.type_id()))
+            .collect();
+        let counts = reflect::counts(world, &counted);
         for registration in types.iter() {
             let table = registration.type_info().type_path_table();
             if filter.ignores(table) {
                 continue;
             }
-            snapshot.read_type(world, &types, registration);
+            snapshot.read_type(world, &types, &counts, registration);
         }
         snapshot.facts = app_facts(&types, Probe::new(world));
         drop(types);
@@ -251,7 +262,13 @@ impl WorldSnapshot {
             .insert(name.to_owned(), type_path.to_owned());
     }
 
-    fn read_type(&mut self, world: &World, types: &TypeRegistry, registration: &TypeRegistration) {
+    fn read_type(
+        &mut self,
+        world: &World,
+        types: &TypeRegistry,
+        counts: &HashMap<ComponentId, usize>,
+        registration: &TypeRegistration,
+    ) {
         let name = name_of(types, registration);
         let type_path = registration.type_info().type_path_table().path();
         if Role::Resource.fits(registration) {
@@ -262,10 +279,10 @@ impl WorldSnapshot {
                 self.type_paths.insert(name.clone(), type_path.to_owned());
             }
         } else if Role::Component.fits(registration)
-            && world.components().get_id(registration.type_id()).is_some()
+            && let Some(id) = world.components().get_id(registration.type_id())
         {
             self.counts
-                .insert(name.clone(), reflect::count(world, &[registration]));
+                .insert(name.clone(), counts.get(&id).copied().unwrap_or(0));
             self.type_paths.insert(name.clone(), type_path.to_owned());
         }
         if Role::State.fits(registration)

@@ -40,7 +40,9 @@ use crate::{
     scenario::restore_rem_size,
     scenario::{ORIGIN, Scenario, Step, flatten, with_group_path},
     script::{check_scale_factor, check_structure},
-    targets::{Action, NotActionable, ResolvedTarget, Target, actionable, pressable, resolve},
+    targets::{
+        Action, Detail, NotActionable, ResolvedTarget, Target, actionable, pressable, resolve,
+    },
     trace::{ScenarioTrace, TargetTrace, TraceCaptured, TraceCheck, TracePoint},
 };
 
@@ -272,6 +274,8 @@ struct Running {
     aim: Option<Aim>,
     aborted: bool,
     tracing: bool,
+    /// For the step being tried this frame.
+    detail: Detail,
     resolved: Vec<(usize, TargetTrace)>,
     captures: CapturedValues,
     captured: Vec<(usize, TraceCaptured)>,
@@ -765,6 +769,7 @@ impl ScenarioPlayer {
             aim: None,
             aborted: false,
             tracing: self.tracing.is_some(),
+            detail: Detail::Full,
             resolved: Vec::new(),
             captures: CapturedValues::default(),
             captured: Vec::new(),
@@ -833,7 +838,7 @@ impl ScenarioPlayer {
                     action,
                     timeout,
                     waited,
-                } => match run.act(world, step, &action, false) {
+                } => match run.attempt(world, step, &action, waited < u32::from(timeout)) {
                     Ok(()) => {}
                     Err(NotActionable::Yet(_)) if waited < u32::from(timeout) => {
                         run.ops.push_front(Op::Act {
@@ -1052,7 +1057,7 @@ impl Running {
         action: Action,
         forced: bool,
     ) -> Result<ResolvedTarget, NotActionable> {
-        let result = reach(world, target, action, forced);
+        let result = reach(world, target, action, forced, self.detail);
         if self.tracing {
             let found = match &result {
                 Ok(to) => Ok(format!(
@@ -1250,6 +1255,22 @@ impl Running {
                 format!("cannot capture {name:?} ({value}): {message}"),
             ),
         }
+    }
+
+    /// A trace keeps every miss; otherwise only the one that ends the wait is shown.
+    fn attempt(
+        &mut self,
+        world: &World,
+        index: usize,
+        step: &Step,
+        may_wait: bool,
+    ) -> Result<(), NotActionable> {
+        if may_wait && !self.tracing {
+            self.detail = Detail::Omitted;
+        }
+        let result = self.act(world, index, step, false);
+        self.detail = Detail::Full;
+        result
     }
 
     /// A `forced` step skips the checks and the hover check after it.
@@ -1574,13 +1595,14 @@ fn reach(
     target: &Target,
     action: Action,
     forced: bool,
+    detail: Detail,
 ) -> Result<ResolvedTarget, NotActionable> {
     if forced {
         resolve(world, target)
             .map(|resolved| ResolvedTarget::at(resolved.position))
             .map_err(NotActionable::Never)
     } else {
-        actionable(world, target, action)
+        actionable(world, target, action, detail)
     }
 }
 

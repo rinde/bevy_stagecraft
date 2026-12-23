@@ -8,7 +8,7 @@ use bevy::{
 };
 
 use super::{Measure, Problem, Role, Unit, field_registration, find_type, reflect, root_of};
-use crate::targets::Target;
+use crate::targets::{Detail, Target};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Reading<'a> {
@@ -95,6 +95,7 @@ impl<'a> Reading<'a> {
         self,
         world: &'w World,
         types: &TypeRegistry,
+        detail: Detail,
     ) -> Result<Result<Read<'w, 'a>, String>, String> {
         let (target, path, unit) = match self {
             Self::Count { with } => {
@@ -112,7 +113,7 @@ impl<'a> Reading<'a> {
             Self::Component { target, path, unit } => (Some(target), path, unit),
         };
         Ok(
-            root_of(world, types, target, path)?.map(|(root, field)| Read::Field {
+            root_of(world, types, target, path, detail)?.map(|(root, field)| Read::Field {
                 root,
                 path,
                 field,

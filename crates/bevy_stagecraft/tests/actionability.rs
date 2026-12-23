@@ -14,8 +14,8 @@ use bevy::{
     ui_widgets::Button,
 };
 use bevy_stagecraft::{
-    DEFAULT_ACTION_TIMEOUT, Outcome, Registry, Scenario, ScenarioPlayer, ScenarioReport, Script,
-    Step, Target, TargetDescriptions, describe_step,
+    Check, DEFAULT_ACTION_TIMEOUT, Outcome, Registry, Scenario, ScenarioPlayer, ScenarioReport,
+    Script, Step, Target, TargetDescriptions, describe_step,
 };
 use common::{Activations, count_activation, failure, play};
 
@@ -196,7 +196,7 @@ fn forcing_a_click_on_a_disabled_button_clicks_without_waiting() {
         .steps([
             Step::move_to(Target::text("Go")),
             Step::click().forced(),
-            Step::check(bevy_stagecraft::Check::disabled(Target::text("Go"))),
+            Step::check(Check::disabled(Target::text("Go"))),
         ])
         .setup(|world| {
             spawn_go(world);
@@ -241,6 +241,26 @@ fn a_target_that_never_appears_fails_after_the_timeout_with_close_matches() {
         report.frames, 8,
         "it looked on 8 frames: the first and 7 more"
     );
+}
+
+#[test]
+fn a_check_that_waited_in_vain_still_names_the_close_matches() {
+    let scenario = Scenario::new("misspelt check")
+        .expect_check(Check::within(
+            3,
+            Check::Any(vec![
+                Check::Visible(Target::text("Goo")),
+                !Check::Exists(Target::text("Go")),
+            ]),
+        ))
+        .setup(spawn_go);
+    let (report, _) = play(&scenario);
+    let message = format!("{:?}", report.failures());
+    assert!(
+        message.contains(r#"none holds: no widget shows \"Goo\"; did you mean \"Go\"?; "#),
+        "{message}"
+    );
+    assert!(message.contains("(still after 3 frames)"), "{message}");
 }
 
 #[test]
