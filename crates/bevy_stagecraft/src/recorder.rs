@@ -650,8 +650,10 @@ impl Planned<'_> {
     /// The scenario name and base directory it takes baselines from, if it takes any.
     fn baselines(&self) -> Option<(&str, PathBuf)> {
         (self.runs() && has_screenshot(&self.scenario)).then(|| {
-            let directory = self.scenario.base_dir().unwrap_or_else(|| Path::new("."));
-            let directory = path::absolute(directory).unwrap_or_else(|_| directory.to_path_buf());
+            // Joined to `.` because `absolute` refuses the empty path a bare file name gives.
+            let directory =
+                Path::new(".").join(self.scenario.base_dir().unwrap_or_else(|| Path::new("")));
+            let directory = path::absolute(&directory).unwrap_or(directory);
             (self.scenario.name(), directory)
         })
     }
@@ -1086,7 +1088,8 @@ mod tests {
             .grouped("C", Scenario::new("Recording"))
             .grouped("D", home("Recording").with_base_dir("elsewhere"))
             .grouped("E", home("Recording").skip("later"))
-            .grouped("F", home("Other"));
+            .grouped("F", home("Other"))
+            .grouped("G", home("Recording").with_base_dir(""));
         let variant = Variant::default();
         let planned: Vec<_> = recorder
             .entries
@@ -1101,13 +1104,13 @@ mod tests {
         let shared = shared_names(&planned);
 
         let refused: Vec<_> = shared.iter().map(Option::is_some).collect();
-        assert_eq!(refused, [true, true, false, false, false, false]);
+        assert_eq!(refused, [true, true, false, false, false, false, true]);
         assert_eq!(
             shared.first().cloned().flatten().as_deref(),
             Some(
-                "2 scenarios are named `Recording`, have a screenshot check and share a base \
-                 directory, in the groups `A`, `B`: their baselines would overwrite each other, \
-                 so give each its own name"
+                "3 scenarios are named `Recording`, have a screenshot check and share a base \
+                 directory, in the groups `A`, `B`, `G`: their baselines would overwrite each \
+                 other, so give each its own name"
             )
         );
     }
