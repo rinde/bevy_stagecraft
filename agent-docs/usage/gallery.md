@@ -12,6 +12,9 @@ step and Left restarts, read from the Scenarios window only.
 With loop off a finished run stays finished, and Play runs it again. **Pick** pauses the script, or a jump on its way.
 A control that is refused (a file that does not load, Restart with nothing selected) keeps the trace and the suggested checks.
 
+`Scenario::run_in` does not play on an app with `GalleryPlugin`, which advances the player itself:
+it runs nothing and reports a failed setup that says so.
+
 The **Filter** field limits the catalogue to the entries whose name, description or group title contains every word typed, ignoring case.
 A group with no entry left is hidden. Click the field to type.
 Backspace deletes, and Enter, Escape or a click elsewhere in the window ends typing.
