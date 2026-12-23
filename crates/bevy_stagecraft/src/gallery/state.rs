@@ -449,6 +449,7 @@ pub(super) enum FilterFocus {
 pub(super) struct RunAll {
     pub(super) report: GalleryRunReport,
     pub(super) slot: usize,
+    pub(super) cut_short: bool,
 }
 
 #[derive(Resource, Debug, Clone)]
@@ -480,6 +481,8 @@ pub struct GalleryState {
     pub(crate) setup: Result<(), String>,
     /// Set while the whole catalog plays; the next entry follows the last finished.
     pub(super) run_all: Option<RunAll>,
+    /// The exit is the gallery's own, not the app's.
+    pub(super) exiting: bool,
     pub(crate) tab: GalleryTab,
     /// Also the trace of a run on its way (a jump), since runs are deterministic.
     pub(crate) trace: Option<ScenarioTrace>,
@@ -520,6 +523,7 @@ impl GalleryState {
             trace_revision: 0,
             setup: Ok(()),
             run_all: None,
+            exiting: false,
             tab: GalleryTab::Scenario,
             trace: None,
             trace_step: None,

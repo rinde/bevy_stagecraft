@@ -43,6 +43,25 @@ Check::within(30, Check::shows("Saved"))             // waits up to 30 frames
   rectangle of the target's node, with a stored picture (see "Screenshot
   checks" in [recording.md](recording.md#screenshot-checks)).
 
+### `Shows`, `Visible` and `OnTop`
+
+| Check                    | Holds when                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------ |
+| `Shows("Saved")`         | some text or text input with exactly this text is not hidden and takes up room |
+| `Visible(Text("Saved"))` | the one node the target names is not hidden and takes up room                  |
+| `OnTop(Text("Saved"))`   | that node's widget is what is painted on screen there                          |
+
+- Use `Shows` to ask whether the app says something, wherever it says it; more
+  than one match is fine.
+- Use `Visible` for one node, also one with no text of its own, such as a
+  dialog found by `Name`.
+- Use `OnTop` for what a person can really see: `Shows` and `Visible` still
+  hold for a node that is scrolled or clipped away, or covered.
+
+Hidden means `Visibility::Hidden`, on the node or a parent; a node with
+`Display::None`, or below one, takes up no room. `Not(Shows("Saved"))` holds
+for such text. A `Shows` that fails over it says it is there but not seen.
+
 ### Reading physical pixels as logical
 
 Bevy's UI holds some numbers in **physical** pixels — `ComputedNode.size`,

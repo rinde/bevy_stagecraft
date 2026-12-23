@@ -5,7 +5,7 @@ use std::fs;
 
 use bevy::{
     app::AppExit,
-    ecs::world::World,
+    ecs::{message::Messages, world::World},
     input::{ButtonInput, keyboard::KeyCode, mouse::MouseButton, touch::Touches},
     log::{error, info, warn},
     math::Vec2,
@@ -994,6 +994,32 @@ fn record_outcome(world: &World, state: &mut GalleryState) {
     }
 }
 
+/// An exit that gets this far ends the app: report what a run-all leaves unplayed.
+pub(super) fn cut_run_short(world: &mut World) {
+    if world
+        .get_resource::<Messages<AppExit>>()
+        .is_none_or(Messages::is_empty)
+    {
+        return;
+    }
+    let Some(mut state) = world.remove_resource::<GalleryState>() else {
+        return;
+    };
+    let playing = matches!(state.run, Run::Active { .. });
+    if let Some(run) = state.run_all.as_mut() {
+        if let Some(report) = world.get_resource::<ScenarioReport>().filter(|_| playing) {
+            run.report.outcomes.push(ScenarioOutcome {
+                name: report.name.clone(),
+                failures: vec!["not finished: the run ended early".to_owned()],
+                skipped: false,
+            });
+        }
+        run.cut_short = true;
+        run_next(world, &mut state);
+    }
+    world.insert_resource(state);
+}
+
 const fn advance_slot(state: &mut GalleryState) {
     if let Some(run) = state.run_all.as_mut() {
         run.slot += 1;
@@ -1055,6 +1081,14 @@ fn run_next(world: &mut World, state: &mut GalleryState) {
             }
             continue;
         }
+        if let Some(run) = state.run_all.as_mut().filter(|run| run.cut_short) {
+            run.report.outcomes.push(ScenarioOutcome {
+                name: variant.label(scenario.name()),
+                failures: vec!["not played: the run ended early".to_owned()],
+                skipped: false,
+            });
+            continue;
+        }
         state.variant = at;
         select(world, state, entry);
         return;
@@ -1083,6 +1117,7 @@ fn run_next(world: &mut World, state: &mut GalleryState) {
         }
     };
     world.insert_resource(report);
+    state.exiting = true;
     if world.write_message(exit).is_none() {
         warn!("could not end the app after running every scenario");
     }
