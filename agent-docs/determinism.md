@@ -10,11 +10,15 @@ Bevy's picking stamps each press and click with `Instant::now()`, not the app's
 clock, and takes from those the click count (`multi_click_interval`) and
 `PointerClick::duration`. Wherever the crate fixes the clock at `FRAME_STEP`
 (headless and recorded runs), a system moves the stamps in `PointerState`
-forward on every update, so that their age counts script frames. It runs right
-before picking's hover systems, rounds each age to whole frames so that jitter
-does not add up, and takes `CLICK_MARGIN` off it, so that a gap of exactly the
-interval (30 frames at Bevy's 500 ms) is always a double click. The gallery
-runs on real time and does not do this yet. `tests/click_times.rs` plays at
+forward on every update, so that their age counts script frames. It rounds each
+age to whole frames, so that jitter does not add up from update to update.
+
+Real time that passes between that system and `pointer_events` reading the clock
+still counts, so the system runs right before it and takes `CLICK_MARGIN`
+(8 ms) off each age. A gap of exactly the interval (30 frames at Bevy's 500 ms)
+is a double click as long as that stall stays under the margin; a longer stall,
+on a very busy machine, splits it, and no margin covers every stall. The gallery
+runs on real time and does none of this yet. `tests/click_times.rs` plays at
 full speed and with a pause in each update.
 
 ## System order

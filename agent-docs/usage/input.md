@@ -15,11 +15,13 @@ gallery drops the real device's motion.
 
 ## Double clicks and press times
 
-In headless and recorded runs they follow the script, not the machine: at
-Bevy's 500 ms `multi_click_interval`, a press 30 frames or fewer after the
-last click makes a double click, and `PointerClick::duration` counts 1/60 s per frame,
-less a few milliseconds. In the gallery they still follow real time. How is in
-[determinism.md](../determinism.md#click-times).
+In headless and recorded runs they follow the script, not the machine. At
+Bevy's 500 ms `multi_click_interval`, a press up to 30 frames after the last
+click makes a double click, and `PointerClick::duration` counts 1/60 s per
+frame, less about 8 ms. A gap of exactly 30 frames can still come out as two
+clicks if a busy machine stalls for more than those 8 ms, so leave a frame or
+more to spare in a scenario that depends on it. In the gallery they still follow
+real time. How is in [determinism.md](../determinism.md#click-times).
 
 ## Typing text
 

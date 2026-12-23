@@ -18,7 +18,7 @@ use bevy_stagecraft::{
 /// Longer than a frame, so that a paused run drifts far from the script if anything reads the
 /// wall clock.
 const PAUSE: Duration = Duration::from_millis(30);
-const TOLERANCE: Duration = Duration::from_millis(5);
+const TOLERANCE: Duration = Duration::from_millis(10);
 
 #[derive(Debug, Clone, Copy)]
 struct Click {

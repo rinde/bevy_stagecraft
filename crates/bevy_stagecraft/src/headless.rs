@@ -10,7 +10,11 @@ use bevy::{
     input_focus::{InputDispatchPlugin, InputFocusPlugin},
     math::{UVec2, Vec2},
     mesh::MeshPlugin,
-    picking::{DefaultPickingPlugins, PickingSystems, events::PointerState},
+    picking::{
+        DefaultPickingPlugins, PickingSystems,
+        events::{PointerState, pointer_events},
+        hover::{update_is_directly_hovered, update_is_hovered},
+    },
     platform::time::Instant,
     prelude::{
         App, IntoScheduleConfigs, Local, MinimalPlugins, Plugin, PreUpdate, ResMut, Window,
@@ -34,8 +38,8 @@ pub const DEFAULT_SCALE_FACTOR: f32 = 1.0;
 
 pub const FRAME_STEP: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
-/// Keeps a gap of exactly the multi-click interval on one side of it, despite scheduling jitter.
-const CLICK_MARGIN: Duration = Duration::from_millis(2);
+/// Real time that may pass before picking reads its clock; must stay under half a `FRAME_STEP`.
+const CLICK_MARGIN: Duration = Duration::from_millis(8);
 
 /// Runs a real Bevy app, UI included, with no GPU and no display. Register
 /// resources the render plugins would provide yourself; do not silence systems
@@ -146,10 +150,12 @@ impl Plugin for FixedTimePlugin {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP))
             .add_systems(
                 PreUpdate,
-                // Right before picking reads the clock, so little real time gets in between.
+                // As late as possible: a stall before `pointer_events` counts as time held.
                 time_clicks_in_script_frames
                     .after(PickingSystems::Backend)
-                    .before(PickingSystems::Hover),
+                    .after(update_is_hovered)
+                    .after(update_is_directly_hovered)
+                    .before(pointer_events),
             );
     }
 }
@@ -187,4 +193,58 @@ fn one_frame_older(instant: Instant, last_update: Instant, now: Instant) -> Inst
         .saturating_mul(u32::try_from(frames).unwrap_or(u32::MAX).saturating_add(1))
         .saturating_sub(CLICK_MARGIN);
     now.checked_sub(age).unwrap_or(instant)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::thread;
+
+    use bevy::prelude::{Camera2d, Node, On, PointerClick, Resource, Vec2, World, px};
+
+    use super::*;
+    use crate::{Scenario, Step, Target};
+
+    #[derive(Resource, Default)]
+    struct Counts(Vec<u8>);
+
+    fn spawn_pad(world: &mut World) {
+        world.init_resource::<Counts>();
+        world.spawn(Camera2d);
+        world
+            .spawn(Node {
+                width: px(100),
+                height: px(100),
+                ..Node::default()
+            })
+            .observe(|click: On<PointerClick>, mut counts: ResMut<Counts>| {
+                counts.0.push(click.count);
+            });
+    }
+
+    #[test]
+    fn a_stall_before_picking_does_not_split_a_double_click_of_exactly_the_interval() {
+        const STALL: Duration = Duration::from_millis(5);
+        let scenario = Scenario::new("stalled").setup(spawn_pad).steps([
+            Step::move_to(Target::screen(Vec2::splat(50.0))),
+            Step::click(),
+            Step::wait(29),
+            Step::click(),
+        ]);
+        let mut app = scenario.headless_app();
+        app.add_systems(
+            PreUpdate,
+            (|| thread::sleep(STALL))
+                .after(time_clicks_in_script_frames)
+                .before(pointer_events),
+        );
+
+        let report = scenario.run_in(&mut app);
+
+        assert!(report.passed(), "{:?}", report.failures());
+        let counts = app
+            .world()
+            .get_resource::<Counts>()
+            .map(|counts| &*counts.0);
+        assert_eq!(counts, Some([1, 2].as_slice()));
+    }
 }
