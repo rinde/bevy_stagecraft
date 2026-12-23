@@ -16,7 +16,7 @@ use bevy::{
         pointer::{PointerId, PointerInput, PointerLocation},
     },
     prelude::*,
-    ui::{ScrollPosition, px},
+    ui::{Pressed, ScrollPosition, px},
     ui_widgets::{Activate, Button, ScrollArea},
     window::PrimaryWindow,
 };
@@ -301,6 +301,65 @@ fn forgetting_the_cursor_ends_a_capture() {
         .forget_cursor();
     settle(&mut app);
     assert_eq!(app.world().resource::<Departures>().out, 1);
+}
+
+#[derive(Resource, Default)]
+struct Cancels(u32);
+
+#[test]
+fn releasing_a_button_after_forgetting_the_cursor_cancels_the_press() {
+    let mut app = ui_app();
+    app.init_resource::<Cancels>();
+    let pressed = button(&mut app);
+    app.world_mut()
+        .entity_mut(pressed)
+        .observe(|_: On<PointerCancel>, mut cancels: ResMut<Cancels>| cancels.0 += 1);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .forget_cursor();
+    app.update();
+    assert!(app.world().get::<Pressed>(pressed).is_some());
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .release_button(MouseButton::Left);
+    app.update();
+    assert!(app.world().get::<Pressed>(pressed).is_none());
+    assert_eq!(app.world().resource::<Cancels>().0, 1);
+    assert_eq!(app.world().resource::<Activations>().0, 0);
+}
+
+#[test]
+fn moving_back_after_forgetting_the_cursor_still_clicks_on_release() {
+    let mut app = ui_app();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .forget_cursor();
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .release_button(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Activations>().0, 1);
 }
 
 #[test]
