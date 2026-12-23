@@ -29,7 +29,9 @@ record right), each released quickly, merge into one `Type(text: "..")`; Enter,
 Tab, Backspace, Control, Alt and Super chords and held keys stay `Key`, `KeyUp`
 and `Tap` steps. A step holds at most 65,535
 frames, so a longer pause, glide or drag is written as several steps that play
-the same total frames and path. The thresholds are `StepOptions`. The app plugs in through its own reflected
+the same total frames and path. A wheel turn counted in lines is saved in
+pixels, at the app's `MouseScrollPixelsPerLine` (Bevy's default without it). The
+thresholds are `StepOptions`. The app plugs in through its own reflected
 types (see [The app's own setups, views and targets](extension-points.md#the-apps-own-setups-views-and-targets)):
 
 - `AppSetup::capture` runs on start and turns the state into one of the app's
