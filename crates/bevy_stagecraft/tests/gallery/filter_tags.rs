@@ -176,9 +176,9 @@ fn typing_in_the_filter_field_hides_the_entries_and_groups_that_do_not_match() {
     assert!(!text_shown(&mut app, "Names"));
     assert!(!text_shown(&mut app, "Forms"));
 
-    real_key(&mut app, second, KeyCode::Backspace);
-    real_key(&mut app, second, KeyCode::Backspace);
-    real_key(&mut app, second, KeyCode::Backspace);
+    press_key_in(&mut app, second, KeyCode::Backspace);
+    press_key_in(&mut app, second, KeyCode::Backspace);
+    press_key_in(&mut app, second, KeyCode::Backspace);
     app.update();
     assert_eq!(app.world().resource::<GalleryState>().filter(), "");
     assert!(entry_shown(&mut app, "restart button"));
@@ -193,18 +193,18 @@ fn keys_go_to_the_filter_field_while_it_has_focus_and_the_shortcuts_return_after
     let second = scenarios_window(&mut app);
     ask(&mut app, GalleryAction::FocusFilter);
     type_text(&mut app, second, "a b");
-    real_key(&mut app, second, KeyCode::Space);
+    press_key_in(&mut app, second, KeyCode::Space);
     app.update();
     assert!(
         app.world().resource::<GalleryState>().is_playing(),
         "Space did not pause"
     );
-    real_key(&mut app, second, KeyCode::Escape);
+    press_key_in(&mut app, second, KeyCode::Escape);
     app.update();
     let state = app.world().resource::<GalleryState>();
     assert!(!state.is_filter_focused());
     assert_eq!(state.filter(), "a b");
-    real_key(&mut app, second, KeyCode::Space);
+    press_key_in(&mut app, second, KeyCode::Space);
     app.update();
     assert!(
         !app.world().resource::<GalleryState>().is_playing(),

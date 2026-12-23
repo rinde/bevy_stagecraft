@@ -11,9 +11,9 @@ use std::fs;
 use bevy::{
     input::{
         ButtonState,
-        keyboard::{Key, KeyCode, KeyboardInput},
+        keyboard::{Key, KeyCode},
         mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel},
-        touch::{TouchInput, TouchPhase},
+        touch::TouchPhase,
     },
     input_focus::tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin},
     prelude::*,
@@ -25,7 +25,9 @@ use bevy::{
     },
 };
 use bevy_stagecraft::{HeadlessPlugins, Registry, Scenario, Script, SessionPlugin, Step, session};
-use common::{dir, primary, real_button, real_click, real_move, write_window_input};
+use common::{
+    dir, primary, real_button, real_click, real_key, real_move, real_touch, write_window_input,
+};
 
 const WIDGET: Vec2 = Vec2::new(200.0, 120.0);
 
@@ -201,30 +203,17 @@ fn a_recorded_slider_drag_replays_to_the_same_value() {
     assert!(value > 50.0, "the drag moved the slider: {value}");
 }
 
-fn finger(app: &mut App, phase: TouchPhase, position: Vec2) {
-    let window = primary(app);
-    let input = TouchInput {
-        phase,
-        position,
-        window,
-        force: None,
-        id: 7,
-    };
-    write_window_input(app, input);
-    app.update();
-}
-
 #[test]
 fn a_recorded_touch_drag_replays_to_the_same_value() {
     let value = replayed_like_recorded(
         "replay-touch-drag",
         build_slider,
         |app| {
-            finger(app, TouchPhase::Started, DRAG_FROM);
+            real_touch(app, TouchPhase::Started, DRAG_FROM);
             for step in 1..=10 {
-                finger(app, TouchPhase::Moved, along(step));
+                real_touch(app, TouchPhase::Moved, along(step));
             }
-            finger(app, TouchPhase::Ended, DRAG_TO);
+            real_touch(app, TouchPhase::Ended, DRAG_TO);
         },
         slider_value,
     );
@@ -288,24 +277,6 @@ fn a_recorded_wheel_turn_in_pixels_replays_to_the_same_scroll_position() {
         scrolled,
     );
     assert!((position - 150.0).abs() < 0.5, "{position}");
-}
-
-fn key(app: &mut App, key_code: KeyCode, logical_key: Key, state: ButtonState) {
-    let window = primary(app);
-    let text = match (&logical_key, state) {
-        (Key::Character(text), ButtonState::Pressed) => Some(text.clone()),
-        _ => None,
-    };
-    let input = KeyboardInput {
-        key_code,
-        logical_key,
-        state,
-        text,
-        repeat: false,
-        window,
-    };
-    write_window_input(app, input);
-    app.update();
 }
 
 fn letter(text: &str) -> Key {
@@ -396,7 +367,7 @@ fn recorded_typing_with_overlapping_keys_replays_to_the_same_text() {
                 (KeyCode::KeyL, "l", up),
                 (KeyCode::KeyO, "o", up),
             ] {
-                key(app, code, letter(text), state);
+                real_key(app, code, letter(text), state);
             }
         },
         values,
@@ -412,16 +383,16 @@ fn a_recorded_enter_and_tab_replay_as_one_of_each() {
         build_fields,
         |app| {
             click_first_field(app);
-            key(app, KeyCode::KeyA, letter("a"), down);
-            key(app, KeyCode::Enter, Key::Enter, down);
-            key(app, KeyCode::KeyA, letter("a"), up);
-            key(app, KeyCode::Enter, Key::Enter, up);
-            key(app, KeyCode::KeyB, letter("b"), down);
-            key(app, KeyCode::Tab, Key::Tab, down);
-            key(app, KeyCode::KeyB, letter("b"), up);
-            key(app, KeyCode::Tab, Key::Tab, up);
-            key(app, KeyCode::KeyC, letter("c"), down);
-            key(app, KeyCode::KeyC, letter("c"), up);
+            real_key(app, KeyCode::KeyA, letter("a"), down);
+            real_key(app, KeyCode::Enter, Key::Enter, down);
+            real_key(app, KeyCode::KeyA, letter("a"), up);
+            real_key(app, KeyCode::Enter, Key::Enter, up);
+            real_key(app, KeyCode::KeyB, letter("b"), down);
+            real_key(app, KeyCode::Tab, Key::Tab, down);
+            real_key(app, KeyCode::KeyB, letter("b"), up);
+            real_key(app, KeyCode::Tab, Key::Tab, up);
+            real_key(app, KeyCode::KeyC, letter("c"), down);
+            real_key(app, KeyCode::KeyC, letter("c"), up);
         },
         |app| (values(app), seen(app)),
     );
@@ -454,18 +425,18 @@ fn a_recorded_held_shortcut_replays_held_as_long() {
             app.world_mut().spawn(Camera2d);
         },
         |app| {
-            key(
+            real_key(
                 app,
                 KeyCode::ControlLeft,
                 Key::Control,
                 ButtonState::Pressed,
             );
-            key(app, KeyCode::KeyS, letter("s"), ButtonState::Pressed);
+            real_key(app, KeyCode::KeyS, letter("s"), ButtonState::Pressed);
             for _ in 0..40 {
                 app.update();
             }
-            key(app, KeyCode::KeyS, letter("s"), ButtonState::Released);
-            key(
+            real_key(app, KeyCode::KeyS, letter("s"), ButtonState::Released);
+            real_key(
                 app,
                 KeyCode::ControlLeft,
                 Key::Control,

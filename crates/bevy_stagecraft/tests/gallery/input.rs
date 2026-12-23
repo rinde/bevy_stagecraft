@@ -69,7 +69,7 @@ fn moving_and_clicking_the_real_mouse_over_the_app_changes_nothing_during_playba
     let add = button_center(&mut app, "Add");
     move_in(&mut app, window, add);
     click_in(&mut app, window);
-    real_key(&mut app, window, KeyCode::KeyA);
+    press_key_in(&mut app, window, KeyCode::KeyA);
     app.update();
     assert_eq!(
         count(app.world()),
@@ -309,7 +309,7 @@ fn space_and_arrow_keys_in_the_scenarios_window_drive_the_gallery_but_never_reac
     ask(&mut app, GalleryAction::Select(0));
     run_until(&mut app, 100, |world| frames(world) >= 4);
     let second = scenarios_window(&mut app);
-    real_key(&mut app, second, KeyCode::Space);
+    press_key_in(&mut app, second, KeyCode::Space);
     app.update();
     assert!(
         !app.world().resource::<GalleryState>().is_playing(),
@@ -321,10 +321,10 @@ fn space_and_arrow_keys_in_the_scenarios_window_drive_the_gallery_but_never_reac
             .pressed(KeyCode::Space)
     );
     let held = frames(app.world());
-    real_key(&mut app, second, KeyCode::ArrowRight);
+    press_key_in(&mut app, second, KeyCode::ArrowRight);
     app.update();
     assert_eq!(frames(app.world()), held + 1, "Right steps a frame");
-    real_key(&mut app, second, KeyCode::Space);
+    press_key_in(&mut app, second, KeyCode::Space);
     app.update();
     assert!(
         app.world().resource::<GalleryState>().is_playing(),
@@ -332,7 +332,7 @@ fn space_and_arrow_keys_in_the_scenarios_window_drive_the_gallery_but_never_reac
     );
 
     let first = primary(&mut app);
-    real_key(&mut app, first, KeyCode::Space);
+    press_key_in(&mut app, first, KeyCode::Space);
     app.update();
     assert!(app.world().resource::<GalleryState>().is_playing());
 }

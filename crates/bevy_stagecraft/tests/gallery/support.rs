@@ -260,7 +260,7 @@ pub fn scenarios_window(app: &mut App) -> Entity {
         .expect("a Scenarios window")
 }
 
-pub fn real_key(app: &mut App, window: Entity, key_code: KeyCode) {
+pub fn press_key_in(app: &mut App, window: Entity, key_code: KeyCode) {
     let input = KeyboardInput {
         key_code,
         logical_key: Key::Unidentified(NativeKey::Unidentified),

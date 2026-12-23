@@ -19,7 +19,12 @@ use bevy::{
         intern::Interned,
         schedule::{ScheduleLabel, SingleThreadedExecutor},
     },
-    input::{ButtonState, mouse::MouseButtonInput},
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyCode, KeyboardInput},
+        mouse::MouseButtonInput,
+        touch::{TouchInput, TouchPhase},
+    },
     log::{tracing, tracing_subscriber},
     prelude::*,
     ui::{ComputedNode, UiGlobalTransform, px},
@@ -251,6 +256,37 @@ pub fn real_button(app: &mut App, state: ButtonState) {
 pub fn real_click(app: &mut App) {
     let window = primary(app);
     click_in(app, window);
+}
+
+pub fn real_key(app: &mut App, key_code: KeyCode, logical_key: Key, state: ButtonState) {
+    let window = primary(app);
+    let text = match (&logical_key, state) {
+        (Key::Character(text), ButtonState::Pressed) => Some(text.clone()),
+        _ => None,
+    };
+    let input = KeyboardInput {
+        key_code,
+        logical_key,
+        state,
+        text,
+        repeat: false,
+        window,
+    };
+    write_window_input(app, input);
+    app.update();
+}
+
+pub fn real_touch(app: &mut App, phase: TouchPhase, position: Vec2) {
+    let window = primary(app);
+    let input = TouchInput {
+        phase,
+        position,
+        window,
+        force: None,
+        id: 7,
+    };
+    write_window_input(app, input);
+    app.update();
 }
 
 pub fn srgb8(color: Color) -> [u8; 3] {
