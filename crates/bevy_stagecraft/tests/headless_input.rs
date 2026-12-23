@@ -423,11 +423,15 @@ fn events_queued_before_forgetting_the_cursor_keep_its_position() {
 #[test]
 fn a_move_queued_before_forgetting_the_cursor_is_forgotten_too() {
     let mut app = ui_app();
+    count_departures(&mut app);
     let mut input = app.world_mut().resource_mut::<SyntheticInput>();
     input.move_cursor(BUTTON_CENTER);
     input.forget_cursor();
     settle(&mut app);
     assert_eq!(app.world().resource::<SyntheticInput>().cursor(), None);
+    let seen = app.world().resource::<Departures>();
+    assert_eq!((seen.out, seen.leave), (1, 1));
+    assert_eq!(mouse_location(&mut app), None);
     app.world_mut()
         .resource_mut::<SyntheticInput>()
         .click(MouseButton::Left);
