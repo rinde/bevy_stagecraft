@@ -63,7 +63,10 @@ pub(super) fn find(world: &World, target: &Target) -> Result<ResolvedTarget, Not
         Target::World(position) => {
             super::resolve_world(world, *position).map_err(NotActionable::Never)
         }
-        Target::App(value) => value.resolve(world).map_err(NotActionable::Yet),
+        Target::App(value) => value
+            .resolve(world)
+            .map_err(NotActionable::Never)?
+            .map_err(NotActionable::Yet),
         Target::Text(_)
         | Target::Component(_)
         | Target::Name(_)

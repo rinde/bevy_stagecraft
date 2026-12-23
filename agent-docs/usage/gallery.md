@@ -107,7 +107,7 @@ without the gallery. Where it panics, as Bevy's default does for severity
 to 32 until the next selection, and changes no result or report. The next
 selection runs the reset hook; a system still panicking after that fails that
 scenario's setup. See
-[a panic in the app](scenarios.md#a-panic-in-the-app) for one during a run.
+[a panic in the app](panics.md) for one during a run.
 
 ## Editing scenario files while the gallery runs
 

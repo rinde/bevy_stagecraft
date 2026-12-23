@@ -12,8 +12,8 @@ mod setup;
 mod target;
 mod view;
 
-use alloc::{borrow::Cow, sync::Arc};
-use core::{fmt, ops::Deref};
+use alloc::{borrow::Cow, boxed::Box, format, string::String, sync::Arc};
+use core::{any::Any, fmt, ops::Deref, panic::AssertUnwindSafe};
 
 use std::path::Path;
 
@@ -40,6 +40,23 @@ use crate::{
     check::{AppCheck, Problem, ReflectAppCheck},
     targets::Target,
 };
+
+pub(crate) fn panic_detail(payload: Option<&Box<dyn Any + Send>>) -> String {
+    payload
+        .and_then(|payload| {
+            payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied())
+        })
+        .map_or_else(String::new, |text| format!(": {text}"))
+}
+
+/// The player calls this code itself, so the world's error handler never sees its panics.
+pub(crate) fn call_app<T>(what: fmt::Arguments<'_>, call: impl FnOnce() -> T) -> Result<T, String> {
+    std::panic::catch_unwind(AssertUnwindSafe(call))
+        .map_err(|payload| format!("{what} panicked{}", panic_detail(Some(&payload))))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
