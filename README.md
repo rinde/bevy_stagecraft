@@ -78,6 +78,7 @@ The API is documented in rustdoc: `cargo doc --open`.
 | Guide | Read it when |
 | ----- | ------------ |
 | [Scenarios](agent-docs/usage/scenarios.md) | you drive an app with synthetic input, wait for a target, type text, or move the pointer in bursts or by touch |
+| [A panic in the app](agent-docs/usage/panics.md) | a panic in the app under test fails a step, a check or the setup, or ends the test |
 | [Extension points](agent-docs/usage/extension-points.md) | the app needs its own checks, setups, views or targets |
 | [Checks](agent-docs/usage/checks.md) | you assert on text, state, counts, targets, tree snapshots or captured values |
 | [Scenarios as RON](agent-docs/usage/ron-format.md) | you write scenarios as files, or group steps by name |
