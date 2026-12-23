@@ -116,11 +116,25 @@ pub struct StepTrace {
     pub captured: Vec<TraceCaptured>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct ScenarioTrace {
     filter: NoiseFilter,
     points: Vec<TracePoint>,
     steps: BTreeMap<usize, StepTrace>,
+    /// Kept here because the pages are written after the app is gone.
+    descriptions: Option<TargetDescriptions>,
+}
+
+impl PartialEq for ScenarioTrace {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            filter,
+            points,
+            steps,
+            descriptions: _,
+        } = self;
+        *filter == other.filter && *points == other.points && *steps == other.steps
+    }
 }
 
 impl ScenarioTrace {
@@ -130,6 +144,7 @@ impl ScenarioTrace {
             filter,
             points: Vec::new(),
             steps: BTreeMap::new(),
+            descriptions: None,
         }
     }
 
@@ -146,6 +161,16 @@ impl ScenarioTrace {
     #[must_use]
     pub fn last(&self) -> Option<&TracePoint> {
         self.points.last()
+    }
+
+    pub(crate) fn read_descriptions(&mut self, world: &World) {
+        self.descriptions = world.get_resource::<TargetDescriptions>().cloned();
+    }
+
+    /// The app's describers, for [`StepView::new`].
+    #[must_use]
+    pub fn descriptions(&self) -> TargetDescriptions {
+        self.descriptions.clone().unwrap_or_default()
     }
 
     pub(crate) fn push(&mut self, point: TracePoint) {

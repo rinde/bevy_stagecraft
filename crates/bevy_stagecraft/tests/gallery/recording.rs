@@ -1,16 +1,16 @@
 use crate::common::*;
 use crate::support::*;
 use bevy::{
-    input::{ButtonInput, keyboard::KeyCode},
+    input::{ButtonInput, keyboard::KeyCode, mouse::MouseButton, touch::Touches},
     prelude::*,
     ui::ScrollPosition,
     window::WindowResolution,
 };
 use bevy_stagecraft::gallery::GalleryPhase;
 use bevy_stagecraft::{
-    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, RECORDING_WINDOW_SIZE, Registry,
-    Scenario, Script, SessionRecorder, Step, Target, WidgetRole, overlay::OverlayCheckpointFlash,
-    script::Setup,
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Modifiers, RECORDING_WINDOW_SIZE,
+    Registry, Scenario, Script, SessionRecorder, Step, Target, WidgetRole,
+    overlay::OverlayCheckpointFlash, script::Setup,
 };
 
 fn count_suggestion(state: &GalleryState) -> Option<usize> {
@@ -589,6 +589,55 @@ fn a_failing_capture_leaves_the_gallery_as_it_was() {
     assert!(!state.is_recording());
     assert!(state.is_playing(), "the script carries on");
     assert!(state.status().contains("no way to save this app"));
+}
+
+#[test]
+fn only_a_recording_that_starts_releases_what_the_script_holds() {
+    let held = Scenario::new("held")
+        .setup(spawn_app)
+        .window_size(640, 480)
+        .steps([
+            Step::Key {
+                key: KeyCode::ShiftLeft,
+                modifiers: Modifiers::NONE,
+            },
+            Step::move_to(Target::text("Add")),
+            Step::press(),
+            Step::touch_down(Target::text("Add")),
+            Step::wait(100),
+        ]);
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().group("Held", [held]))
+            .with_reset(reset_app)
+            .with_export_dir(dir("gallery-record-held")),
+    );
+    let holding = |app: &App| {
+        let world = app.world();
+        [
+            world
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::ShiftLeft),
+            world
+                .resource::<ButtonInput<MouseButton>>()
+                .pressed(MouseButton::Left),
+            world.resource::<Touches>().iter().next().is_some(),
+        ]
+    };
+    app.insert_resource(CaptureFails);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 8);
+    assert_eq!(holding(&app), [true; 3]);
+
+    ask(&mut app, GalleryAction::Record);
+    app.update();
+    assert!(status(&app).contains("Cannot record"), "{}", status(&app));
+    assert_eq!(holding(&app), [true; 3]);
+
+    app.world_mut().remove_resource::<CaptureFails>();
+    ask(&mut app, GalleryAction::Record);
+    app.update();
+    assert!(app.world().resource::<GalleryState>().is_recording());
+    assert_eq!(holding(&app), [false; 3]);
 }
 
 #[test]

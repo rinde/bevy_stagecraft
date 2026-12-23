@@ -419,6 +419,7 @@ fn trace_point(world: &mut World) {
         {
             let point = TracePoint::take(world, &filter, frame, started, finished);
             trace.push(point);
+            trace.read_descriptions(world);
         }
     }
     world.insert_resource(player);
@@ -595,6 +596,7 @@ impl ScenarioPlayer {
             let first = TracePoint::take(world, &filter, 0, 0, false);
             let mut trace = ScenarioTrace::new(filter);
             trace.push(first);
+            trace.read_descriptions(world);
             trace
         });
         let flat = flatten(scenario.script());

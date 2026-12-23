@@ -85,7 +85,8 @@ The API is documented in rustdoc: `cargo doc --open`.
 | [Scenarios as RON](agent-docs/usage/ron-format.md) | you write scenarios as files, or group steps by name |
 | [Variants](agent-docs/usage/variants.md) | a scenario must run at other window sizes, scale factors, text sizes or themes |
 | [Annotations](agent-docs/usage/annotations.md) | you tag a scenario, skip it, mark it fixme or expect it to fail |
-| [Recording](agent-docs/usage/recording.md) | you record for review, check screenshots, or read the trace |
+| [Recording](agent-docs/usage/recording.md) | you record for review or read the trace |
+| [Screenshot checks](agent-docs/usage/screenshots.md) | you compare pictures with baselines |
 | [Gallery](agent-docs/usage/gallery.md) | you play scenarios in a window or edit their files while it runs |
 | [Recording from a session](agent-docs/usage/session-recording.md) | you save what you did by hand as a scenario, with suggested checks |
 | [Checkpoints](agent-docs/usage/checkpoints.md) | you take, name or save checkpoints during a session, or pick a check by clicking |

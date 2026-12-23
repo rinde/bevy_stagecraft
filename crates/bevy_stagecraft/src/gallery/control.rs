@@ -556,15 +556,15 @@ fn save_as_setup(world: &mut World, state: &mut GalleryState) {
 }
 
 fn record(world: &mut World, state: &mut GalleryState) -> Verdict {
-    // Release the window first so the captured state is the one on screen.
-    if state.selected().is_some() {
-        release_held(world);
-    }
     if let Err(error) = session::start(world, RECORDING_NAME) {
         state.status = format!("Cannot record: {error}");
         return Verdict::Refused;
     }
     give_to_user(world, state);
+    // After `start`: a refused recording leaves the script holding what it holds.
+    if state.selected().is_some() {
+        release_held(world);
+    }
     let key = world
         .get_resource::<SessionConfig>()
         .map_or(DEFAULT_CHECKPOINT_KEY, |config| config.hooks.checkpoint());
