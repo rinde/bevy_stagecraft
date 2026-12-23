@@ -1,7 +1,7 @@
 //! Checks and targets for one node picked by pointing at it, for the gallery's
 //! Pick mode. Every list is in a fixed order, never hash order.
 
-use alloc::collections::BTreeSet;
+use alloc::{borrow::Cow, collections::BTreeSet};
 
 use bevy::{
     camera::visibility::InheritedVisibility,
@@ -9,10 +9,7 @@ use bevy::{
     math::Vec2,
     picking::Pickable,
     reflect::{TypeInfo, TypePath, TypeRegistration, TypeRegistry, std_traits::ReflectDefault},
-    ui::{
-        CalculatedClip, Checkable, ComputedNode, Selectable, UiGlobalTransform, UiStack,
-        widget::Text,
-    },
+    ui::{CalculatedClip, Checkable, ComputedNode, Selectable, UiGlobalTransform, UiStack},
 };
 
 use super::{
@@ -24,6 +21,7 @@ use super::{
 use crate::{
     extension::{AppCheckValue, AppField, AppVariant, Extension, app_target_at, app_type},
     outcome::Outcome,
+    probe::node_text,
     targets::{Detail, Lookup, Target, WidgetRole, is_tooling, locate},
 };
 
@@ -81,14 +79,14 @@ fn center_of(world: &World, entity: Entity) -> Option<Vec2> {
     Some((center * SCREEN_PRECISION).round() / SCREEN_PRECISION)
 }
 
-fn text_nodes_within(world: &World, entity: Entity) -> Vec<(Entity, &str)> {
+fn text_nodes_within(world: &World, entity: Entity) -> Vec<(Entity, Cow<'_, str>)> {
     let mut texts = Vec::new();
     let mut stack = vec![entity];
     while let Some(current) = stack.pop() {
-        if let Some(text) = world.get::<Text>(current)
-            && !text.0.is_empty()
+        if let Some(text) = node_text(world, current)
+            && !text.is_empty()
         {
-            texts.push((current, text.0.as_str()));
+            texts.push((current, text));
         }
         if let Some(children) = world.get::<bevy::ecs::hierarchy::Children>(current) {
             stack.extend(children.iter().rev());
@@ -100,8 +98,8 @@ fn text_nodes_within(world: &World, entity: Entity) -> Vec<(Entity, &str)> {
 fn texts_within(world: &World, entity: Entity) -> Vec<String> {
     let mut texts: Vec<String> = Vec::new();
     for (_, text) in text_nodes_within(world, entity) {
-        if !texts.iter().any(|known| known == text) {
-            texts.push(text.to_owned());
+        if !texts.iter().any(|known| *known == text) {
+            texts.push(text.into_owned());
         }
     }
     texts
@@ -109,7 +107,7 @@ fn texts_within(world: &World, entity: Entity) -> Vec<String> {
 
 /// The texts whose own node leads back to `subject`; looking up any other only costs time.
 fn naming_texts(world: &World, subject: Entity) -> Vec<String> {
-    let leading: BTreeSet<&str> = text_nodes_within(world, subject)
+    let leading: BTreeSet<Cow<'_, str>> = text_nodes_within(world, subject)
         .into_iter()
         .filter(|(node, _)| *node == subject || widget::widget(world, *node) == subject)
         .map(|(_, text)| text)

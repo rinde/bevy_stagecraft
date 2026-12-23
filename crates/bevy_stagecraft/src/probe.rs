@@ -1,5 +1,7 @@
 //! Reading state out of the world, for checks.
 
+use alloc::borrow::Cow;
+
 use bevy::{
     camera::visibility::InheritedVisibility,
     ecs::{
@@ -12,7 +14,7 @@ use bevy::{
     },
     math::Vec2,
     picking::{hover::HoverMap, pointer::PointerId},
-    text::EditableText,
+    text::{EditableText, InlineBox, TextSpan},
     ui::{ComputedNode, widget::Text},
 };
 
@@ -55,9 +57,9 @@ impl<'w> Probe<'w> {
         hovered_entities(self.world)
     }
 
-    /// Whether some UI node shows exactly `text`: a text node, or a text input
-    /// holding it, that is not hidden and takes up room. Scrolled or clipped
-    /// away text counts.
+    /// Whether some UI node shows exactly `text`: a text node, with its spans or
+    /// its first part alone, or a text input holding it, that is not hidden and
+    /// takes up room. Scrolled or clipped away text counts.
     #[must_use]
     pub fn has_text(&self, text: &str) -> bool {
         self.holding(text)
@@ -78,7 +80,10 @@ impl<'w> Probe<'w> {
             holding.extend(
                 query
                     .iter_manual(self.world)
-                    .filter(|(_, shown)| shown.0 == text)
+                    .filter(|(entity, first)| {
+                        first.0 == text
+                            || node_text(self.world, *entity).is_some_and(|whole| whole == text)
+                    })
                     .map(|(entity, _)| entity),
             );
         }
@@ -122,6 +127,25 @@ pub(crate) fn unseen(world: &World, entity: Entity) -> Option<Unseen> {
         .get::<ComputedNode>(entity)
         .is_some_and(|node| node.size().cmple(Vec2::ZERO).any())
         .then_some(Unseen::NoRoom)
+}
+
+/// A text node's `Text` joined with its spans, in the order Bevy lays them out.
+pub(crate) fn node_text(world: &World, entity: Entity) -> Option<Cow<'_, str>> {
+    let mut text = Cow::Borrowed(world.get::<Text>(entity)?.0.as_str());
+    push_spans(world, entity, &mut text);
+    Some(text)
+}
+
+fn push_spans(world: &World, entity: Entity, text: &mut Cow<'_, str>) {
+    for child in world.get::<Children>(entity).into_iter().flatten() {
+        // Bevy lays out nothing below an inline box.
+        if world.get::<InlineBox>(*child).is_none()
+            && let Some(span) = world.get::<TextSpan>(*child)
+        {
+            text.to_mut().push_str(&span.0);
+            push_spans(world, *child, text);
+        }
+    }
 }
 
 pub(crate) fn hovered_entities(world: &World) -> Vec<Entity> {
@@ -171,8 +195,8 @@ pub(crate) fn describe_entity(world: &World, entity: Entity) -> String {
 }
 
 fn text_within(world: &World, entity: Entity) -> Option<String> {
-    if let Some(text) = world.get::<Text>(entity) {
-        return Some(text.0.clone());
+    if let Some(text) = node_text(world, entity) {
+        return Some(text.into_owned());
     }
     let children = world.get::<Children>(entity)?;
     children.iter().find_map(|child| text_within(world, *child))

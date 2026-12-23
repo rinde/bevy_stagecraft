@@ -2,7 +2,7 @@
 //! components Bevy's own widgets and `bevy_ui` keep.
 
 use crate::{
-    probe::{describe_entity, is_within, unseen},
+    probe::{describe_entity, is_within, node_text, unseen},
     targets::{Detail, Lookup, Target, locate_with, painted_topmost},
 };
 use bevy::{
@@ -174,8 +174,10 @@ fn collect_text(world: &World, entity: Entity, blocks: &mut Vec<String>) {
         // Room in the text, not text; Bevy lays out nothing below it.
         return;
     }
-    if let Some(text) = world.get::<Text>(entity) {
-        blocks.push(text.0.clone());
+    let text = node_text(world, entity);
+    let has_spans_read = text.is_some();
+    if let Some(text) = text {
+        blocks.push(text.into_owned());
     } else if let Some(editable) = world.get::<EditableText>(entity) {
         let value = editable.value().to_string();
         if !value.is_empty() {
@@ -189,7 +191,10 @@ fn collect_text(world: &World, entity: Entity, blocks: &mut Vec<String>) {
     }
     if let Some(children) = world.get::<Children>(entity) {
         for child in children {
-            collect_text(world, *child, blocks);
+            // `node_text` has read the spans already.
+            if !(has_spans_read && world.get::<TextSpan>(*child).is_some()) {
+                collect_text(world, *child, blocks);
+            }
         }
     }
 }

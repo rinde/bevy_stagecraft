@@ -2,6 +2,8 @@
 //!
 //! Match lists are in document order, never hash order, so `Target::Nth` counts as the UI reads.
 
+use alloc::borrow::Cow;
+
 use bevy::{
     ecs::{
         entity::Entity,
@@ -15,7 +17,7 @@ use bevy::{
 use super::{Detail, Lookup, Target, is_tooling};
 use crate::{
     check::{close_matches, component_id, label_of},
-    probe::describe_entity,
+    probe::{describe_entity, node_text},
 };
 
 const MESSAGE_PRECISION: f32 = 10.0;
@@ -40,7 +42,17 @@ pub(super) fn locate(world: &World, target: &Target, detail: Detail) -> Lookup {
 }
 
 fn matches(world: &World, target: &Target, detail: Detail) -> Matches {
-    match target {
+    matches_among(world, target, detail, &|_| true)
+}
+
+/// `among` narrows the matches before a `Text` prefers whole texts to first parts.
+fn matches_among(
+    world: &World,
+    target: &Target,
+    detail: Detail,
+    among: &dyn Fn(Entity) -> bool,
+) -> Matches {
+    let found = match target {
         Target::Screen(_) | Target::World(_) => {
             Matches::NotANode(format!("{target:?} is a position, not a widget"))
         }
@@ -52,9 +64,7 @@ fn matches(world: &World, target: &Target, detail: Detail) -> Matches {
             Ok(Err(message)) => Matches::Missing(message),
             Err(panicked) => Matches::NotANode(panicked),
         },
-        Target::Text(text) => Matches::Nodes(app_nodes(world, |entity| {
-            entity.get::<Text>().is_some_and(|shown| shown.0 == *text)
-        })),
+        Target::Text(text) => Matches::Nodes(showing(world, text, among)),
         Target::Name(name) => Matches::Nodes(app_nodes(world, |entity| {
             entity
                 .get::<Name>()
@@ -80,15 +90,9 @@ fn matches(world: &World, target: &Target, detail: Detail) -> Matches {
                 Matches::Nodes(nodes) => nodes,
                 other => return other,
             };
-            match matches(world, inner, detail) {
-                Matches::Nodes(nodes) => Matches::Nodes(
-                    nodes
-                        .into_iter()
-                        .filter(|node| outers.iter().any(|outer| is_below(world, *node, *outer)))
-                        .collect(),
-                ),
-                other => other,
-            }
+            matches_among(world, inner, detail, &|node| {
+                among(node) && outers.iter().any(|outer| is_below(world, node, *outer))
+            })
         }
         Target::Nth(index, inner) => match matches(world, inner, detail) {
             Matches::Nodes(nodes) => nodes.get(*index).map_or_else(
@@ -106,7 +110,27 @@ fn matches(world: &World, target: &Target, detail: Detail) -> Matches {
             ),
             other => other,
         },
+    };
+    match found {
+        Matches::Nodes(mut nodes) => {
+            nodes.retain(|node| among(*node));
+            Matches::Nodes(nodes)
+        }
+        other => other,
     }
+}
+
+/// The nodes whose whole text is `text`, else those whose first part is.
+fn showing(world: &World, text: &str, among: &dyn Fn(Entity) -> bool) -> Vec<Entity> {
+    let whole = app_nodes(world, |entity| {
+        among(entity.id()) && node_text(world, entity.id()).is_some_and(|shown| shown == text)
+    });
+    if !whole.is_empty() {
+        return whole;
+    }
+    app_nodes(world, |entity| {
+        among(entity.id()) && entity.get::<Text>().is_some_and(|first| first.0 == text)
+    })
 }
 
 fn missing(world: &World, target: &Target, detail: Detail) -> String {
@@ -170,7 +194,9 @@ fn is_below(world: &World, entity: Entity, ancestor: Entity) -> bool {
 fn nothing_matches(world: &World, target: &Target) -> String {
     match target {
         Target::Text(text) => {
-            let shown = app_values(world, |entity| entity.get::<Text>().map(|t| t.0.clone()));
+            let shown = app_values(world, |entity| {
+                node_text(world, entity.id()).map(Cow::into_owned)
+            });
             format!(
                 "no widget shows \"{text}\"{}",
                 did_you_mean_quoted(text, &shown)
