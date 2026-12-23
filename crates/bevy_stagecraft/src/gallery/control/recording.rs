@@ -9,6 +9,7 @@ use super::{
 use crate::{
     gallery::{
         GalleryReset,
+        pick::spelled,
         run::Run,
         state::{GalleryState, GalleryTab, Suggestions},
     },
@@ -133,6 +134,32 @@ pub(super) fn toggle_suggestion(state: &mut GalleryState, checkpoint: Option<usi
                 suggested(ticked, all)
             )
         }
+        Err(error @ SessionError::Edited { .. }) => by_hand(suggestions, checkpoint, index, &error),
         Err(error) => format!("Cannot save the checks: {error}"),
     };
+}
+
+fn by_hand(
+    suggestions: &Suggestions,
+    checkpoint: Option<usize>,
+    index: usize,
+    error: &SessionError,
+) -> String {
+    let entry = checkpoint.map_or_else(
+        || suggestions.entries().nth(index),
+        |checkpoint| suggestions.checkpoint_entries(checkpoint).nth(index),
+    );
+    let Some((check, ticked)) = entry else {
+        return error.to_string();
+    };
+    let check = spelled(check);
+    let (line, list) = match checkpoint {
+        Some(_) => (format!("Check({check})"), "steps"),
+        None => (check, "expect"),
+    };
+    if ticked {
+        format!("Check not added: {error}. Paste into `{list}`: {line}")
+    } else {
+        format!("Check not removed: {error}. Delete from `{list}`: {line}")
+    }
 }

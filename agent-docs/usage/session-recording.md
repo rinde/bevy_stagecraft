@@ -139,6 +139,11 @@ in the Scenarios window when **Stop recording** is pressed, all ticked;
 clicking one unticks it (or ticks it again) and rewrites the file with the
 ticked ones as its `expect`.
 
+A file you edited since it was written is not rewritten. The status line says
+so and shows the check as RON, to paste in or delete by hand. From code,
+`save_expect` and `save_checks` return `SessionError::Edited`. A file that is
+gone is written again.
+
 A `NoiseFilter` leaves out what moves without meaning: by default every type
 of Bevy's own crates (`bevy_*`: layout such as `ComputedNode`, `Transform`
 and `GlobalTransform`, picking, rendering, input, time) and of this crate.

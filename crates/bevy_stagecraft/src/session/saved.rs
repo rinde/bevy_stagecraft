@@ -2,6 +2,7 @@
 
 use std::{
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
 };
 
@@ -29,6 +30,7 @@ pub struct SavedSession {
     /// The steps without any checkpoint's checks, which [`Self::save_checks`] puts back.
     pub(super) recorded: Vec<Step>,
     pub(super) setup_files: SetupFiles,
+    pub(super) written: Option<String>,
 }
 
 impl SavedSession {
@@ -42,30 +44,59 @@ impl SavedSession {
     pub fn save(&self) -> Result<(), SessionError> {
         let dir = self.path.parent().unwrap_or_else(|| Path::new(""));
         self.setup_files.restore(dir).map_err(SessionError::new)?;
-        write_script(&self.path, &self.script)
+        write_text(&self.path, &file_text(&self.script)?)
     }
 
-    /// The checkpoints' checks stay as they are.
+    /// The checkpoints' checks stay as they are. A file that was edited is left as it is.
     /// # Errors
     ///
-    /// [`SessionError`] when the script or file cannot be written.
+    /// [`SessionError::Edited`] for an edited file, and [`SessionError`] when the script or file
+    /// cannot be read or written.
     pub fn save_expect(&mut self, expect: Vec<Check>) -> Result<(), SessionError> {
+        let before = file_text(&self.script)?;
         self.script.expect = expect;
-        self.save()
+        self.rewrite(&before)
     }
 
-    /// A checkpoint with no entry in `at_checkpoints` gets no checks.
+    /// A checkpoint with no entry in `at_checkpoints` gets no checks. A file that was edited is
+    /// left as it is.
     /// # Errors
     ///
-    /// [`SessionError`] when the script or file cannot be written.
+    /// [`SessionError::Edited`] for an edited file, and [`SessionError`] when the script or file
+    /// cannot be read or written.
     pub fn save_checks(
         &mut self,
         at_checkpoints: &[Vec<Check>],
         expect: Vec<Check>,
     ) -> Result<(), SessionError> {
+        let before = file_text(&self.script)?;
         self.script.steps = with_checks(&self.recorded, &self.checkpoints, at_checkpoints);
         self.script.expect = expect;
-        self.save()
+        self.rewrite(&before)
+    }
+
+    /// `before` is what [`Self::save`] would have written, which covers a save since `written`.
+    fn rewrite(&mut self, before: &str) -> Result<(), SessionError> {
+        match fs::read(&self.path) {
+            Ok(found)
+                if found != before.as_bytes()
+                    && self.written.as_deref().map(str::as_bytes) != Some(&found) =>
+            {
+                return Err(SessionError::Edited {
+                    path: self.path.clone(),
+                });
+            }
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                return Err(SessionError::new(format!(
+                    "cannot read {}: {error}",
+                    self.path.display()
+                )));
+            }
+            Ok(_) | Err(_) => {}
+        }
+        self.save()?;
+        self.written = Some(file_text(&self.script)?);
+        Ok(())
     }
 }
 
@@ -98,13 +129,17 @@ pub(super) fn with_checks(
     out
 }
 
-fn write_script(path: &Path, script: &Script) -> Result<(), SessionError> {
+pub(super) fn file_text(script: &Script) -> Result<String, SessionError> {
     let ron = script
         .to_ron()
         .map_err(|error| SessionError::new(error.to_string()))?;
+    Ok(format!("{HEADER}{ron}\n"))
+}
+
+fn write_text(path: &Path, text: &str) -> Result<(), SessionError> {
     path.parent()
         .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(path, format!("{HEADER}{ron}\n")))
+        .and_then(|()| fs::write(path, text))
         .map_err(|error| SessionError::new(format!("cannot write {}: {error}", path.display())))
 }
 
