@@ -227,8 +227,20 @@ pub(crate) enum Lookup {
     NotANode(String),
 }
 
+/// Whether the caller shows the message of a miss, which costs far more than the miss itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Detail {
+    Full,
+    /// A miss that is only waited on has an empty message.
+    Omitted,
+}
+
 pub(crate) fn locate(world: &World, target: &Target) -> Lookup {
-    locate::locate(world, target)
+    locate_with(world, target, Detail::Full)
+}
+
+pub(crate) fn locate_with(world: &World, target: &Target, detail: Detail) -> Lookup {
+    locate::locate(world, target, detail)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,8 +260,9 @@ pub(crate) fn actionable(
     world: &World,
     target: &Target,
     action: Action,
+    detail: Detail,
 ) -> Result<ResolvedTarget, NotActionable> {
-    actionable::actionable(world, target, action)
+    actionable::actionable(world, target, action, detail)
 }
 
 pub(crate) fn pressable(
@@ -313,12 +326,16 @@ pub(crate) fn is_tooling(world: &World, entity: Entity) -> bool {
 ///
 /// Why the target cannot be found now: no match, several matches, or not a laid-out UI node.
 pub fn resolve(world: &World, target: &Target) -> Result<ResolvedTarget, String> {
-    find(world, target)
+    find(world, target, Detail::Full)
         .map_err(|(NotActionable::Yet(message) | NotActionable::Never(message))| message)
 }
 
-pub(crate) fn find(world: &World, target: &Target) -> Result<ResolvedTarget, NotActionable> {
-    actionable::find(world, target)
+pub(crate) fn find(
+    world: &World,
+    target: &Target,
+    detail: Detail,
+) -> Result<ResolvedTarget, NotActionable> {
+    actionable::find(world, target, detail)
 }
 
 /// The entity `target` names, which need not be a UI node: a bare entity holding a component

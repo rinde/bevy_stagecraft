@@ -13,6 +13,7 @@ use bevy::{
         world::World,
     },
     math::{Vec2, Vec3},
+    platform::collections::{HashMap, HashSet},
     reflect::{
         Access, GetPath, NamedField, ParsedPath, PartialReflect, Reflect, ReflectFromReflect,
         TypeInfo, TypePathTable, TypeRegistration, TypeRegistry, UnnamedField,
@@ -559,9 +560,68 @@ pub(super) fn count(world: &World, types: &[&TypeRegistration]) -> usize {
         .count()
 }
 
+/// What [`count`] says for each `wanted` component alone, in one pass over the world.
+pub(super) fn counts(world: &World, wanted: &HashSet<ComponentId>) -> HashMap<ComponentId, usize> {
+    let disabling: Vec<ComponentId> = world
+        .get_resource::<DefaultQueryFilters>()
+        .map_or_default(|filters| filters.disabling_ids().collect());
+    let mut counts = HashMap::default();
+    for archetype in world.archetypes().iter() {
+        let here: Vec<ComponentId> = archetype
+            .components()
+            .iter()
+            .copied()
+            .filter(|id| wanted.contains(id))
+            .collect();
+        if here.is_empty() || disabling.iter().any(|id| archetype.contains(*id)) {
+            continue;
+        }
+        let tested = archetype
+            .entities()
+            .iter()
+            .map(ArchetypeEntity::id)
+            .filter(|entity| !is_tooling(world, *entity))
+            .count();
+        for id in here {
+            *counts.entry(id).or_default() += tested;
+        }
+    }
+    counts
+}
+
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::{component::Component, entity_disabling::Disabled, hierarchy::ChildOf};
+
     use super::*;
+    use crate::NotUnderTest;
+
+    #[derive(Component)]
+    struct Marker;
+
+    #[derive(Component)]
+    #[component(storage = "SparseSet")]
+    struct Sparse;
+
+    #[test]
+    fn counting_several_components_at_once_leaves_out_the_tooling_and_the_disabled() {
+        let mut world = World::new();
+        world.register_disabling_component::<Disabled>();
+        world.spawn(Marker);
+        world.spawn((Marker, Sparse));
+        world.spawn((Marker, Sparse, Disabled));
+        let tooling = world.spawn((Marker, NotUnderTest)).id();
+        world.spawn((Sparse, ChildOf(tooling)));
+        let wanted = [
+            world.component_id::<Marker>(),
+            world.component_id::<Disabled>(),
+        ];
+        let counted = counts(&world, &wanted.into_iter().flatten().collect());
+        let of = |id: Option<ComponentId>| id.and_then(|id| counted.get(&id).copied());
+        assert_eq!(of(world.component_id::<Marker>()), Some(2));
+        assert_eq!(of(world.component_id::<Sparse>()), None, "not asked for");
+        assert_eq!(of(world.component_id::<Disabled>()).unwrap_or(0), 0);
+    }
 
     #[test]
     fn close_names_come_closest_first_and_leave_out_distant_ones() {

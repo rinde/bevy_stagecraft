@@ -14,7 +14,7 @@ use super::{
     reading::{Read, Reading},
     reflect,
 };
-use crate::targets::Target;
+use crate::targets::{Detail, Target};
 
 /// What a `Capture` step reads from the world, named for later comparison.
 ///
@@ -121,7 +121,7 @@ impl Measure {
     pub(crate) fn read(&self, world: &World) -> Result<CapturedValue, String> {
         let types = reflect::app_types(world)?;
         let types = types.read();
-        match Reading::from(self).read(world, &types)?? {
+        match Reading::from(self).read(world, &types, Detail::Full)?? {
             Read::Count(count) => Ok(CapturedValue::new(count.to_string(), "usize".into())),
             Read::Field {
                 root,

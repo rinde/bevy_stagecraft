@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     extension::{AppCheckValue, AppField, AppVariant, Extension, app_target_at, app_type},
-    targets::{Lookup, Target, WidgetRole, is_tooling, locate},
+    targets::{Detail, Lookup, Target, WidgetRole, is_tooling, locate},
 };
 
 const SCREEN_PRECISION: f32 = 10.0;
@@ -80,21 +80,43 @@ fn center_of(world: &World, entity: Entity) -> Option<Vec2> {
     Some((center * SCREEN_PRECISION).round() / SCREEN_PRECISION)
 }
 
-fn texts_within(world: &World, entity: Entity) -> Vec<String> {
+fn text_nodes_within(world: &World, entity: Entity) -> Vec<(Entity, &str)> {
     let mut texts = Vec::new();
     let mut stack = vec![entity];
     while let Some(current) = stack.pop() {
         if let Some(text) = world.get::<Text>(current)
             && !text.0.is_empty()
-            && !texts.contains(&text.0)
         {
-            texts.push(text.0.clone());
+            texts.push((current, text.0.as_str()));
         }
         if let Some(children) = world.get::<bevy::ecs::hierarchy::Children>(current) {
             stack.extend(children.iter().rev());
         }
     }
     texts
+}
+
+fn texts_within(world: &World, entity: Entity) -> Vec<String> {
+    let mut texts: Vec<String> = Vec::new();
+    for (_, text) in text_nodes_within(world, entity) {
+        if !texts.iter().any(|known| known == text) {
+            texts.push(text.to_owned());
+        }
+    }
+    texts
+}
+
+/// The texts whose own node leads back to `subject`; looking up any other only costs time.
+fn naming_texts(world: &World, subject: Entity) -> Vec<String> {
+    let leading: BTreeSet<&str> = text_nodes_within(world, subject)
+        .into_iter()
+        .filter(|(node, _)| *node == subject || widget::widget(world, *node) == subject)
+        .map(|(_, text)| text)
+        .collect();
+    texts_within(world, subject)
+        .into_iter()
+        .filter(|text| leading.contains(text.as_str()))
+        .collect()
 }
 
 /// The targets that name `subject`, sturdiest first. The first four kinds are
@@ -116,7 +138,7 @@ pub fn target_alternatives(
         let candidates = marker_targets(world, subject)
             .into_iter()
             .chain(role_target(world, subject))
-            .chain(texts_within(world, subject).into_iter().map(Target::text))
+            .chain(naming_texts(world, subject).into_iter().map(Target::text))
             .chain(
                 world
                     .get::<Name>(subject)
@@ -186,7 +208,7 @@ pub fn checks_that_hold(
     filter: &NoiseFilter,
 ) -> Vec<Check> {
     let mut candidates = Vec::new();
-    if matches!(widget::node(world, target), Lookup::Found(_)) {
+    if matches!(widget::node(world, target, Detail::Full), Lookup::Found(_)) {
         let text = widget::text_of(world, subject);
         if !text.is_empty() {
             candidates.push(if *target == Target::text(text.clone()) {
@@ -236,7 +258,7 @@ fn component_checks(
     target: &Target,
     filter: &NoiseFilter,
 ) -> Vec<Check> {
-    let Lookup::Found(start) = widget::node(world, target) else {
+    let Lookup::Found(start) = widget::node(world, target, Detail::Full) else {
         return Vec::new();
     };
     let Some(registry) = world.get_resource::<AppTypeRegistry>() else {

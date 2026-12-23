@@ -12,7 +12,7 @@ use bevy::{
     ui::{ComputedNode, UiGlobalTransform, widget::Text},
 };
 
-use super::{Lookup, Target, is_tooling, resolve};
+use super::{Detail, Lookup, Target, is_tooling, resolve};
 use crate::{
     check::{close_matches, component_id, label_of},
     probe::describe_entity,
@@ -27,11 +27,11 @@ enum Matches {
     NotANode(String),
 }
 
-pub(super) fn locate(world: &World, target: &Target) -> Lookup {
-    match matches(world, target) {
+pub(super) fn locate(world: &World, target: &Target, detail: Detail) -> Lookup {
+    match matches(world, target, detail) {
         Matches::Nodes(nodes) => match nodes.as_slice() {
             [one] => Lookup::Found(*one),
-            [] => Lookup::Missing(nothing_matches(world, target)),
+            [] => Lookup::Missing(missing(world, target, detail)),
             several => Lookup::Ambiguous(ambiguous(world, target, several)),
         },
         Matches::Missing(message) => Lookup::Missing(message),
@@ -39,7 +39,7 @@ pub(super) fn locate(world: &World, target: &Target) -> Lookup {
     }
 }
 
-fn matches(world: &World, target: &Target) -> Matches {
+fn matches(world: &World, target: &Target, detail: Detail) -> Matches {
     match target {
         Target::Screen(_) | Target::World(_) => {
             Matches::NotANode(format!("{target:?} is a position, not a widget"))
@@ -72,14 +72,14 @@ fn matches(world: &World, target: &Target) -> Matches {
             Err(message) => Matches::NotANode(message),
         },
         Target::Within(outer, inner) => {
-            let outers = match matches(world, outer) {
+            let outers = match matches(world, outer, detail) {
                 Matches::Nodes(nodes) if nodes.is_empty() => {
-                    return Matches::Missing(nothing_matches(world, outer));
+                    return Matches::Missing(missing(world, outer, detail));
                 }
                 Matches::Nodes(nodes) => nodes,
                 other => return other,
             };
-            match matches(world, inner) {
+            match matches(world, inner, detail) {
                 Matches::Nodes(nodes) => Matches::Nodes(
                     nodes
                         .into_iter()
@@ -89,11 +89,11 @@ fn matches(world: &World, target: &Target) -> Matches {
                 other => other,
             }
         }
-        Target::Nth(index, inner) => match matches(world, inner) {
+        Target::Nth(index, inner) => match matches(world, inner, detail) {
             Matches::Nodes(nodes) => nodes.get(*index).map_or_else(
                 || {
                     Matches::Missing(if nodes.is_empty() {
-                        nothing_matches(world, inner)
+                        missing(world, inner, detail)
                     } else {
                         format!(
                             "{target:?} counts from 0, but only {} match {inner:?}",
@@ -105,6 +105,13 @@ fn matches(world: &World, target: &Target) -> Matches {
             ),
             other => other,
         },
+    }
+}
+
+fn missing(world: &World, target: &Target, detail: Detail) -> String {
+    match detail {
+        Detail::Full => nothing_matches(world, target),
+        Detail::Omitted => String::new(),
     }
 }
 
@@ -193,7 +200,7 @@ fn nothing_matches(world: &World, target: &Target) -> String {
         }
         Target::Role { role, label: None } => format!("there is no {role:?}"),
         Target::Component(name) => format!("no entity has a `{name}`"),
-        Target::Within(outer, inner) => match matches(world, inner) {
+        Target::Within(outer, inner) => match matches(world, inner, Detail::Full) {
             Matches::Nodes(nodes) if !nodes.is_empty() => format!(
                 "{inner:?} matches {}, but none below {outer:?}",
                 count_of(nodes.len())

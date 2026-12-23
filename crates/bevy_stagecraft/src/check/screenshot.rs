@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Check, Verdict, widget};
 use crate::player::Outcome;
-use crate::targets::{Lookup, Target, require_ui_node};
+use crate::targets::{Detail, Lookup, Target, require_ui_node};
 
 pub(crate) const UPDATE_ENV: &str = "RIN_UPDATE_SNAPSHOTS";
 pub(crate) const DEFAULT_COLOR_TOLERANCE: u8 = 2;
@@ -653,7 +653,7 @@ fn judge(
     }
     let cropped;
     let actual = if let Some(target) = of {
-        let node = match widget::node(world, target) {
+        let node = match widget::node(world, target, Detail::Full) {
             Lookup::Found(node) => node,
             Lookup::Missing(message) => return (Judgement::Fails(message), None),
             Lookup::Ambiguous(message) | Lookup::NotANode(message) => {

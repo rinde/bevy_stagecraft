@@ -3,7 +3,7 @@
 
 use crate::{
     probe::{describe_entity, is_within},
-    targets::{Lookup, Target, locate, painted_topmost},
+    targets::{Detail, Lookup, Target, locate_with, painted_topmost},
 };
 use bevy::{
     camera::visibility::InheritedVisibility,
@@ -48,8 +48,8 @@ impl WidgetState {
     }
 }
 
-pub(super) fn node(world: &World, target: &Target) -> Lookup {
-    locate(world, target)
+pub(super) fn node(world: &World, target: &Target, detail: Detail) -> Lookup {
+    locate_with(world, target, detail)
 }
 
 pub(super) fn widget(world: &World, node: Entity) -> Entity {
