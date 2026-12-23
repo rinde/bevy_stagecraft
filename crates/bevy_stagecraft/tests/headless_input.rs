@@ -474,6 +474,21 @@ fn keys_send_the_characters_of_a_us_keyboard_in_uppercase_while_shift_is_held() 
 }
 
 #[test]
+fn shift_pressed_or_released_in_the_same_frame_as_a_key_sets_its_case() {
+    let mut app = ui_app();
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.press_key(KeyCode::ShiftLeft);
+    input.tap_key(KeyCode::KeyA);
+    input.release_key(KeyCode::ShiftLeft);
+    input.tap_key(KeyCode::KeyA);
+    let a = |text: &str| Key::Character(text.into());
+    assert_eq!(
+        logical_keys_sent(&mut app),
+        [Key::Shift, a("A"), a("A"), Key::Shift, a("a"), a("a")]
+    );
+}
+
+#[test]
 fn the_cursor_position_is_readable_from_the_primary_window() {
     let mut app = ui_app();
     app.world_mut()
