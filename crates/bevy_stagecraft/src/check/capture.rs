@@ -10,7 +10,9 @@ use bevy::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    CapturedValue, Problem, Role, Unit, field_registration, find_type, join_path, reflect, root_of,
+    CapturedValue, Problem, Unit, join_path,
+    reading::{Read, Reading},
+    reflect,
 };
 use crate::targets::Target;
 
@@ -108,90 +110,31 @@ impl Measure {
     }
 
     pub(crate) fn shape_problem(&self) -> Result<(), Problem> {
-        match self {
-            Self::Count { with } if with.is_empty() => Err(Problem::Other(
-                "a count needs at least one component".into(),
-            )),
-            _ => Ok(()),
-        }
+        Reading::from(self).shape_problem()
     }
 
     pub(crate) fn problem(&self, types: &TypeRegistry) -> Result<(), Problem> {
         self.shape_problem()?;
-        match self {
-            Self::Count { with } => with
-                .iter()
-                .try_for_each(|name| find_type(types, name, Role::Counted).map(|_| ())),
-            Self::Resource { path, unit } => {
-                let field = field_registration(types, path, Role::Resource)?;
-                if unit.is_logical() {
-                    reflect::check_logical(field)?;
-                }
-                Ok(())
-            }
-            Self::Component { path, unit, .. } => {
-                let field = field_registration(types, path, Role::Component)?;
-                if unit.is_logical() {
-                    reflect::check_logical(field)?;
-                }
-                Ok(())
-            }
-        }
+        Reading::from(self).field_type(types).map(|_| ())
     }
 
     pub(crate) fn read(&self, world: &World) -> Result<CapturedValue, String> {
         let types = reflect::app_types(world)?;
         let types = types.read();
-        match self {
-            Self::Count { with } => {
-                let mut registrations = Vec::with_capacity(with.len());
-                for name in with {
-                    registrations.push(
-                        find_type(&types, name, Role::Counted)
-                            .map_err(|problem| problem.message())?,
-                    );
-                }
-                if registrations.is_empty() {
-                    return Err("a count needs at least one component".into());
-                }
-                Ok(CapturedValue::new(
-                    reflect::count(world, &registrations).to_string(),
-                    "usize".into(),
-                ))
-            }
-            Self::Resource { path, unit } => {
-                let (root, field) = root_of(world, &types, None, path)??;
-                reflect::capture_field(world, &types, root, path, field, *unit)
-            }
-            Self::Component { target, path, unit } => {
-                let (root, field) = root_of(world, &types, Some(target), path)??;
-                reflect::capture_field(world, &types, root, path, field, *unit)
-            }
+        match Reading::from(self).read(world, &types)?? {
+            Read::Count(count) => Ok(CapturedValue::new(count.to_string(), "usize".into())),
+            Read::Field {
+                root,
+                path,
+                field,
+                unit,
+            } => reflect::capture_field(world, &types, root, path, field, unit),
         }
     }
 }
 
 impl fmt::Display for Measure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Count { with } => {
-                let names: Vec<String> = with.iter().map(|name| format!("`{name}`")).collect();
-                write!(f, "count of {}", names.join(" and "))
-            }
-            Self::Resource { path, unit } => {
-                if unit.is_logical() {
-                    write!(f, "logical `{path}`")
-                } else {
-                    write!(f, "`{path}`")
-                }
-            }
-            Self::Component { target, path, unit } => {
-                if unit.is_logical() {
-                    write!(f, "logical `{path}` of {target:?}")
-                } else {
-                    write!(f, "`{path}` of {target:?}")
-                }
-            }
-        }
+        fmt::Display::fmt(&Reading::from(self), f)
     }
 }

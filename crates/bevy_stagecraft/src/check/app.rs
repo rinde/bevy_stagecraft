@@ -112,14 +112,7 @@ impl fmt::Debug for ReflectAppCheck {
 impl AppValue<CheckPoint> {
     /// The outer error means the check cannot run at all.
     pub(super) fn run(&self, probe: Probe<'_>) -> Result<CheckResult, String> {
-        let typed = self.typed_in(probe.world())?;
-        let (value, data) = typed
-            .typed_parts()
-            .ok_or_else(|| format!("the app check `{self}` has no type"))?;
-        let check = data
-            .get(value)
-            .ok_or_else(|| format!("`{self}` is not an `AppCheck`"))?;
-        Ok(check.run(&probe))
+        self.typed_in(probe.world(), |check, _| check.run(&probe))
     }
 }
 

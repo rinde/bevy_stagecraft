@@ -4,6 +4,7 @@
 mod app;
 mod capture;
 pub mod pick;
+mod reading;
 mod reflect;
 pub mod screenshot;
 pub mod suggest;
@@ -35,7 +36,9 @@ pub use self::{
     value::{Comparison, TextMatch, Unit, Value},
 };
 use self::{
+    reading::{Read, Reading},
     reflect::{Reflected, Role, find_type},
+    suggest::widget_parts,
     value::{Comparable, Counted},
     widget::WidgetState,
 };
@@ -543,16 +546,62 @@ impl Check {
         Self::Within(frames, Box::new(check.into()))
     }
 
+    const fn children(&self) -> &[Self] {
+        match self {
+            Self::Not(inner) | Self::Within(_, inner) => core::slice::from_ref(&**inner),
+            Self::All(checks) | Self::Any(checks) => checks.as_slice(),
+            Self::App(_)
+            | Self::Shows(_)
+            | Self::Hovered(_)
+            | Self::Count { .. }
+            | Self::Resource { .. }
+            | Self::Component { .. }
+            | Self::InState { .. }
+            | Self::Disabled(_)
+            | Self::Checked(_)
+            | Self::Selected(_)
+            | Self::Pressed(_)
+            | Self::Focused(_)
+            | Self::Visible(_)
+            | Self::OnTop(_)
+            | Self::Exists(_)
+            | Self::TextOf(..)
+            | Self::Tree { .. }
+            | Self::Screenshot { .. } => &[],
+        }
+    }
+
+    const fn children_mut(&mut self) -> &mut [Self] {
+        match self {
+            Self::Not(inner) | Self::Within(_, inner) => core::slice::from_mut(&mut **inner),
+            Self::All(checks) | Self::Any(checks) => checks.as_mut_slice(),
+            Self::App(_)
+            | Self::Shows(_)
+            | Self::Hovered(_)
+            | Self::Count { .. }
+            | Self::Resource { .. }
+            | Self::Component { .. }
+            | Self::InState { .. }
+            | Self::Disabled(_)
+            | Self::Checked(_)
+            | Self::Selected(_)
+            | Self::Pressed(_)
+            | Self::Focused(_)
+            | Self::Visible(_)
+            | Self::OnTop(_)
+            | Self::Exists(_)
+            | Self::TextOf(..)
+            | Self::Tree { .. }
+            | Self::Screenshot { .. } => &mut [],
+        }
+    }
+
     pub(crate) fn parts(&self) -> Vec<&Self> {
         let mut parts = Vec::new();
         let mut stack = vec![self];
         while let Some(check) = stack.pop() {
             parts.push(check);
-            match check {
-                Self::Not(inner) | Self::Within(_, inner) => stack.push(inner),
-                Self::All(checks) | Self::Any(checks) => stack.extend(checks.iter().rev()),
-                _ => {}
-            }
+            stack.extend(check.children().iter().rev());
         }
         parts
     }
@@ -565,7 +614,24 @@ impl Check {
                     is.captured_names()
                 }
                 Self::InState { value, .. } => value.captured_name().into_iter().collect(),
-                _ => Vec::new(),
+                Self::App(_)
+                | Self::Shows(_)
+                | Self::Hovered(_)
+                | Self::Disabled(_)
+                | Self::Checked(_)
+                | Self::Selected(_)
+                | Self::Pressed(_)
+                | Self::Focused(_)
+                | Self::Visible(_)
+                | Self::OnTop(_)
+                | Self::Exists(_)
+                | Self::TextOf(..)
+                | Self::Tree { .. }
+                | Self::Screenshot { .. }
+                | Self::Not(_)
+                | Self::All(_)
+                | Self::Any(_)
+                | Self::Within(..) => Vec::new(),
             })
             .collect()
     }
@@ -585,77 +651,150 @@ impl Check {
             | Self::TextOf(target, _)
             | Self::Tree { of: target, .. } => Some(target),
             Self::Screenshot { of, .. } => of.as_mut(),
-            _ => None,
+            Self::App(_)
+            | Self::Shows(_)
+            | Self::Count { .. }
+            | Self::Resource { .. }
+            | Self::InState { .. }
+            | Self::Not(_)
+            | Self::All(_)
+            | Self::Any(_)
+            | Self::Within(..) => None,
         }
     }
 
     pub(crate) fn type_app_values(&mut self, types: &TypeRegistry) -> Result<(), Problem> {
+        if let Self::App(value) = self {
+            return value.type_against(types);
+        }
+        if let Some(target) = self.target_mut() {
+            return target.type_against(types);
+        }
+        self.children_mut()
+            .iter_mut()
+            .try_for_each(|check| check.type_app_values(types))
+    }
+
+    /// The count or field this check compares, and with what.
+    fn reading(&self) -> Option<(Reading<'_>, &Comparison)> {
         match self {
-            Self::App(value) => value.type_against(types),
-            Self::Not(inner) | Self::Within(_, inner) => inner.type_app_values(types),
-            Self::All(checks) | Self::Any(checks) => checks
-                .iter_mut()
-                .try_for_each(|check| check.type_app_values(types)),
-            leaf => leaf
-                .target_mut()
-                .map_or(Ok(()), |target| target.type_against(types)),
+            Self::Count { with, is } => Some((Reading::Count { with }, is)),
+            Self::Resource { path, unit, is } => {
+                Some((Reading::Resource { path, unit: *unit }, is))
+            }
+            Self::Component {
+                target,
+                path,
+                unit,
+                is,
+            } => Some((
+                Reading::Component {
+                    target,
+                    path,
+                    unit: *unit,
+                },
+                is,
+            )),
+            Self::App(_)
+            | Self::Shows(_)
+            | Self::Hovered(_)
+            | Self::InState { .. }
+            | Self::Disabled(_)
+            | Self::Checked(_)
+            | Self::Selected(_)
+            | Self::Pressed(_)
+            | Self::Focused(_)
+            | Self::Visible(_)
+            | Self::OnTop(_)
+            | Self::Exists(_)
+            | Self::TextOf(..)
+            | Self::Tree { .. }
+            | Self::Screenshot { .. }
+            | Self::Not(_)
+            | Self::All(_)
+            | Self::Any(_)
+            | Self::Within(..) => None,
         }
     }
 
     pub(crate) fn problem(&self, types: &TypeRegistry) -> Result<(), Problem> {
         match self {
-            Self::Count { with, .. } => {
+            Self::Count { .. } | Self::Resource { .. } | Self::Component { .. } => {
                 self.shape_problem()?;
-                for name in with {
-                    find_type(types, name, Role::Counted)?;
-                }
-                Ok(())
-            }
-            Self::Resource { path, is, unit } => {
-                let field = field_registration(types, path, Role::Resource)?;
-                if unit.is_logical() {
-                    reflect::check_logical(field)?;
-                }
-                reflect::check_comparison(types, field, is)
-            }
-            Self::Component { path, is, unit, .. } => {
-                let field = field_registration(types, path, Role::Component)?;
-                if unit.is_logical() {
-                    reflect::check_logical(field)?;
-                }
-                reflect::check_comparison(types, field, is)
+                let Some((reading, is)) = self.reading() else {
+                    return Ok(());
+                };
+                reading
+                    .field_type(types)?
+                    .map_or(Ok(()), |field| reflect::check_comparison(types, field, is))
             }
             Self::InState { state, value } => {
                 let registration = find_type(types, state, Role::State)?;
                 reflect::read_value(types, registration, value).map(|_| ())
             }
-            _ => self.shape_problem(),
+            Self::App(_)
+            | Self::Shows(_)
+            | Self::Hovered(_)
+            | Self::Disabled(_)
+            | Self::Checked(_)
+            | Self::Selected(_)
+            | Self::Pressed(_)
+            | Self::Focused(_)
+            | Self::Visible(_)
+            | Self::OnTop(_)
+            | Self::Exists(_)
+            | Self::TextOf(..)
+            | Self::Tree { .. }
+            | Self::Screenshot { .. }
+            | Self::Not(_)
+            | Self::All(_)
+            | Self::Any(_)
+            | Self::Within(..) => self.shape_problem(),
         }
     }
 
     pub(crate) fn shape_problem(&self) -> Result<(), Problem> {
         match self {
-            Self::Count { with, .. } if with.is_empty() => Err(Problem::Other(
-                "a count needs at least one component".into(),
-            )),
-            Self::Count { is, .. } => reflect::check_count(is),
+            Self::Count { with, is } => {
+                Reading::Count { with }.shape_problem()?;
+                reflect::check_count(is)
+            }
             Self::Tree { matches, .. } => tree::parse(matches).map(|_| ()).map_err(Problem::Other),
             Self::Screenshot {
                 name, tolerance, ..
             } => screenshot::name_problem(name)
                 .or_else(|| tolerance.problem())
                 .map_or(Ok(()), |message| Err(Problem::Other(message))),
-            _ => Ok(()),
+            Self::App(_)
+            | Self::Shows(_)
+            | Self::Hovered(_)
+            | Self::Resource { .. }
+            | Self::Component { .. }
+            | Self::InState { .. }
+            | Self::Disabled(_)
+            | Self::Checked(_)
+            | Self::Selected(_)
+            | Self::Pressed(_)
+            | Self::Focused(_)
+            | Self::Visible(_)
+            | Self::OnTop(_)
+            | Self::Exists(_)
+            | Self::TextOf(..)
+            | Self::Not(_)
+            | Self::All(_)
+            | Self::Any(_)
+            | Self::Within(..) => Ok(()),
         }
     }
 
     /// A field's bounds compare only as its own type, so unlike [`Self::shape_problem`] this
     /// needs the registry.
     pub(crate) fn bounds_problem(&self, types: &TypeRegistry) -> Result<(), String> {
-        let (path, is, role) = match self {
-            Self::Resource { path, is, .. } => (path, is, Role::Resource),
-            Self::Component { path, is, .. } => (path, is, Role::Component),
-            _ => return Ok(()),
+        let Some((reading, is)) = self.reading() else {
+            return Ok(());
+        };
+        let Some((path, role)) = reading.field_path() else {
+            return Ok(());
         };
         field_registration(types, path, role).map_or(Ok(()), |field| {
             reflect::check_bounds(types, field, is).map_err(|problem| problem.message())
@@ -778,14 +917,17 @@ impl Check {
                 let types = reflect::app_types(world)?;
                 self.evaluate_reflected(world, &types.read(), captures)
             }
-            Self::Disabled(target) => widget_state(world, target, WidgetState::Disabled),
-            Self::Checked(target) => widget_state(world, target, WidgetState::Checked),
-            Self::Selected(target) => widget_state(world, target, WidgetState::Selected),
-            Self::Pressed(target) => widget_state(world, target, WidgetState::Pressed),
-            Self::Focused(target) => widget_state(world, target, WidgetState::Focused),
-            Self::Visible(target) => widget_state(world, target, WidgetState::Visible),
-            Self::OnTop(target) => widget_state(world, target, WidgetState::OnTop),
-            Self::Exists(target) => widget_state(world, target, WidgetState::Exists),
+            Self::Disabled(_)
+            | Self::Checked(_)
+            | Self::Selected(_)
+            | Self::Pressed(_)
+            | Self::Focused(_)
+            | Self::Visible(_)
+            | Self::OnTop(_)
+            | Self::Exists(_) => widget_parts(self).map_or_else(
+                || Err("this check is not about a widget's state".into()),
+                |(state, target)| widget_state(world, target, state),
+            ),
             Self::TextOf(target, matching) => {
                 let node = match widget::node(world, target) {
                     Lookup::Found(node) => node,
@@ -828,72 +970,47 @@ impl Check {
         types: &TypeRegistry,
         captures: &CapturedValues,
     ) -> Result<CheckResult, String> {
-        match self {
-            Self::Count { with, is } => {
-                let mut registrations = Vec::with_capacity(with.len());
-                for name in with {
-                    registrations.push(
-                        find_type(types, name, Role::Counted)
-                            .map_err(|problem| problem.message())?,
-                    );
-                }
-                if registrations.is_empty() {
-                    return Err("a count needs at least one component".into());
-                }
-                let count = reflect::count(world, &registrations);
-                let is = self.resolve_is(is, captures)?;
+        if let Self::InState { state, value } = self {
+            let value = value
+                .resolve(captures)
+                .map_err(|message| format!("{}: {message}", self.subject()))?;
+            let registration =
+                find_type(types, state, Role::State).map_err(|problem| problem.message())?;
+            let Some(current) = reflect::state(world, registration) else {
+                return Ok(Err(format!("the app is in no `{state}` state")));
+            };
+            let measured = Reflected {
+                value: current.as_partial_reflect(),
+                registration,
+                types,
+            };
+            return Ok(if measured.equals(&value)? {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{} is {}, expected {value}",
+                    self.subject(),
+                    measured.describe()
+                ))
+            });
+        }
+        let Some((reading, is)) = self.reading() else {
+            return Err("this check does not read through reflection".into());
+        };
+        let is = self.resolve_is(is, captures)?;
+        match reading.read(world, types)? {
+            Err(message) => Ok(Err(message)),
+            Ok(Read::Count(count)) => {
                 compare(&is, &Counted(count), &count.to_string(), || self.subject())
             }
-            Self::Resource { path, is, unit } => {
-                let is = self.resolve_is(is, captures)?;
-                let (root, field) = match root_of(world, types, None, path)? {
-                    Ok(found) => found,
-                    Err(message) => return Ok(Err(message)),
-                };
-                compare_field(world, types, root, path, field, &is, *unit, || {
-                    self.subject()
-                })
-            }
-            Self::Component {
-                target,
+            Ok(Read::Field {
+                root,
                 path,
-                is,
+                field,
                 unit,
-            } => {
-                let is = self.resolve_is(is, captures)?;
-                let (root, field) = match root_of(world, types, Some(target), path)? {
-                    Ok(found) => found,
-                    Err(message) => return Ok(Err(message)),
-                };
-                compare_field(world, types, root, path, field, &is, *unit, || {
-                    self.subject()
-                })
-            }
-            Self::InState { state, value } => {
-                let value = value
-                    .resolve(captures)
-                    .map_err(|message| format!("{}: {message}", self.subject()))?;
-                let registration =
-                    find_type(types, state, Role::State).map_err(|problem| problem.message())?;
-                let Some(current) = reflect::state(world, registration) else {
-                    return Ok(Err(format!("the app is in no `{state}` state")));
-                };
-                let measured = Reflected {
-                    value: current.as_partial_reflect(),
-                    registration,
-                    types,
-                };
-                Ok(if measured.equals(&value)? {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "{} is {}, expected {value}",
-                        self.subject(),
-                        measured.describe()
-                    ))
-                })
-            }
-            _ => Err("this check does not read through reflection".into()),
+            }) => compare_field(world, types, root, path, field, &is, unit, || {
+                self.subject()
+            }),
         }
     }
 
@@ -903,26 +1020,13 @@ impl Check {
     }
 
     fn subject(&self) -> String {
-        match self {
-            Self::Count { with, .. } => {
-                let names: Vec<String> = with.iter().map(|name| format!("`{name}`")).collect();
-                format!("count of {}", names.join(" and "))
-            }
-            Self::Resource { path, unit, .. } => logical(*unit, &format!("`{path}`")),
-            Self::Component {
-                target, path, unit, ..
-            } => logical(*unit, &format!("`{path}` of {target:?}")),
-            Self::InState { state, .. } => format!("state `{state}`"),
-            other => other.to_string(),
+        if let Some((reading, _)) = self.reading() {
+            return reading.to_string();
         }
-    }
-}
-
-fn logical(unit: Unit, subject: &str) -> String {
-    if unit.is_logical() {
-        format!("logical {subject}")
-    } else {
-        subject.to_owned()
+        if let Self::InState { state, .. } = self {
+            return format!("state `{state}`");
+        }
+        self.to_string()
     }
 }
 
@@ -1247,14 +1351,16 @@ impl fmt::Display for Check {
                 write!(f, "{} {is}", self.subject())
             }
             Self::InState { value, .. } => write!(f, "{} is {value}", self.subject()),
-            Self::Disabled(target) => write!(f, "{target:?} {}", WidgetState::Disabled.words()),
-            Self::Checked(target) => write!(f, "{target:?} {}", WidgetState::Checked.words()),
-            Self::Selected(target) => write!(f, "{target:?} {}", WidgetState::Selected.words()),
-            Self::Pressed(target) => write!(f, "{target:?} {}", WidgetState::Pressed.words()),
-            Self::Focused(target) => write!(f, "{target:?} {}", WidgetState::Focused.words()),
-            Self::Visible(target) => write!(f, "{target:?} {}", WidgetState::Visible.words()),
-            Self::OnTop(target) => write!(f, "{target:?} {}", WidgetState::OnTop.words()),
-            Self::Exists(target) => write!(f, "{target:?} {}", WidgetState::Exists.words()),
+            Self::Disabled(_)
+            | Self::Checked(_)
+            | Self::Selected(_)
+            | Self::Pressed(_)
+            | Self::Focused(_)
+            | Self::Visible(_)
+            | Self::OnTop(_)
+            | Self::Exists(_) => widget_parts(self).map_or(Ok(()), |(state, target)| {
+                write!(f, "{target:?} {}", state.words())
+            }),
             Self::TextOf(target, matching) => write!(f, "text of {target:?} {matching}"),
             Self::Screenshot {
                 name,

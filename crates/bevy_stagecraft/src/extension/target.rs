@@ -103,13 +103,6 @@ impl fmt::Debug for ReflectAppTarget {
 
 impl AppValue<TargetPoint> {
     pub(crate) fn resolve(&self, world: &World) -> Result<ResolvedTarget, String> {
-        let typed = self.typed_in(world)?;
-        let (value, data) = typed
-            .typed_parts()
-            .ok_or_else(|| format!("the app target `{self}` has no type"))?;
-        let target = data
-            .get(value)
-            .ok_or_else(|| format!("`{self}` is not an `AppTarget`"))?;
-        target.resolve(world)
+        self.typed_in(world, |target, world| target.resolve(world))?
     }
 }
