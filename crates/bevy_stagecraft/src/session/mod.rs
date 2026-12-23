@@ -108,6 +108,10 @@ impl Plugin for SessionPlugin {
 #[non_exhaustive]
 pub enum SessionError {
     Failed(String),
+    /// The file holds something else than was last written to it, so it was not rewritten.
+    Edited {
+        path: PathBuf,
+    },
     /// The session ended but its file was not written; [`SavedSession::save`] tries again.
     Unsaved {
         reason: String,
@@ -125,6 +129,11 @@ impl fmt::Display for SessionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Failed(reason) | Self::Unsaved { reason, .. } => f.write_str(reason),
+            Self::Edited { path } => write!(
+                f,
+                "{} was edited since it was last written, so it was left as it is",
+                path.display()
+            ),
         }
     }
 }
