@@ -224,6 +224,8 @@ fn closing_the_scenarios_window_during_a_run_fails_it() {
     app.world_mut().despawn(second);
     app.update();
     assert_eq!(app.should_exit(), Some(AppExit::error()));
+    let report = app.world().resource::<GalleryRunReport>();
+    assert!(!report.passed(), "{}", report.summary());
 }
 
 #[test]
@@ -253,4 +255,61 @@ fn closing_both_windows_at_once_during_a_run_fails_it() {
     );
     app.update();
     assert_eq!(app.should_exit(), Some(AppExit::error()));
+}
+
+fn exits_when_it_counts(app: &mut App, exit: AppExit) {
+    app.add_systems(
+        Update,
+        move |count: Option<Res<Count>>, mut exits: MessageWriter<AppExit>| {
+            if count.is_some_and(|count| count.0 > 0) {
+                exits.write(exit.clone());
+            }
+        },
+    );
+}
+
+fn run_all_of_an_app_that_exits(exit: AppExit, scenarios: [Scenario; 2]) -> (App, AppExit) {
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().group("All", scenarios))
+            .with_reset(reset_app)
+            .with_run_all(),
+    );
+    exits_when_it_counts(&mut app, exit);
+    let exit = update_until_exit(&mut app).expect("the run ends");
+    (app, exit)
+}
+
+#[test]
+fn a_run_goes_on_when_the_app_quits() {
+    let (app, exit) = run_all_of_an_app_that_exits(AppExit::Success, [adds(1), never_satisfied()]);
+    assert_eq!(exit, AppExit::error());
+    let summary = app.world().resource::<GalleryRunReport>().summary();
+    assert!(summary.starts_with("1 of 2 scenarios passed"), "{summary}");
+    assert!(summary.contains("`Count.0` is 0, expected 99"), "{summary}");
+
+    let (_, exit) = run_all_of_an_app_that_exits(AppExit::Success, [adds(1), adds(2)]);
+    assert_eq!(exit, AppExit::Success, "the gallery's own exit is kept");
+}
+
+#[test]
+fn a_run_the_app_ends_with_an_error_lists_what_was_not_played() {
+    let skipped = adds(2).skip("flaky");
+    let gallery = Gallery::new().group("All", [adds(1), skipped, adds(3)]);
+    let mut app = app_with(
+        GalleryPlugin::new(gallery)
+            .with_reset(reset_app)
+            .with_run_all(),
+    );
+    exits_when_it_counts(&mut app, AppExit::from_code(130));
+    let exit = update_until_exit(&mut app).expect("the run ends");
+    assert_eq!(exit, AppExit::from_code(130));
+    assert_eq!(app.should_exit(), Some(AppExit::from_code(130)));
+    let report = app.world().resource::<GalleryRunReport>();
+    let summary = report.summary();
+    assert!(summary.contains("FAIL add 1"), "{summary}");
+    assert!(summary.contains("not finished"), "{summary}");
+    assert!(summary.contains("FAIL add 3"), "{summary}");
+    assert!(summary.contains("not played"), "{summary}");
+    assert_eq!(report.failed().count(), 2, "{summary}");
+    assert_eq!(report.outcomes.len(), 3, "{summary}");
 }
