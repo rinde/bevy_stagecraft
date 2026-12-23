@@ -927,7 +927,10 @@ impl Check {
             Self::Shows(text) => Ok(if probe.has_text(text) {
                 Ok(())
             } else {
-                Err(format!("no UI node shows \"{text}\""))
+                Err(probe.text_unseen(text).map_or_else(
+                    || format!("no UI node shows \"{text}\""),
+                    |why| format!("\"{text}\" is there but {}", why.words()),
+                ))
             }),
             Self::Hovered(target) => {
                 let resolved = match find(world, target, detail) {
