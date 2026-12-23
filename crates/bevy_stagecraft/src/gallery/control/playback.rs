@@ -177,7 +177,6 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
         state
             .results
             .insert((index, state.variant), ScenarioResult::Skipped);
-        state.tick = 0;
         state.setup = Ok(());
         state.status = disabled.map_or_else(
             || format!("Skipped: {} does not run in this variant", scenario.name()),
@@ -209,7 +208,6 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
         phase: RunPhase::Settling(SETTLE_UPDATES),
         drive: Drive::Playing,
     };
-    state.tick = 0;
     state.clock_ahead = false;
     state.status = match (&setup, view) {
         (Err(error), _) => format!("Setup failed: {error}"),

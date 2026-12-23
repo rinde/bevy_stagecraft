@@ -51,7 +51,6 @@ fn clear(world: &mut World, state: &mut GalleryState) {
     }
     world.insert_resource(ScenarioReport::default());
     state.run = Run::None;
-    state.tick = 0;
     state.setup = Ok(());
 }
 

@@ -421,9 +421,8 @@ fn start(world: &mut World, state: &mut GalleryState) {
 }
 
 fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
-    state.tick = state.tick.wrapping_add(1);
     let player = world.get_resource::<ScenarioPlayer>();
-    let frames = state.frames_due(state.tick, player);
+    let frames = state.frames_due(player);
     let halts = player.is_some_and(ScenarioPlayer::halts_next);
     let counted = |world: &World| world.get_resource::<ScenarioReport>().map(|r| r.frames);
     let before = counted(world);
