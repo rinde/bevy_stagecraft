@@ -19,6 +19,7 @@ mod pick;
 mod playback;
 mod recording;
 mod run_all;
+mod speeds;
 mod support;
 mod trace;
 mod variants;
