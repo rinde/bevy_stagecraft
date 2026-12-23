@@ -11,6 +11,7 @@ mod common;
 
 mod clock;
 mod filter_tags;
+mod focus;
 mod input;
 mod jump;
 mod layout;
