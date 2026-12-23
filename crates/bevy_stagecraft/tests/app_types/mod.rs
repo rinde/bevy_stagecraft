@@ -3,7 +3,8 @@
 #![allow(
     dead_code,
     unreachable_pub,
-    reason = "each test target uses some of this"
+    clippy::panic,
+    reason = "each test target uses some of this, and `Panics` does on purpose"
 )]
 
 use bevy::prelude::*;
@@ -56,6 +57,7 @@ pub enum UiSetup {
     PlainUi,
     Activated(u32),
     MissingSave(String),
+    Panics,
 }
 
 impl AppSetup for UiSetup {
@@ -67,6 +69,7 @@ impl AppSetup for UiSetup {
                 world.insert_resource(Activations(*count));
             }
             Self::MissingSave(file) => return Err(format!("there is no save `{file}`")),
+            Self::Panics => panic!("the app setup blew up"),
         }
         Ok(())
     }
@@ -80,10 +83,12 @@ pub struct Arranged(pub UiView);
 pub enum UiView {
     Plain,
     Zoomed(f32),
+    Panics,
 }
 
 impl AppView for UiView {
     fn arrange(&self, world: &mut World) {
+        assert!(*self != Self::Panics, "the app view blew up");
         world.insert_resource(Arranged(self.clone()));
     }
 }

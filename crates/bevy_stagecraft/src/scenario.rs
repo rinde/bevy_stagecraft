@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     annotation::Disabled,
     check::{Check, Measure},
-    extension::{AppSetup, AppView, Setup, View},
+    extension::{AppSetup, AppView, Setup, View, call_app},
     script::{FORMAT_VERSION, LoadError, Registry, Script},
     targets::{DEFAULT_ACTION_TIMEOUT, Target},
 };
@@ -903,13 +903,14 @@ impl Scenario {
 
     /// # Errors
     ///
-    /// Why the app's setup failed; the closure does not run then.
+    /// Why the app's setup failed or either of the two panicked; the closure does not run
+    /// after a failed setup.
     pub fn run_setup(&self, world: &mut World) -> Result<(), String> {
         if let Some(setup) = &self.app_setup {
             setup.build(world, self.base_dir.as_deref())?;
         }
         if let Some(hook) = &self.setup {
-            hook(world);
+            call_app(format_args!("the setup closure"), || hook(world))?;
         }
         Ok(())
     }
@@ -917,15 +918,28 @@ impl Scenario {
     /// # Errors
     ///
     /// Why the app's view could not be arranged, such as a value that does
-    /// not read as the app's view type; the closure does not run then.
+    /// not read as the app's view type, the closure not running then; or that either of the
+    /// two panicked.
     pub fn run_view(&self, world: &mut World) -> Result<(), String> {
+        self.run_view_catching(world)?
+    }
+
+    /// The outer error is a panic, which fails a run; the inner one only warns.
+    pub(crate) fn run_view_catching(
+        &self,
+        world: &mut World,
+    ) -> Result<Result<(), String>, String> {
         if let Some(view) = &self.app_view {
-            view.arrange(world)?;
+            let View::App(value) = view;
+            let arranged = call_app(format_args!("the view `{value}`"), || view.arrange(world))?;
+            if arranged.is_err() {
+                return Ok(arranged);
+            }
         }
         if let Some(hook) = &self.view {
-            hook(world);
+            call_app(format_args!("the view closure"), || hook(world))?;
         }
-        Ok(())
+        Ok(Ok(()))
     }
 }
 

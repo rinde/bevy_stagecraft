@@ -229,9 +229,9 @@ fn the_registry_lists_the_variants_of_each_extension_points_type() {
     };
     assert_eq!(
         forms(Extension::Setup),
-        ["PlainUi", "Activated(u32)", "MissingSave(String)"]
+        ["PlainUi", "Activated(u32)", "MissingSave(String)", "Panics"]
     );
-    assert_eq!(forms(Extension::View), ["Plain", "Zoomed(f32)"]);
+    assert_eq!(forms(Extension::View), ["Plain", "Zoomed(f32)", "Panics"]);
     assert_eq!(forms(Extension::Target), ["PauseButton", "Showing(String)"]);
     let setup = registry.app_type(Extension::Setup).unwrap().unwrap();
     assert_eq!(setup.type_path, "app_extensions::app_types::UiSetup");
