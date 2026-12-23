@@ -12,3 +12,24 @@ When `just deny` reports a new advisory:
 A new duplicate crate version is a warning: avoid it, or add it to
 `bans.skip` with a reason. A new license must be checked, then added to the
 allow-list explicitly. Only crates.io is allowed as a source.
+
+## Dependabot
+
+Once a month, Dependabot ([`.github/dependabot.yml`](../.github/dependabot.yml))
+opens one pull request for the Cargo dependencies, the rest of the lockfile
+included, and one for the GitHub Actions. To handle one:
+
+1. Merge it once CI is green and no date in `deny.toml` is in the past.
+2. If CI fails, fix it on the pull request's branch. If one update needs more
+   work than that, file an issue for it, add an `ignore` entry naming the issue,
+   and let Dependabot redo the pull request (comment `@dependabot recreate`).
+3. In the same pull request, remove `advisories.ignore` and `bans.skip` entries
+   in `deny.toml` that no longer match anything.
+
+It leaves out two things, which are upgraded by hand:
+
+- Bevy and its crates, as [the version policy](bevy.md#bevy-version-policy) pins
+  them. That includes their security updates, so `just deny` is what reports an
+  advisory on one.
+- The `dtolnay/rust-toolchain` action. Its version is the Rust version, which
+  changes together with `rust-toolchain.toml` and `rust-version` in `Cargo.toml`.
