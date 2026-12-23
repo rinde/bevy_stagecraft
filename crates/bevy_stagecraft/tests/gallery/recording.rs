@@ -356,6 +356,70 @@ fn stopping_a_recording_lists_the_suggested_checks_and_a_click_unticks_one_in_th
 }
 
 #[test]
+fn a_tick_leaves_an_edited_recording_alone_and_shows_the_check_to_paste() {
+    let dir = dir("gallery-record-edited");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+    ask(&mut app, GalleryAction::Record);
+    app.update();
+    let window = primary(&mut app);
+    let add = button_center(&mut app, "Add");
+    move_in(&mut app, window, add);
+    app.update();
+    app.update();
+    click_in(&mut app, window);
+    for _ in 0..5 {
+        app.update();
+    }
+    ask(&mut app, GalleryAction::StopRecording);
+    let state = app.world().resource::<GalleryState>();
+    let index = count_suggestion(state).expect("the count's change is suggested");
+    let path = state
+        .suggestions()
+        .expect("a checklist")
+        .session()
+        .path
+        .clone();
+    let status = |app: &App| app.world().resource::<GalleryState>().status().to_owned();
+    let read = || std::fs::read_to_string(&path).expect("the file");
+
+    ask(&mut app, GalleryAction::ToggleSuggestion(index));
+    let edited = format!("{}// mine\n", read());
+    std::fs::write(&path, &edited).expect("edited");
+
+    ask(&mut app, GalleryAction::ToggleSuggestion(index));
+    assert_eq!(read(), edited);
+    let line = status(&app);
+    assert!(line.starts_with("Check not added: "), "{line}");
+    assert!(line.contains("was edited"), "{line}");
+    let (_, ron) = line
+        .split_once("Paste into `expect`: ")
+        .unwrap_or_else(|| unreachable!("{line}"));
+    let pasted = Script::from_ron(&format!(
+        "(format_version: 3, name: \"pasted\", steps: [], expect: [{ron}])"
+    ))
+    .expect("the RON reads");
+    assert!(
+        matches!(&pasted.expect[..], [Check::Resource { path, .. }] if path == "Count.0"),
+        "{line}"
+    );
+
+    ask(&mut app, GalleryAction::ToggleSuggestion(index));
+    assert_eq!(read(), edited);
+    let line = status(&app);
+    assert!(line.starts_with("Check not removed: "), "{line}");
+
+    std::fs::remove_file(&path).expect("removed");
+    ask(&mut app, GalleryAction::ToggleSuggestion(index));
+    assert!(status(&app).starts_with("Saved"), "{}", status(&app));
+    assert_eq!(
+        Script::from_ron(&read()).expect("reads back").expect.len(),
+        suggestions_len(&app)
+    );
+}
+
+#[test]
 fn a_checkpoint_while_recording_in_the_gallery_gets_its_own_checklist_and_a_click_unticks_it() {
     let dir = dir("gallery-record-checkpoint");
     let mut app = recording_app(&dir);
