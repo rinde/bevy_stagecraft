@@ -37,7 +37,12 @@ the tooling modules fit together is in
 | `targets::actionable` | Playwright-style auto-waiting: is a target ready for the pointer. | `targets/actionable.rs` |
 | `probe` | `Probe`: generic helpers over the `World`. | `probe.rs` |
 | `wording` | How steps and targets read (`describe_step`, `TargetDescriptions`). | `wording.rs` |
-| `overlay` | Cursor, trail, caption and pick outlines drawn over the app. | `overlay.rs` |
+| `overlay` | Cursor, trail, caption and pick outlines drawn over the app. | `overlay.rs`, `overlay/` |
+| `overlay::theme` | The colors, font and marks the overlay draws with (`OverlayTheme`). | `overlay/theme.rs` |
+| `overlay::pointer` | The arrow, held ring, press rings and trail of the mouse. | `overlay/pointer.rs` |
+| `overlay::touch` | The fingers and the marks where they land and lift. | `overlay/touch.rs` |
+| `overlay::pick` | The outlines and tag around hovered and selected nodes. | `overlay/pick.rs` |
+| `overlay::caption` | The caption strip and the checkpoint notice. | `overlay/caption.rs` |
 | `recorder` | Offscreen rendering of scenarios to PNG, GIF and `index.html` (feature `record`). | `recorder.rs` |
 | `capture` | Frame pixels, PNG and GIF encoding, filmstrips (feature `record`). | `capture.rs` |
 | `index` | The per-scenario files, `trace.html` and `index.html` (feature `record`). | `index.rs` |
