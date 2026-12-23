@@ -14,7 +14,7 @@ use bevy::{
         system::Res,
         world::World,
     },
-    picking::input::PointerInputSettings,
+    picking::{PickingSystems, events::pointer_events, input::PointerInputSettings},
     time::TimeSystems,
     window::{ExitSystems, close_when_requested},
 };
@@ -218,6 +218,7 @@ impl Plugin for GalleryPlugin {
             .init_resource::<input::ScenariosScroll>()
             .init_resource::<input::RealCursor>()
             .init_resource::<input::PickClicks>()
+            .init_resource::<input::FocusRingBeforeClick>()
             .insert_resource(ExternallyDriven)
             .insert_resource(self.gallery.clone())
             .insert_resource(state);
@@ -264,6 +265,9 @@ impl Plugin for GalleryPlugin {
                 pick::update.in_set(GallerySystems::Requests),
                 control::drive.in_set(GallerySystems::Drive),
                 input::assert_script_cursor.after(SyntheticInputSystems::Drain),
+                input::save_focus_ring
+                    .after(PickingSystems::PostInput)
+                    .before(pointer_events),
             ),
         )
         .add_systems(
