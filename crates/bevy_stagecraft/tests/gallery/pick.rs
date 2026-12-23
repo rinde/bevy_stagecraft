@@ -12,8 +12,6 @@ use bevy_stagecraft::{
     player::ScenarioReport,
 };
 
-const FORM: usize = 3;
-
 #[derive(Resource, Default)]
 struct SeenOvers(u32);
 
