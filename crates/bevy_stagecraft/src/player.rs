@@ -692,6 +692,18 @@ fn record_check(report: &mut ScenarioReport, name: &str, kind: CheckKind, outcom
     });
 }
 
+/// An expected check with no outcome yet is recorded as skipped.
+fn record_expects(report: &mut ScenarioReport, scenario: &Scenario, outcomes: &[Option<Outcome>]) {
+    for (index, expect) in scenario.expects().iter().enumerate() {
+        let outcome = outcomes
+            .get(index)
+            .cloned()
+            .flatten()
+            .unwrap_or(Outcome::Skipped);
+        record_check(report, &expect.to_string(), CheckKind::Expect, outcome);
+    }
+}
+
 impl ScenarioPlayer {
     fn begin(
         &mut self,
@@ -736,6 +748,7 @@ impl ScenarioPlayer {
         };
         if let Some(message) = setup.err().or_else(invalid) {
             report.setup_failure = Some(message);
+            record_expects(report, &scenario, &[]);
             report.frames = 1;
             report.finished = true;
             return Phase::Idle;
@@ -798,6 +811,7 @@ impl ScenarioPlayer {
             SceneWait::Ready => {}
             SceneWait::Waiting => return,
             SceneWait::TimedOut => {
+                run.record_expects(report);
                 self.phase = Phase::Idle;
                 return;
             }
@@ -1506,17 +1520,9 @@ impl Running {
 }
 
 impl Running {
-    /// An expected check with no outcome yet is recorded as skipped.
     fn record_expects(&self, report: &mut ScenarioReport) {
         let outcomes = self.expected.as_deref().unwrap_or_default();
-        for (index, expect) in self.scenario.expects().iter().enumerate() {
-            let outcome = outcomes
-                .get(index)
-                .cloned()
-                .flatten()
-                .unwrap_or(Outcome::Skipped);
-            record_check(report, &expect.to_string(), CheckKind::Expect, outcome);
-        }
+        record_expects(report, &self.scenario, outcomes);
     }
 
     /// `None` while the picture is on its way: poll again after a frame, without
