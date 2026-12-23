@@ -400,10 +400,6 @@ fn holds_back(check: &Check, waited: u32, within: u16, folder: &Path, update: bo
         Check::Within(frames, inner) => {
             holds_back(inner, waited, within.max(*frames), folder, update)
         }
-        Check::Not(inner) => holds_back(inner, waited, within, folder, update),
-        Check::All(checks) | Check::Any(checks) => checks
-            .iter()
-            .any(|inner| holds_back(inner, waited, within, folder, update)),
         Check::Screenshot {
             name, tolerance, ..
         } => {
@@ -412,7 +408,10 @@ fn holds_back(check: &Check, waited: u32, within: u16, folder: &Path, update: bo
                 && tolerance.problem().is_none()
                 && (update || !folder.join(format!("{name}.png")).exists())
         }
-        _ => false,
+        other => other
+            .children()
+            .iter()
+            .any(|inner| holds_back(inner, waited, within, folder, update)),
     }
 }
 

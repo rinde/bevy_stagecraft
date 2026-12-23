@@ -136,14 +136,6 @@ impl View {
 
 impl AppValue<ViewPoint> {
     pub(crate) fn arrange(&self, world: &mut World) -> Result<(), String> {
-        let typed = self.typed_in(world)?.into_owned();
-        let (value, data) = typed
-            .typed_parts()
-            .ok_or_else(|| format!("the app view `{self}` has no type"))?;
-        let view = data
-            .get(value)
-            .ok_or_else(|| format!("`{self}` is not an `AppView`"))?;
-        view.arrange(world);
-        Ok(())
+        self.typed_in(world, |view, world| view.arrange(world))
     }
 }

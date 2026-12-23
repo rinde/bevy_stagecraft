@@ -177,15 +177,7 @@ impl Setup {
 
 impl AppValue<SetupPoint> {
     pub(crate) fn build(&self, world: &mut World) -> Result<(), String> {
-        let typed = self.typed_in(world)?.into_owned();
-        let (value, data) = typed
-            .typed_parts()
-            .ok_or_else(|| format!("the app setup `{self}` has no type"))?;
-        let setup = data
-            .get(value)
-            .ok_or_else(|| format!("`{self}` is not an `AppSetup`"))?;
-        setup
-            .build(world)
+        self.typed_in(world, |setup, world| setup.build(world))?
             .map_err(|error| format!("the setup `{self}` failed: {error}"))
     }
 }

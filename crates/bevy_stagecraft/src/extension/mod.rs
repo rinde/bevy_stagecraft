@@ -13,7 +13,7 @@ mod target;
 mod view;
 
 use alloc::{borrow::Cow, sync::Arc};
-use core::fmt;
+use core::{fmt, ops::Deref};
 
 use std::path::Path;
 
@@ -37,7 +37,7 @@ pub use self::{
     view::{AppView, ReflectAppView, View},
 };
 use crate::{
-    check::{Problem, ReflectAppCheck},
+    check::{AppCheck, Problem, ReflectAppCheck},
     targets::Target,
 };
 
@@ -83,12 +83,25 @@ pub trait ExtensionPoint: TypePath + Send + Sync + 'static {
     const EXTENSION: Extension;
 }
 
+/// Views a point's value as the trait its app type implements.
+pub(crate) trait AppPoint: ExtensionPoint {
+    type App<'a>: ?Sized + 'a;
+    fn cast<'a>(data: &Self::Data, value: &'a dyn Reflect) -> Option<&'a Self::App<'a>>;
+}
+
 #[derive(Debug, Clone, Copy, TypePath)]
 pub struct SetupPoint;
 
 impl ExtensionPoint for SetupPoint {
     type Data = ReflectAppSetup;
     const EXTENSION: Extension = Extension::Setup;
+}
+
+impl AppPoint for SetupPoint {
+    type App<'a> = dyn AppSetup + 'a;
+    fn cast<'a>(data: &Self::Data, value: &'a dyn Reflect) -> Option<&'a Self::App<'a>> {
+        data.get(value)
+    }
 }
 
 #[derive(Debug, Clone, Copy, TypePath)]
@@ -99,6 +112,13 @@ impl ExtensionPoint for ViewPoint {
     const EXTENSION: Extension = Extension::View;
 }
 
+impl AppPoint for ViewPoint {
+    type App<'a> = dyn AppView + 'a;
+    fn cast<'a>(data: &Self::Data, value: &'a dyn Reflect) -> Option<&'a Self::App<'a>> {
+        data.get(value)
+    }
+}
+
 #[derive(Debug, Clone, Copy, TypePath)]
 pub struct TargetPoint;
 
@@ -107,12 +127,26 @@ impl ExtensionPoint for TargetPoint {
     const EXTENSION: Extension = Extension::Target;
 }
 
+impl AppPoint for TargetPoint {
+    type App<'a> = dyn AppTarget + 'a;
+    fn cast<'a>(data: &Self::Data, value: &'a dyn Reflect) -> Option<&'a Self::App<'a>> {
+        data.get(value)
+    }
+}
+
 #[derive(Debug, Clone, Copy, TypePath)]
 pub struct CheckPoint;
 
 impl ExtensionPoint for CheckPoint {
     type Data = ReflectAppCheck;
     const EXTENSION: Extension = Extension::Check;
+}
+
+impl AppPoint for CheckPoint {
+    type App<'a> = dyn AppCheck + 'a;
+    fn cast<'a>(data: &Self::Data, value: &'a dyn Reflect) -> Option<&'a Self::App<'a>> {
+        data.get(value)
+    }
 }
 
 pub type AppSetupValue = AppValue<SetupPoint>;
@@ -218,12 +252,6 @@ impl<K: ExtensionPoint> AppValue<K> {
         self.typed.as_ref().map(|typed| &*typed.value)
     }
 
-    pub(crate) fn typed_parts(&self) -> Option<(&dyn Reflect, &K::Data)> {
-        self.typed
-            .as_ref()
-            .map(|typed| (&*typed.value, &typed.data))
-    }
-
     pub(crate) fn from_typed(types: &TypeRegistry, value: Box<dyn Reflect>, data: K::Data) -> Self {
         let ron = write(types, value.as_partial_reflect())
             .map_err(|error| format!("cannot write {}: {error}", value.reflect_short_type_path()));
@@ -236,27 +264,47 @@ impl<K: ExtensionPoint> AppValue<K> {
         }
     }
 
-    pub(crate) fn typed_in(&self, world: &World) -> Result<Cow<'_, Self>, String> {
-        if self.typed.is_some() {
-            return Ok(Cow::Borrowed(self));
-        }
-        let registry = world.get_resource::<AppTypeRegistry>().ok_or_else(|| {
-            format!(
-                "the {} `{self}` cannot be read: the app has no type registry",
-                K::EXTENSION
-            )
-        })?;
-        let mut typed = self.clone();
-        typed
-            .type_against(&registry.read())
-            .map_err(|problem| problem.message())?;
-        Ok(Cow::Owned(typed))
+    /// Calls `act` with the value as its app trait, typing it against `world` first if the
+    /// script has not. `world` is handed on to `act`.
+    pub(crate) fn typed_in<W: Deref<Target = World>, R>(
+        &self,
+        world: W,
+        act: impl for<'a> FnOnce(&'a K::App<'a>, W) -> R,
+    ) -> Result<R, String>
+    where
+        K: AppPoint,
+    {
+        let typed = if let Some(typed) = &self.typed {
+            Cow::Borrowed(typed)
+        } else {
+            let registry = world.get_resource::<AppTypeRegistry>().ok_or_else(|| {
+                format!(
+                    "the {} `{self}` cannot be read: the app has no type registry",
+                    K::EXTENSION
+                )
+            })?;
+            let (_, typed) = self
+                .read_typed(&registry.read())
+                .map_err(|problem| problem.message())?;
+            Cow::Owned(typed)
+        };
+        let app = K::cast(&typed.data, &*typed.value)
+            .ok_or_else(|| format!("`{self}` is not an `{}`", K::EXTENSION.trait_name()))?;
+        Ok(act(app, world))
     }
 
     pub(crate) fn type_against(&mut self, types: &TypeRegistry) -> Result<(), Problem> {
         if self.typed.is_some() {
             return Ok(());
         }
+        let (written, built) = self.read_typed(types)?;
+        self.ron = Ok(written);
+        self.typed = Some(built);
+        Ok(())
+    }
+
+    /// The value read from its text, and that text written back.
+    fn read_typed(&self, types: &TypeRegistry) -> Result<(String, Typed<K>), Problem> {
         let extension = K::EXTENSION;
         let registration = registration::<K>(types)?;
         let text = self
@@ -295,12 +343,13 @@ impl<K: ExtensionPoint> AppValue<K> {
         let ron = write(types, value.as_partial_reflect()).map_err(|error| {
             Problem::Other(format!("cannot write `{text}` back as RON: {error}"))
         })?;
-        self.ron = Ok(ron);
-        self.typed = Some(Typed {
-            value: Arc::from(value),
-            data,
-        });
-        Ok(())
+        Ok((
+            ron,
+            Typed {
+                value: Arc::from(value),
+                data,
+            },
+        ))
     }
 }
 

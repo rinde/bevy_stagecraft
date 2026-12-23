@@ -796,15 +796,15 @@ fn is_typed(text: &str) -> bool {
 
 /// A locator, not a position nor one of the app's own targets.
 const fn names_widget(target: &Target) -> bool {
-    matches!(
-        target,
+    match target {
         Target::Text(_)
-            | Target::Component(_)
-            | Target::Name(_)
-            | Target::Role { .. }
-            | Target::Within(..)
-            | Target::Nth(..)
-    )
+        | Target::Component(_)
+        | Target::Name(_)
+        | Target::Role { .. }
+        | Target::Within(..)
+        | Target::Nth(..) => true,
+        Target::Screen(_) | Target::World(_) | Target::App(_) => false,
+    }
 }
 
 const fn modifier_of(key: KeyCode) -> Option<Modifiers> {
