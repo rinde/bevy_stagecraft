@@ -4,7 +4,7 @@
 )]
 
 use bevy::{input::keyboard::KeyCode, input::mouse::MouseButton, math::Vec2, prelude::*};
-use bevy_stagecraft::{Check, Measure, Scenario, ScenarioReport, Step, Target};
+use bevy_stagecraft::{Check, Measure, Modifiers, Scenario, ScenarioReport, Step, Target};
 
 #[derive(Resource, Default, Reflect)]
 #[reflect(Resource)]
@@ -55,6 +55,7 @@ fn every_kind_of_step() -> Vec<Step> {
             modifiers: default(),
         },
         Step::tap(KeyCode::KeyB),
+        Step::tap_with(KeyCode::KeyB, Modifiers::CTRL),
         Step::type_text("héllo"),
         Step::type_text(""),
         Step::type_into("ab", at(10.0)),

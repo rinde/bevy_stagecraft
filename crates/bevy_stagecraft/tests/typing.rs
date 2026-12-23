@@ -15,7 +15,7 @@ use bevy::{
     ui::px,
     ui_widgets::TextInput,
 };
-use bevy_stagecraft::{Outcome, Scenario, Step, Target, keystroke};
+use bevy_stagecraft::{Modifiers, Outcome, Scenario, Step, Target, keystroke};
 use common::headless_app;
 
 #[derive(Resource, Default)]
@@ -209,4 +209,54 @@ fn tapping_delete_removes_the_character_after_the_cursor() {
     ]));
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(value_of(&mut app, "First"), "lpha");
+}
+
+#[test]
+fn tapping_control_backspace_deletes_the_word() {
+    let (report, mut app) = run(Scenario::new("delete word").steps([
+        Step::type_into("one two", Target::name("First")),
+        Step::tap_with(KeyCode::Backspace, Modifiers::CTRL),
+        Step::wait(2),
+    ]));
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(value_of(&mut app, "First"), "one ");
+}
+
+#[test]
+fn tapping_shift_arrow_selects() {
+    let (report, mut app) = run(Scenario::new("select").steps([
+        Step::type_into("Alpha", Target::name("First")),
+        Step::tap_with(KeyCode::ArrowLeft, Modifiers::SHIFT),
+        Step::tap_with(KeyCode::ArrowLeft, Modifiers::SHIFT),
+        Step::type_text("X"),
+        Step::wait(2),
+    ]));
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(value_of(&mut app, "First"), "AlpX");
+}
+
+#[test]
+fn a_tapped_shortcut_is_seen_held_once() {
+    #[derive(Resource, Default)]
+    struct Saves(u32);
+
+    fn save(keys: Res<ButtonInput<KeyCode>>, mut saves: ResMut<Saves>) {
+        if keys.pressed(KeyCode::ControlLeft) && keys.just_pressed(KeyCode::KeyS) {
+            saves.0 += 1;
+        }
+    }
+
+    let mut app = headless_app();
+    app.init_resource::<Saves>().add_systems(Update, save);
+    let report = Scenario::new("shortcut")
+        .setup(spawn_fields)
+        .steps([
+            Step::tap_with(KeyCode::KeyS, Modifiers::CTRL),
+            Step::wait(2),
+        ])
+        .run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(app.world().resource::<Saves>().0, 1);
+    let keys = app.world().resource::<ButtonInput<KeyCode>>();
+    assert_eq!(keys.get_pressed().next(), None);
 }

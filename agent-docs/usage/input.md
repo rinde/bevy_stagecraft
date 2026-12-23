@@ -37,6 +37,14 @@ not read. Enter, Tab and Backspace are not text: use `Tap`. Typing with no
 focused widget does nothing and does not fail. `Type` only adds a form to
 format version 3, so every older file still loads.
 
+## Tapping keys
+
+`Step::tap(key)` and `Step::tap_with(key, modifiers)`
+(`Tap(key: KeyS, modifiers: [Ctrl])`) press the modifiers and the key in one
+frame and release them on the next, so the app sees them held: a system that
+asks for Control held and S just pressed sees it, and a text field deletes a
+word on Control+Backspace. A `Tap` takes two frames.
+
 ## Several pointer moves in one frame
 
 A real mouse can report several moves before the app reads them. A handler

@@ -38,7 +38,7 @@ use crate::{
     input::{SyntheticEvent, SyntheticInput, SyntheticInputSystems, character_events},
     probe::check_hover,
     scenario::restore_rem_size,
-    scenario::{ORIGIN, Scenario, Step, flatten, with_group_path},
+    scenario::{Modifiers, ORIGIN, Scenario, Step, flatten, with_group_path},
     script::{check_scale_factor, check_structure},
     targets::{
         Action, Detail, NotActionable, ResolvedTarget, Target, actionable, pressable, resolve,
@@ -1138,8 +1138,10 @@ impl Running {
             record.outcome = Outcome::Pass;
             record.frame = report.frames;
         }
-        if let Some(events) = key_events(&step) {
-            self.frame(index, events);
+        if let Some(frames) = key_events(&step) {
+            for events in frames {
+                self.frame(index, events);
+            }
             return;
         }
         let (step, timeout, forced) = unwrapped(step, self.scenario.action_timeout_frames());
@@ -1606,31 +1608,26 @@ fn reach(
     }
 }
 
-fn key_events(step: &Step) -> Option<Vec<SyntheticEvent>> {
-    let press = |code: KeyCode| SyntheticEvent::Key(code, ButtonState::Pressed);
-    let release = |code: KeyCode| SyntheticEvent::Key(code, ButtonState::Released);
+fn key_events(step: &Step) -> Option<Vec<Vec<SyntheticEvent>>> {
+    let press = |key: KeyCode, modifiers: Modifiers| -> Vec<_> {
+        modifiers
+            .keys()
+            .into_iter()
+            .chain(core::iter::once(key))
+            .map(|code| SyntheticEvent::Key(code, ButtonState::Pressed))
+            .collect()
+    };
+    let release = |key: KeyCode, modifiers: Modifiers| -> Vec<_> {
+        core::iter::once(key)
+            .chain(modifiers.keys().into_iter().rev())
+            .map(|code| SyntheticEvent::Key(code, ButtonState::Released))
+            .collect()
+    };
     match step {
-        Step::Key { key, modifiers } => Some(
-            modifiers
-                .keys()
-                .into_iter()
-                .chain(core::iter::once(*key))
-                .map(press)
-                .collect(),
-        ),
-        Step::KeyUp { key, modifiers } => Some(
-            core::iter::once(*key)
-                .chain(modifiers.keys().into_iter().rev())
-                .map(release)
-                .collect(),
-        ),
+        Step::Key { key, modifiers } => Some(vec![press(*key, *modifiers)]),
+        Step::KeyUp { key, modifiers } => Some(vec![release(*key, *modifiers)]),
         Step::Tap { key, modifiers } => {
-            let held = modifiers.keys();
-            let mut events: Vec<_> = held.iter().copied().map(press).collect();
-            events.push(press(*key));
-            events.push(release(*key));
-            events.extend(held.iter().rev().copied().map(release));
-            Some(events)
+            Some(vec![press(*key, *modifiers), release(*key, *modifiers)])
         }
         _ => None,
     }
