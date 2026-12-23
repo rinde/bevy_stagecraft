@@ -97,8 +97,10 @@ save of the session writes them first:
 
 - Those gone from that directory are written again; existing ones are left as
   they are.
-- With a changed `path`, they are also copied next to it under the same names.
-  A different file already there makes the save fail rather than be replaced.
+- With a `path` in another directory, they are also copied next to it under the
+  same names. A different file already there is not replaced: the save fails and
+  writes no copies. Another spelling of the recording's directory (absolute, or
+  through a symlink) is not another directory.
 
 The setup value is not rewritten: if it names a file by its full path, the
 script still reads it from the recording's directory. A changed `path` saves
