@@ -3,8 +3,8 @@ use core::time::Duration;
 use crate::support::*;
 use bevy::{prelude::*, time::TimeUpdateStrategy, ui_widgets::Activate};
 use bevy_stagecraft::{
-    Check, FRAME_STEP, Gallery, GalleryAction, GalleryPlugin, Scenario, Speed, Step, Target,
-    player::ScenarioReport,
+    Check, FRAME_STEP, Gallery, GalleryAction, GalleryPlugin, GalleryState, Scenario, Speed, Step,
+    Target, player::ScenarioReport,
 };
 
 const OWN_STEP: Duration = Duration::from_millis(5);
@@ -142,4 +142,67 @@ fn a_finished_run_leaves_the_app_on_its_own_clock() {
     run_until(&mut app, 100, finished);
     app.update();
     assert_eq!(update_time(&mut app), OWN_STEP);
+}
+
+/// Steps of every shape around a boundary: one frame, several, and none of their own.
+fn short_steps() -> Scenario {
+    let mut steps = vec![Step::wait(1); 10];
+    steps.extend([
+        Step::glide(Target::text("Add"), 5),
+        Step::click(),
+        Step::wait(3),
+        Step::check(Check::shows("Add")),
+        Step::wait(4),
+    ]);
+    Scenario::new("short steps").setup(spawn_app).steps(steps)
+}
+
+fn short_steps_app() -> App {
+    app_with(GalleryPlugin::new(Gallery::new().group("All", [short_steps()])).with_reset(reset_app))
+}
+
+/// The app's time over a whole run, and what the script's frames and two settle updates make.
+fn run_time(app: &mut App, actions: &[GalleryAction]) -> (Duration, Duration) {
+    let before = elapsed(app);
+    for action in actions {
+        ask(app, action.clone());
+        run_until(app, 200, |world| !is_playing(world));
+    }
+    let frames = app.world().resource::<ScenarioReport>().frames;
+    (
+        elapsed(app).saturating_sub(before),
+        FRAME_STEP * (frames + 2),
+    )
+}
+
+fn is_playing(world: &World) -> bool {
+    !finished(world) && world.resource::<GalleryState>().is_playing()
+}
+
+#[test]
+fn at_double_speed_a_run_gives_the_app_as_much_time_as_it_has_script_frames() {
+    let mut app = short_steps_app();
+    ask(&mut app, GalleryAction::SetSpeed(Speed::Double));
+    let (passed, played) = run_time(&mut app, &[GalleryAction::Select(0)]);
+    assert!(finished(app.world()));
+    assert_eq!(passed, played);
+}
+
+#[test]
+fn a_jump_gives_the_app_no_time_for_the_frame_it_stops_before() {
+    let mut app = short_steps_app();
+    ask(&mut app, GalleryAction::Select(0));
+    let (passed, played) = run_time(&mut app, &[GalleryAction::JumpTo(13)]);
+    assert!(!finished(app.world()));
+    assert_eq!(passed, played);
+}
+
+#[test]
+fn playing_on_from_a_jump_past_a_check_gives_the_app_no_extra_time() {
+    let mut app = short_steps_app();
+    ask(&mut app, GalleryAction::Select(0));
+    let actions = [GalleryAction::JumpTo(14), GalleryAction::TogglePlay];
+    let (passed, played) = run_time(&mut app, &actions);
+    assert!(finished(app.world()));
+    assert_eq!(passed, played);
 }

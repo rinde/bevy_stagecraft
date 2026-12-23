@@ -12,6 +12,7 @@ use super::{
 };
 use crate::{
     check::{Check, pick::Picked, suggest::NoiseFilter},
+    player::ScenarioPlayer,
     session::{SavedSession, SessionError},
     trace::ScenarioTrace,
 };
@@ -459,6 +460,8 @@ pub struct GalleryState {
     pub(crate) looping: bool,
     pub(crate) loop_pause: u16,
     pub(crate) tick: u32,
+    /// The clock already moved for the next script frame: a jump halted partway through it.
+    pub(super) clock_ahead: bool,
     pub(crate) pending: Vec<GalleryAction>,
     pub(crate) variant: usize,
     /// Kept while no entry carries it, so it applies again when one does.
@@ -506,6 +509,7 @@ impl GalleryState {
             looping: true,
             loop_pause,
             tick: 0,
+            clock_ahead: false,
             pending: Vec::new(),
             variant: 0,
             tag: None,
@@ -792,24 +796,30 @@ impl GalleryState {
         self.run.entry().is_some() && !self.run.is_taken_over()
     }
 
-    pub(super) fn frames_due(&self, tick: u32) -> u8 {
+    pub(super) fn frames_due(&self, tick: u32, player: Option<&ScenarioPlayer>) -> u8 {
         // A jump plays one frame per update at any speed, as the headless runner does.
-        match self.run.drive() {
+        let due = match self.run.drive() {
             Some(Drive::Stepping(_) | Drive::Jumping(_)) => 1,
             Some(Drive::Playing) => self.speed.frames_at(tick),
             Some(Drive::Paused | Drive::TakenOver) | None => 0,
-        }
+        };
+        // The clock has moved by now, so never try a frame that may not play.
+        due.min(player.map_or(1, ScenarioPlayer::sure_frames))
     }
 
     /// Frames of time this update gives the app, `None` while its own clock runs.
-    pub(super) fn clock_frames(&self) -> Option<u8> {
+    pub(super) fn clock_frames(&self, player: Option<&ScenarioPlayer>) -> Option<u8> {
         if self.recording == Recording::On || self.is_taken_over() {
             return None;
         }
         match self.run.phase() {
             // The headless runner's settle updates move the clock too.
             GalleryPhase::Settling(_) => Some(1),
-            GalleryPhase::Running => Some(self.frames_due(self.tick.wrapping_add(1))),
+            GalleryPhase::Running if player.is_some_and(ScenarioPlayer::halts_next) => Some(0),
+            GalleryPhase::Running => {
+                let due = self.frames_due(self.tick.wrapping_add(1), player);
+                Some(due.saturating_sub(u8::from(self.clock_ahead)))
+            }
             // This update restarts the scenario.
             GalleryPhase::Finished(0) if self.is_playing() => Some(1),
             GalleryPhase::Finished(_) | GalleryPhase::Idle => None,
