@@ -34,6 +34,13 @@ use bevy::{
 pub enum SyntheticInputSystems {
     /// Runs before `InputSystems` and the picking input systems.
     Drain,
+    /// Lends the mouse pointer the location the cursor was forgotten at, between
+    /// `PickingSystems::Backend` and `PickingSystems::Hover`.
+    LendForgottenLocation,
+    /// Takes that location back, after `PickingSystems::Hover`.
+    TakeBackForgottenLocation,
+    /// Despawns the pointers of ended and canceled touches, in `Last`.
+    DespawnEndedTouchPointers,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -211,12 +218,19 @@ impl Plugin for SyntheticInputPlugin {
                 PreUpdate,
                 (
                     lend_forgotten_location
+                        .in_set(SyntheticInputSystems::LendForgottenLocation)
                         .after(PickingSystems::Backend)
                         .before(PickingSystems::Hover),
-                    take_back_forgotten_location.after(PickingSystems::Hover),
+                    take_back_forgotten_location
+                        .in_set(SyntheticInputSystems::TakeBackForgottenLocation)
+                        .after(PickingSystems::Hover),
                 ),
             )
-            .add_systems(Last, despawn_ended_touch_pointers);
+            .add_systems(
+                Last,
+                despawn_ended_touch_pointers
+                    .in_set(SyntheticInputSystems::DespawnEndedTouchPointers),
+            );
     }
 }
 
