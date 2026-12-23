@@ -201,7 +201,7 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "no_modifiers")]
         modifiers: Modifiers,
     },
-    /// All in one frame: Bevy sees the key as just pressed and just released at once.
+    /// Down, then up on the next frame, so the app sees the keys held.
     Tap {
         key: KeyCode,
         #[serde(default, skip_serializing_if = "no_modifiers")]
@@ -395,9 +395,8 @@ impl Step {
             | Self::TouchCancel { .. }
             | Self::Wheel { .. }
             | Self::Key { .. }
-            | Self::KeyUp { .. }
-            | Self::Tap { .. } => 1,
-            Self::TouchTap(_) => 2,
+            | Self::KeyUp { .. } => 1,
+            Self::Tap { .. } | Self::TouchTap(_) => 2,
             Self::Glide { frames, .. } => u32::from((*frames).max(1)),
             Self::TouchDrag { frames, .. } => {
                 u32::from((*frames).max(1)) + Self::TOUCH_DRAG_OVERHEAD
