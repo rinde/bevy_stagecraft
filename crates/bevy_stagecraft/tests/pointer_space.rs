@@ -14,13 +14,16 @@ use bevy::{
     window::PrimaryWindow,
 };
 use bevy_stagecraft::{
-    Check, HeadlessPlugins, Scenario, ScenarioReport, Step, Target,
-    check::pick::node_at,
+    Check, HeadlessPlugins, Scenario, ScenarioReport, SessionPlugin, Step, Target, WidgetRole,
+    check::pick::{node_at, subject_of, target_alternatives},
     overlay::{
         CursorOverlayPlugin, OverlayCamera, OverlayPickOutline, PickHighlight, PickOutlineKind,
     },
+    session,
 };
-use common::{Activations, button_entity, count_activation};
+use common::{
+    Activations, button_entity, count_activation, dir, labeled_button, real_click, real_move,
+};
 
 fn spawn_go(world: &mut World) {
     world.init_resource::<Activations>();
@@ -40,6 +43,24 @@ fn spawn_go(world: &mut World) {
             children![Text::new("Go")],
         ))
         .observe(count_activation);
+}
+
+const FRACTIONAL_AND_DOUBLE: [f32; 2] = [1.5, 2.0];
+
+/// The middle of the button of [`spawn_far`], in logical pixels. Read as physical pixels it
+/// misses the button at both scales.
+const FAR_MIDDLE: Vec2 = Vec2::new(260.0, 115.0);
+
+fn spawn_far(world: &mut World) {
+    world.spawn(Camera2d);
+    world.spawn(labeled_button("Far")).insert(Node {
+        position_type: PositionType::Absolute,
+        left: px(200),
+        top: px(100),
+        width: px(120),
+        height: px(30),
+        ..Node::default()
+    });
 }
 
 /// The viewport's corner is in physical pixels.
@@ -84,7 +105,7 @@ fn activations(app: &App, report: &ScenarioReport) -> u32 {
 }
 
 fn assert_clicked_and_tapped_once(ui_scale: f32, viewport_at: Option<UVec2>) {
-    for window_scale in [1.0, 2.0] {
+    for window_scale in [1.0, 1.5, 2.0] {
         for steps in [click_go().to_vec(), tap_go().to_vec()] {
             let scenario = Scenario::new("go")
                 .scale_factor(window_scale)
@@ -169,8 +190,12 @@ fn outline_button(app: &mut App) -> (Entity, Entity) {
 
 #[test]
 fn the_pick_outline_surrounds_the_widget_at_a_ui_scale_of_two() {
-    for (window_scale, viewport_at) in [(1.0, None), (2.0, None), (1.0, Some(UVec2::new(300, 60)))]
-    {
+    for (window_scale, viewport_at) in [
+        (1.0, None),
+        (1.5, None),
+        (2.0, None),
+        (1.0, Some(UVec2::new(300, 60))),
+    ] {
         let scenario = Scenario::new("outline")
             .scale_factor(window_scale)
             .setup(spawn_go)
@@ -266,4 +291,86 @@ fn a_widget_outside_its_cameras_viewport_is_not_clicked() {
         failures.contains("outside its camera's viewport"),
         "{failures}"
     );
+}
+
+#[test]
+fn a_clicked_button_is_hovered_and_on_top_at_a_window_scale_above_one() {
+    for window_scale in FRACTIONAL_AND_DOUBLE {
+        let report = Scenario::new("far")
+            .scale_factor(window_scale)
+            .setup(spawn_far)
+            .steps([
+                Step::move_to(Target::text("Far")),
+                Step::click(),
+                Step::wait(1),
+                Step::check(Check::hovered(Target::text("Far"))),
+                Step::check(Check::on_top(Target::text("Far"))),
+            ])
+            .run_headless();
+
+        assert!(
+            report.passed(),
+            "window scale {window_scale}: {:?}",
+            report.failures()
+        );
+    }
+}
+
+#[test]
+fn picking_takes_and_gives_logical_positions_at_a_window_scale_above_one() {
+    for window_scale in FRACTIONAL_AND_DOUBLE {
+        let scenario = Scenario::new("pick")
+            .scale_factor(window_scale)
+            .setup(spawn_far)
+            .step(Step::wait(2));
+        let mut app = scenario.headless_app();
+        assert!(scenario.run_in(&mut app).passed());
+        let button = button_entity(&mut app, "Far");
+
+        let hit = node_at(app.world(), FAR_MIDDLE).expect("a node under the middle");
+
+        assert_eq!(
+            subject_of(app.world(), hit),
+            button,
+            "window scale {window_scale}"
+        );
+        let targets = target_alternatives(app.world(), Some(button), None);
+        assert!(
+            targets.contains(&Target::screen(FAR_MIDDLE)),
+            "window scale {window_scale}: {targets:?}"
+        );
+    }
+}
+
+#[test]
+fn a_recorded_click_names_its_button_at_a_window_scale_above_one() {
+    for window_scale in FRACTIONAL_AND_DOUBLE {
+        let mut app = App::new();
+        app.add_plugins((
+            HeadlessPlugins::default().with_scale_factor(window_scale),
+            SessionPlugin::new(dir(&format!("session-scale-{window_scale}"))),
+        ));
+        spawn_far(app.world_mut());
+        app.finish();
+        app.cleanup();
+        for _ in 0..3 {
+            app.update();
+        }
+        session::start(app.world_mut(), "far").expect("starts");
+        real_move(&mut app, FAR_MIDDLE);
+        real_move(&mut app, FAR_MIDDLE);
+        real_click(&mut app);
+
+        let saved = session::stop(app.world_mut()).expect("saved");
+
+        let wanted = Target::role(WidgetRole::Button, "Far");
+        assert!(
+            saved.script.steps.iter().any(|step| matches!(
+                step,
+                Step::MoveTo(target) | Step::Glide { target, .. } if *target == wanted
+            )),
+            "window scale {window_scale}: {:?}",
+            saved.script.steps
+        );
+    }
 }
