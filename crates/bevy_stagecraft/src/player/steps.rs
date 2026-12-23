@@ -14,6 +14,7 @@ use bevy::{
 
 use super::{
     Aim, CheckKind, Op, Outcome, Running, ScenarioReport,
+    pressed::Pressed,
     report::{fail_step, record_check, record_expects},
 };
 use crate::{
@@ -149,6 +150,7 @@ impl Running {
         &mut self,
         world: &mut World,
         report: &mut ScenarioReport,
+        pressed: &mut Pressed,
         step: usize,
         events: Vec<SyntheticEvent>,
     ) {
@@ -179,6 +181,7 @@ impl Running {
                 }
                 _ => {}
             }
+            pressed.record(&event);
             input.push(event);
         }
     }

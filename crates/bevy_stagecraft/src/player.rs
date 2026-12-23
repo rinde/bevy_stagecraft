@@ -19,6 +19,7 @@ use bevy::{
 };
 
 mod catch;
+mod pressed;
 mod report;
 mod run;
 mod scenes;
@@ -36,6 +37,7 @@ use crate::{
 
 pub use self::report::{CheckKind, CheckRecord, ScenarioReport, ScenarioStatus, StepRecord};
 use self::{
+    pressed::Pressed,
     report::{fail_step, record_expects},
     scenes::SceneWait,
     steps::move_targets,
@@ -160,10 +162,14 @@ pub struct ScenarioPlayer {
     keeps_catching: bool,
     /// The panics logged since the last run; `None` during one.
     between_runs: Option<Vec<String>>,
+    pressed: Pressed,
+    /// What a dropped run held, to release at the next advance.
+    releases: Vec<SyntheticEvent>,
 }
 
 impl ScenarioPlayer {
-    /// The app should have run `scenario.run_setup` and laid its UI out first.
+    /// The app should have run `scenario.run_setup` and laid its UI out first. What an earlier
+    /// run left down is released as by [`ScenarioPlayer::stop`], in an update before this run.
     pub fn start(&mut self, scenario: Scenario) {
         self.start_after_setup(scenario, Ok(()));
     }
@@ -174,6 +180,7 @@ impl ScenarioPlayer {
             setup,
         };
         self.held = None;
+        self.release_pressed();
     }
 
     #[must_use]
@@ -265,12 +272,41 @@ impl ScenarioPlayer {
         self.keeps_catching = false;
         self.phase = Phase::Idle;
         self.halt_before = None;
+        self.release_pressed();
     }
 
+    /// Buttons and keys that a run, finished or not, left down are released where the pointer
+    /// is, and its fingers canceled, at the player's next update.
     pub fn stop(&mut self) {
         self.phase = Phase::Idle;
         self.halt_before = None;
         self.held = None;
+        self.release_pressed();
+    }
+
+    fn release_pressed(&mut self) {
+        self.releases
+            .extend(core::mem::take(&mut self.pressed).releases());
+    }
+
+    /// For a caller that has released everything down itself.
+    #[cfg(feature = "gallery")]
+    pub(crate) fn forget_pressed(&mut self) {
+        self.pressed = Pressed::default();
+    }
+
+    /// Whether it queued any release.
+    fn send_releases(&mut self, world: &mut World) -> bool {
+        if self.releases.is_empty() {
+            return false;
+        }
+        let Some(mut input) = world.get_resource_mut::<SyntheticInput>() else {
+            return false;
+        };
+        for event in self.releases.drain(..) {
+            input.push(event);
+        }
+        true
     }
 
     /// Needs [`ScenarioPlayerPlugin`], which takes the points.
@@ -504,6 +540,9 @@ fn fail_caught_errors(world: &mut World) {
         keep_new(held, caught);
     } else if let Some(logged) = player.between_runs.as_mut() {
         log_panics(logged, caught);
+    } else if let Phase::Pending { setup, .. } = &mut player.phase {
+        // The report is still the last run's; `begin` would drop what is written there.
+        *setup = with_panics(core::mem::replace(setup, Ok(())), &caught);
     } else if let Some(mut report) = world.get_resource_mut::<ScenarioReport>() {
         match (last_started_step(&report), player.run_mut()) {
             (Some(index), Some(run)) => {
@@ -534,7 +573,8 @@ pub(crate) fn advance_world(world: &mut World, settled: bool) {
     let Some(mut player) = world.remove_resource::<ScenarioPlayer>() else {
         return;
     };
-    if player.is_active() {
+    // A release gets an update to itself, so the next run can press the same input anew.
+    if !player.send_releases(world) && player.is_active() {
         let mut report = world
             .remove_resource::<ScenarioReport>()
             .unwrap_or_default();
@@ -680,7 +720,7 @@ impl ScenarioPlayer {
             };
             match op {
                 Op::Frame(step, events) => {
-                    run.apply(world, report, step, events);
+                    run.apply(world, report, &mut self.pressed, step, events);
                     return;
                 }
                 Op::Act {

@@ -82,6 +82,9 @@ pub(super) fn release_held(world: &mut World) {
             input.release_key(key);
         }
     }
+    if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
+        player.forget_pressed();
+    }
 }
 
 pub(super) fn chosen_variant(world: &World, state: &GalleryState) -> Variant {
