@@ -49,7 +49,7 @@ use crate::{
     player::Outcome,
     probe::{Probe, check_hover},
     scenario::CheckResult,
-    targets::{Lookup, NotActionable, Target, find, require_ui_node},
+    targets::{Detail, Lookup, NotActionable, Target, find, require_ui_node},
 };
 
 /// What a check asks of the world.
@@ -814,7 +814,7 @@ impl Check {
         captures: &CapturedValues,
         waited: u32,
     ) -> Option<Outcome> {
-        match self.verdict(world, captures, waited) {
+        match self.verdict(world, captures, waited, Detail::Full) {
             Verdict::Holds => Some(Outcome::Pass),
             Verdict::Fails(message) | Verdict::Broken(message) => Some(Outcome::Fail(message)),
             Verdict::Pending(_) => None,
@@ -822,9 +822,15 @@ impl Check {
         }
     }
 
-    fn verdict(&self, world: &World, captures: &CapturedValues, waited: u32) -> Verdict {
+    fn verdict(
+        &self,
+        world: &World,
+        captures: &CapturedValues,
+        waited: u32,
+        detail: Detail,
+    ) -> Verdict {
         match self {
-            Self::Not(inner) => match inner.verdict(world, captures, waited) {
+            Self::Not(inner) => match inner.verdict(world, captures, waited, detail) {
                 Verdict::Holds => Verdict::Fails(format!("{inner} holds, but should not")),
                 Verdict::Fails(_) => Verdict::Holds,
                 other => other,
@@ -832,7 +838,7 @@ impl Check {
             Self::All(checks) => {
                 let verdicts: Vec<Verdict> = checks
                     .iter()
-                    .map(|check| check.verdict(world, captures, waited))
+                    .map(|check| check.verdict(world, captures, waited, detail))
                     .collect();
                 first_broken(&verdicts)
                     .or_else(|| verdicts.iter().find(|v| matches!(v, Verdict::Fails(_))))
@@ -848,7 +854,7 @@ impl Check {
             Self::Any(checks) => {
                 let verdicts: Vec<Verdict> = checks
                     .iter()
-                    .map(|check| check.verdict(world, captures, waited))
+                    .map(|check| check.verdict(world, captures, waited, detail))
                     .collect();
                 if let Some(broken) = first_broken(&verdicts) {
                     return broken.clone();
@@ -872,13 +878,18 @@ impl Check {
                     format!("none holds: {}", reasons.join("; "))
                 })
             }
-            Self::Within(frames, inner) => match inner.verdict(world, captures, waited) {
-                Verdict::Fails(message) if waited < u32::from(*frames) => Verdict::Pending(message),
-                Verdict::Fails(message) => {
-                    Verdict::Fails(format!("{message} (still after {frames} frames)"))
+            Self::Within(frames, inner) => {
+                let waits = waited < u32::from(*frames);
+                // Nothing shows the message of a check that still waits.
+                let detail = if waits { Detail::Omitted } else { detail };
+                match inner.verdict(world, captures, waited, detail) {
+                    Verdict::Fails(message) if waits => Verdict::Pending(message),
+                    Verdict::Fails(message) => {
+                        Verdict::Fails(format!("{message} (still after {frames} frames)"))
+                    }
+                    other => other,
                 }
-                other => other,
-            },
+            }
             screen @ Self::Screenshot { .. } => screenshot::verdict(world, screen),
             leaf @ (Self::App(_)
             | Self::Shows(_)
@@ -896,7 +907,7 @@ impl Check {
             | Self::OnTop(_)
             | Self::Exists(_)
             | Self::TextOf(..)
-            | Self::Tree { .. }) => match leaf.evaluate(world, captures) {
+            | Self::Tree { .. }) => match leaf.evaluate(world, captures, detail) {
                 Ok(Ok(())) => Verdict::Holds,
                 Ok(Err(message)) => Verdict::Fails(message),
                 Err(message) => Verdict::Broken(message),
@@ -906,7 +917,12 @@ impl Check {
 
     /// The outer error means the check could not run at all, which
     /// [`Check::Not`] passes on rather than inverting.
-    fn evaluate(&self, world: &World, captures: &CapturedValues) -> Result<CheckResult, String> {
+    fn evaluate(
+        &self,
+        world: &World,
+        captures: &CapturedValues,
+        detail: Detail,
+    ) -> Result<CheckResult, String> {
         let probe = Probe::new(world);
         match self {
             Self::App(value) => value.run(probe),
@@ -916,7 +932,7 @@ impl Check {
                 Err(format!("no UI node shows \"{text}\""))
             }),
             Self::Hovered(target) => {
-                let resolved = match find(world, target) {
+                let resolved = match find(world, target, detail) {
                     Ok(resolved) => resolved,
                     Err(NotActionable::Yet(message)) => return Ok(Err(message)),
                     Err(NotActionable::Never(message)) => return Err(message),
@@ -931,7 +947,7 @@ impl Check {
             | Self::Component { .. }
             | Self::InState { .. } => {
                 let types = reflect::app_types(world)?;
-                self.evaluate_reflected(world, &types.read(), captures)
+                self.evaluate_reflected(world, &types.read(), captures, detail)
             }
             Self::Disabled(_)
             | Self::Checked(_)
@@ -942,10 +958,10 @@ impl Check {
             | Self::OnTop(_)
             | Self::Exists(_) => widget_parts(self).map_or_else(
                 || Err("this check is not about a widget's state".into()),
-                |(state, target)| widget_state(world, target, state),
+                |(state, target)| widget_state(world, target, state, detail),
             ),
             Self::TextOf(target, matching) => {
-                let node = match widget::node(world, target) {
+                let node = match widget::node(world, target, detail) {
                     Lookup::Found(node) => node,
                     Lookup::Missing(message) => return Ok(Err(message)),
                     Lookup::Ambiguous(message) | Lookup::NotANode(message) => return Err(message),
@@ -960,7 +976,7 @@ impl Check {
                 })
             }
             Self::Tree { of, matches } => {
-                let node = match widget::node(world, of) {
+                let node = match widget::node(world, of, detail) {
                     Lookup::Found(node) => node,
                     Lookup::Missing(message) => return Ok(Err(message)),
                     Lookup::Ambiguous(message) | Lookup::NotANode(message) => return Err(message),
@@ -985,6 +1001,7 @@ impl Check {
         world: &World,
         types: &TypeRegistry,
         captures: &CapturedValues,
+        detail: Detail,
     ) -> Result<CheckResult, String> {
         if let Self::InState { state, value } = self {
             let value = value
@@ -1014,7 +1031,7 @@ impl Check {
             return Err("this check does not read through reflection".into());
         };
         let is = self.resolve_is(is, captures)?;
-        match reading.read(world, types)? {
+        match reading.read(world, types, detail)? {
             Err(message) => Ok(Err(message)),
             Ok(Read::Count(count)) => {
                 compare(&is, &Counted(count), &count.to_string(), || self.subject())
@@ -1053,6 +1070,7 @@ fn root_of<'w, 'p>(
     types: &TypeRegistry,
     target: Option<&Target>,
     path: &'p str,
+    detail: Detail,
 ) -> Result<Result<(&'w dyn Reflect, &'p str), String>, String> {
     let (type_name, field) = reflect::split_path(path);
     let Some(target) = target else {
@@ -1067,7 +1085,7 @@ fn root_of<'w, 'p>(
     let registration =
         find_type(types, type_name, Role::Component).map_err(|problem| problem.message())?;
     reflect::field_type(types, registration, path, field).map_err(|problem| problem.message())?;
-    let node = match widget::node(world, target) {
+    let node = match widget::node(world, target, detail) {
         Lookup::Found(node) => node,
         Lookup::Missing(message) => return Ok(Err(message)),
         Lookup::Ambiguous(message) | Lookup::NotANode(message) => return Err(message),
@@ -1107,7 +1125,7 @@ pub(crate) fn label_of(world: &World, entity: Entity) -> String {
 ///
 /// Says why when `target` names no one node.
 pub fn tree_snapshot(world: &World, target: &Target) -> Result<String, String> {
-    match widget::node(world, target) {
+    match widget::node(world, target, Detail::Full) {
         Lookup::Found(node) => {
             require_ui_node(world, target, node)?;
             Ok(tree::snapshot(world, node))
@@ -1290,8 +1308,13 @@ fn compare(
 
 /// `Visible` and `OnTop` are about the named node itself; the other states
 /// climb to the widget.
-fn widget_state(world: &World, target: &Target, state: WidgetState) -> Result<CheckResult, String> {
-    let node = match widget::node(world, target) {
+fn widget_state(
+    world: &World,
+    target: &Target,
+    state: WidgetState,
+    detail: Detail,
+) -> Result<CheckResult, String> {
+    let node = match widget::node(world, target, detail) {
         Lookup::Found(node) => node,
         Lookup::Missing(message) => return Ok(Err(message)),
         Lookup::Ambiguous(message) | Lookup::NotANode(message) => return Err(message),

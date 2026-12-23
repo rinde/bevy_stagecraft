@@ -104,6 +104,10 @@ here (a screenshot without a renderer): wrappers pass it through and it ends
 as `Outcome::Skipped`. `ScenarioReport::passed` fails on a failed check only,
 while a skipped step still fails the scenario.
 
+A miss that is only waited on has an empty message (`targets::Detail`), since
+building it costs far more than the miss: in a `Within` that still waits, and in
+a waiting step of an untraced run.
+
 ## Captured values
 
 A `Capture` step reads the world in the player (`Running::captures`) and

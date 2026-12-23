@@ -17,7 +17,9 @@ use bevy::{
     window::{PrimaryWindow, Window},
 };
 
-use super::{Action, Lookup, NotActionable, ResolvedTarget, Target, is_tooling, locate};
+use super::{
+    Action, Detail, Lookup, NotActionable, ResolvedTarget, Target, is_tooling, locate_with,
+};
 use crate::probe::{describe_entity, is_within};
 
 /// One second at 60 frames per second.
@@ -27,8 +29,9 @@ pub(super) fn actionable(
     world: &World,
     target: &Target,
     action: Action,
+    detail: Detail,
 ) -> Result<ResolvedTarget, NotActionable> {
-    let resolved = find(world, target)?;
+    let resolved = find(world, target, detail)?;
     let Some(widget) = resolved.widget else {
         return Ok(resolved);
     };
@@ -57,7 +60,11 @@ pub(super) fn pressable(
     receives_pointer(world, widget, at, label)
 }
 
-pub(super) fn find(world: &World, target: &Target) -> Result<ResolvedTarget, NotActionable> {
+pub(super) fn find(
+    world: &World,
+    target: &Target,
+    detail: Detail,
+) -> Result<ResolvedTarget, NotActionable> {
     match target {
         Target::Screen(position) => Ok(ResolvedTarget::at(*position)),
         Target::World(position) => {
@@ -72,7 +79,7 @@ pub(super) fn find(world: &World, target: &Target) -> Result<ResolvedTarget, Not
         | Target::Name(_)
         | Target::Role { .. }
         | Target::Within(..)
-        | Target::Nth(..) => match locate(world, target) {
+        | Target::Nth(..) => match locate_with(world, target, detail) {
             Lookup::Found(node) => super::resolve_node(world, target, node),
             Lookup::Missing(message) => Err(NotActionable::Yet(message)),
             Lookup::Ambiguous(message) | Lookup::NotANode(message) => {
