@@ -324,6 +324,7 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict 
         drive: Drive::Playing,
     };
     state.tick = 0;
+    state.clock_ahead = false;
     state.status = match (&setup, view) {
         (Err(error), _) => format!("Setup failed: {error}"),
         (Ok(()), Err(error)) => format!("View failed: {error}"),
@@ -889,12 +890,11 @@ fn start(world: &mut World, state: &mut GalleryState) {
 
 fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
     state.tick = state.tick.wrapping_add(1);
-    // A jump plays one frame per update at any speed, as the headless runner does.
-    let frames = match state.run.drive() {
-        Some(Drive::Stepping(_) | Drive::Jumping(_)) => 1,
-        Some(Drive::Playing) => state.speed.frames_at(state.tick),
-        Some(Drive::Paused | Drive::TakenOver) | None => 0,
-    };
+    let player = world.get_resource::<ScenarioPlayer>();
+    let frames = state.frames_due(state.tick, player);
+    let halts = player.is_some_and(ScenarioPlayer::halts_next);
+    let counted = |world: &World| world.get_resource::<ScenarioReport>().map(|r| r.frames);
+    let before = counted(world);
     for index in 0..frames {
         // Only the first frame of an update sees fresh layout and picking.
         advance_world(world, index == 0);
@@ -902,6 +902,10 @@ fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
     let halted = world
         .get_resource::<ScenarioPlayer>()
         .is_some_and(ScenarioPlayer::halted);
+    if frames > 0 {
+        // Instant steps before the target ran in a frame the player has not counted.
+        state.clock_ahead = halted && !halts && counted(world) == before;
+    }
     if halted {
         arrive(world, state);
     }

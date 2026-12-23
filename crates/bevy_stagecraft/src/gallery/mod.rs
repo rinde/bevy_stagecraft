@@ -7,17 +7,20 @@ use alloc::sync::Arc;
 use std::path::PathBuf;
 
 use bevy::{
-    app::{App, Last, OnAppExitSystems, Plugin, PostUpdate, PreUpdate, Startup, Update},
+    app::{App, First, Last, OnAppExitSystems, Plugin, PostUpdate, PreUpdate, Startup, Update},
     ecs::{
+        message::MessageUpdateSystems,
         schedule::{IntoScheduleConfigs, SystemSet},
         system::Res,
         world::World,
     },
     picking::input::PointerInputSettings,
+    time::TimeSystems,
     window::{ExitSystems, close_when_requested},
 };
 
 mod catalogue;
+mod clock;
 mod control;
 mod input;
 mod pick;
@@ -38,6 +41,7 @@ pub use ui::{
 };
 
 use crate::{
+    headless::add_click_timing,
     input::{SyntheticInputPlugin, SyntheticInputSystems},
     overlay::CursorOverlayPlugin,
     player::{ExternallyDriven, ScenarioPlayerPlugin, ScenarioSystems},
@@ -255,9 +259,7 @@ impl Plugin for GalleryPlugin {
                 )
                     .chain()
                     .in_set(GallerySystems::Input),
-                (control::apply_requests, pick::update)
-                    .chain()
-                    .in_set(GallerySystems::Requests),
+                pick::update.in_set(GallerySystems::Requests),
                 control::drive.in_set(GallerySystems::Drive),
                 input::assert_script_cursor.after(SyntheticInputSystems::Drain),
             ),
@@ -277,12 +279,29 @@ impl Plugin for GalleryPlugin {
             ),
         )
         .add_systems(PostUpdate, input::restore_real_cursor);
+        add_clock_systems(app);
         add_window_exit_systems(app);
     }
 
     fn finish(&self, _app: &mut App) {
         self.gallery.log_first_scan_errors();
     }
+}
+
+/// What the clock follows must be settled before it moves.
+fn add_clock_systems(app: &mut App) {
+    add_click_timing(app, clock::time_clicks);
+    app.init_resource::<clock::DrivenFrames>().add_systems(
+        First,
+        (
+            input::route_keys,
+            control::apply_requests,
+            clock::follow_script,
+        )
+            .chain()
+            .after(MessageUpdateSystems)
+            .before(TimeSystems),
+    );
 }
 
 fn add_window_exit_systems(app: &mut App) {

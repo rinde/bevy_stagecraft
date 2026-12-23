@@ -9,6 +9,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod clock;
 mod filter_tags;
 mod input;
 mod jump;

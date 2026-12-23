@@ -301,6 +301,29 @@ impl ScenarioPlayer {
         matches!(self.phase, Phase::Halted(_))
     }
 
+    /// Whether the next advance only halts, playing no frame.
+    #[cfg(feature = "gallery")]
+    pub(crate) fn halts_next(&self) -> bool {
+        self.halt_before.is_some_and(|halt| match &self.phase {
+            Phase::Running(run) => run.ops.is_empty() && run.next_step >= halt,
+            Phase::Pending { .. } => halt == 0,
+            _ => false,
+        })
+    }
+
+    /// How many frames, one or two, the next update is sure to play: a second one only
+    /// plays when its input is queued, which is not known for a step yet to start.
+    #[cfg(feature = "gallery")]
+    pub(crate) fn sure_frames(&self) -> u8 {
+        let two = self.run().is_some_and(|run| {
+            matches!(
+                (run.ops.front(), run.ops.get(1)),
+                (Some(Op::Frame(..)), Some(Op::Frame(..)))
+            )
+        });
+        if two { 2 } else { 1 }
+    }
+
     fn halt(&mut self) {
         self.phase = match core::mem::take(&mut self.phase) {
             Phase::Running(run) => Phase::Halted(run),
