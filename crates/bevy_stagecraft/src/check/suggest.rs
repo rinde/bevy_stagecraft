@@ -561,6 +561,34 @@ pub(super) const fn widget_check(state: WidgetState, target: Target) -> Check {
     }
 }
 
+/// The inverse of [`widget_check`].
+pub(super) const fn widget_parts(check: &Check) -> Option<(WidgetState, &Target)> {
+    match check {
+        Check::Disabled(target) => Some((WidgetState::Disabled, target)),
+        Check::Checked(target) => Some((WidgetState::Checked, target)),
+        Check::Selected(target) => Some((WidgetState::Selected, target)),
+        Check::Pressed(target) => Some((WidgetState::Pressed, target)),
+        Check::Focused(target) => Some((WidgetState::Focused, target)),
+        Check::Visible(target) => Some((WidgetState::Visible, target)),
+        Check::OnTop(target) => Some((WidgetState::OnTop, target)),
+        Check::Exists(target) => Some((WidgetState::Exists, target)),
+        Check::App(_)
+        | Check::Shows(_)
+        | Check::Hovered(_)
+        | Check::Count { .. }
+        | Check::Resource { .. }
+        | Check::Component { .. }
+        | Check::InState { .. }
+        | Check::TextOf(..)
+        | Check::Tree { .. }
+        | Check::Screenshot { .. }
+        | Check::Not(_)
+        | Check::All(_)
+        | Check::Any(_)
+        | Check::Within(..) => None,
+    }
+}
+
 fn fact_changes(before: &WorldSnapshot, after: &WorldSnapshot, out: &mut Vec<Check>) {
     for fact in &after.facts {
         if !before.facts.contains(fact) {
@@ -597,6 +625,14 @@ mod tests {
     #![allow(clippy::expect_used, reason = "tests may panic")]
 
     use super::*;
+
+    #[test]
+    fn a_widget_check_gives_back_its_state_and_target() {
+        for state in WIDGET_STATES {
+            let check = widget_check(state, Target::text("OK"));
+            assert_eq!(widget_parts(&check), Some((state, &Target::text("OK"))));
+        }
+    }
 
     #[test]
     fn the_default_filter_leaves_out_layout_transform_picking_and_render_internals() {

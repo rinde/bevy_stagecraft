@@ -175,6 +175,20 @@ impl Target {
         Self::Nth(index, Box::new(target))
     }
 
+    /// A point, which names no widget.
+    pub(crate) const fn is_position(&self) -> bool {
+        match self {
+            Self::Screen(_) | Self::World(_) => true,
+            Self::Text(_)
+            | Self::App(_)
+            | Self::Component(_)
+            | Self::Name(_)
+            | Self::Role { .. }
+            | Self::Within(..)
+            | Self::Nth(..) => false,
+        }
+    }
+
     /// Refuses a position inside `Within(..)` or `Nth(..)`: it names no widget to narrow down.
     pub(crate) fn type_against(&mut self, types: &TypeRegistry) -> Result<(), Problem> {
         match self {
@@ -194,7 +208,7 @@ impl Target {
     }
 
     fn type_against_nested(&mut self, types: &TypeRegistry, wrapper: &str) -> Result<(), Problem> {
-        if matches!(self, Self::Screen(_) | Self::World(_)) {
+        if self.is_position() {
             return Err(Problem::Other(format!(
                 "`{wrapper}(..)` narrows down targets that name widgets, and {self:?} is a position"
             )));

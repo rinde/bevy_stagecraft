@@ -249,7 +249,12 @@ fn has_screen(target: &Target) -> bool {
         Target::Screen(_) => true,
         Target::Within(outer, inner) => has_screen(outer) || has_screen(inner),
         Target::Nth(_, inner) => has_screen(inner),
-        _ => false,
+        Target::Text(_)
+        | Target::World(_)
+        | Target::App(_)
+        | Target::Component(_)
+        | Target::Name(_)
+        | Target::Role { .. } => false,
     }
 }
 
