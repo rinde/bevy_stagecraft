@@ -18,7 +18,8 @@ use bevy::{
 };
 
 use super::{
-    Action, Detail, Lookup, NotActionable, ResolvedTarget, Target, is_tooling, locate_with,
+    Action, Detail, Lookup, NotActionable, PointerSpace, ResolvedTarget, Target, is_tooling,
+    locate_with,
 };
 use crate::probe::{describe_entity, is_within};
 
@@ -103,11 +104,10 @@ fn visible(world: &World, widget: Entity, at: Vec2, label: &str) -> Result<(), N
     if node.size().cmple(Vec2::ZERO).any() {
         return Err(not_visible("it takes up no room on screen"));
     }
-    // Clip rectangles are in physical pixels; positions are logical.
-    let physical = at / node.inverse_scale_factor;
+    let space = PointerSpace::of(world, widget, node);
     if world
         .get::<CalculatedClip>(widget)
-        .is_some_and(|clip| !clip.contains_point(physical))
+        .is_some_and(|clip| !clip.contains_point(space.to_layout(at)))
     {
         return Err(not_visible("its middle is clipped away"));
     }
@@ -118,6 +118,9 @@ fn visible(world: &World, widget: Entity, at: Vec2, label: &str) -> Result<(), N
         && (at.cmplt(Vec2::ZERO).any() || at.cmpge(size).any())
     {
         return Err(not_visible("its middle lies outside the window"));
+    }
+    if !space.in_viewport(at) {
+        return Err(not_visible("its middle lies outside its camera's viewport"));
     }
     Ok(())
 }
@@ -218,8 +221,7 @@ pub(super) fn painted_topmost(world: &World, widget: Entity) -> Result<(), Strin
     let Some(stack) = world.get_resource::<UiStack>() else {
         return Err("the UI has not been stacked yet".into());
     };
-    // The transform is in physical pixels; the hit tests take logical ones.
-    let at = transform.affine().translation * computed.inverse_scale_factor;
+    let at = PointerSpace::of(world, widget, computed).to_window(transform.affine().translation);
     let widget = stacked(world, stack, widget);
     let camera = camera_of(world, widget);
     for node in stack.uinodes.iter().rev().copied() {
@@ -284,8 +286,10 @@ fn is_hit(world: &World, node: Entity, at: Vec2) -> bool {
     {
         return false;
     }
-    let point = at / computed.inverse_scale_factor;
-    computed.contains_point(*transform, point)
+    let space = PointerSpace::of(world, node, computed);
+    let point = space.to_layout(at);
+    space.in_viewport(at)
+        && computed.contains_point(*transform, point)
         && world
             .get::<CalculatedClip>(node)
             .is_none_or(|clip| clip.contains_point(point))

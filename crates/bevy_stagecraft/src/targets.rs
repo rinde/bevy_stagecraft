@@ -11,12 +11,12 @@ use core::fmt;
 use bevy::{
     camera::Camera,
     ecs::{component::Component, entity::Entity, hierarchy::ChildOf, world::World},
-    math::{Vec2, Vec3},
+    math::{Rect, Vec2, Vec3},
     reflect::{
         GetTypeRegistration, Reflect, ReflectDeserialize, ReflectSerialize, TypePath, TypeRegistry,
     },
     transform::components::GlobalTransform,
-    ui::{ComputedNode, Node, UiGlobalTransform},
+    ui::{ComputedNode, ComputedUiTargetCamera, Node, UiGlobalTransform},
     ui_widgets::Button,
 };
 use serde::{Deserialize, Serialize, de::Error as _};
@@ -357,6 +357,62 @@ pub fn entity_of(world: &World, target: &Target) -> Result<Entity, String> {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PointerSpace {
+    scale: f32,
+    viewport: Option<Rect>,
+}
+
+impl PointerSpace {
+    pub(crate) fn new(camera: Option<&Camera>, node: &ComputedNode) -> Self {
+        Self {
+            // `inverse_scale_factor` includes `UiScale`, which pointer positions do not.
+            scale: camera
+                .and_then(Camera::target_scaling_factor)
+                .unwrap_or_else(|| node.inverse_scale_factor.recip()),
+            viewport: camera
+                .and_then(Camera::physical_viewport_rect)
+                .map(|rect| rect.as_rect()),
+        }
+    }
+
+    pub(crate) fn of(world: &World, entity: Entity, node: &ComputedNode) -> Self {
+        let camera = world
+            .get::<ComputedUiTargetCamera>(entity)
+            .and_then(ComputedUiTargetCamera::get)
+            .and_then(|camera| world.get::<Camera>(camera));
+        Self::new(camera, node)
+    }
+
+    fn origin(self) -> Vec2 {
+        self.viewport.map_or(Vec2::ZERO, |viewport| viewport.min)
+    }
+
+    /// From physical pixels of the viewport, as `UiGlobalTransform` is, to the window's logical
+    /// pixels.
+    pub(crate) fn to_window(self, layout: Vec2) -> Vec2 {
+        (layout + self.origin()) / self.scale
+    }
+
+    pub(crate) fn to_layout(self, window: Vec2) -> Vec2 {
+        window * self.scale - self.origin()
+    }
+
+    pub(crate) fn window_size(self, layout: Vec2) -> Vec2 {
+        layout / self.scale
+    }
+
+    pub(crate) fn layout_size(self, window: Vec2) -> Vec2 {
+        window * self.scale
+    }
+
+    /// Picking skips a pointer outside the camera's viewport.
+    pub(crate) fn in_viewport(self, window: Vec2) -> bool {
+        self.viewport
+            .is_none_or(|viewport| viewport.contains(window * self.scale))
+    }
+}
+
 fn resolve_node(
     world: &World,
     target: &Target,
@@ -374,8 +430,8 @@ fn resolve_node(
             "{target:?} has not been laid out yet"
         )));
     };
-    // The transform is in physical pixels; pointer positions are logical.
-    let position = transform.affine().translation * computed.inverse_scale_factor;
+    let position =
+        PointerSpace::of(world, widget, computed).to_window(transform.affine().translation);
     Ok(ResolvedTarget::on_widget(position, widget))
 }
 

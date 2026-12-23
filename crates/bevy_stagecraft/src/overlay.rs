@@ -24,9 +24,9 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     text::{FontSize, FontSource, TextColor, TextFont},
     ui::{
-        AlignItems, BackgroundColor, BorderColor, BorderRadius, ComputedNode, DefaultUiCamera,
-        Display, FlexDirection, GlobalZIndex, Node, PositionType, UiGlobalTransform, UiRect,
-        UiTargetCamera, px,
+        AlignItems, BackgroundColor, BorderColor, BorderRadius, ComputedNode,
+        ComputedUiTargetCamera, DefaultUiCamera, Display, FlexDirection, GlobalZIndex, Node,
+        PositionType, UiGlobalTransform, UiRect, UiTargetCamera, px,
         widget::{ImageNode, Text},
     },
     window::{PrimaryWindow, Window},
@@ -35,7 +35,7 @@ use bevy::{
 use crate::{
     player::{CheckRecord, Outcome, ScenarioReport},
     session::{CheckpointTaken, SessionRecorder},
-    targets::NotUnderTest,
+    targets::{NotUnderTest, PointerSpace},
     wording::{TargetDescriptions, current_step_text},
 };
 
@@ -517,14 +517,35 @@ fn spawn_pick_outlines(commands: &mut Commands, theme: &OverlayTheme, camera: En
     }
 }
 
+/// In the window's logical pixels.
 fn logical_rect(
-    nodes: &Query<(&ComputedNode, &UiGlobalTransform), Without<OverlayRoot>>,
+    nodes: &Query<
+        (
+            &ComputedNode,
+            &UiGlobalTransform,
+            Option<&ComputedUiTargetCamera>,
+        ),
+        Without<OverlayRoot>,
+    >,
+    cameras: &Query<&Camera>,
     entity: Entity,
 ) -> Option<(Vec2, Vec2)> {
-    let (node, transform) = nodes.get(entity).ok()?;
-    let size = node.size() * node.inverse_scale_factor;
-    let center = transform.affine().translation * node.inverse_scale_factor;
+    let (node, transform, target) = nodes.get(entity).ok()?;
+    let space = pointer_space(cameras, target, node);
+    let size = space.window_size(node.size());
+    let center = space.to_window(transform.affine().translation);
     Some((center - size / 2.0, size))
+}
+
+fn pointer_space(
+    cameras: &Query<&Camera>,
+    target: Option<&ComputedUiTargetCamera>,
+    node: &ComputedNode,
+) -> PointerSpace {
+    let camera = target
+        .and_then(ComputedUiTargetCamera::get)
+        .and_then(|camera| cameras.get(camera).ok());
+    PointerSpace::new(camera, node)
 }
 
 // Compare before writing: Bevy lays out a changed `Node` and measures a changed `Text` again.
@@ -546,9 +567,19 @@ fn write_text(text: &mut Mut<Text>, wanted: &str) {
 fn show_pick_outlines(
     highlight: Res<PickHighlight>,
     theme: Res<OverlayTheme>,
-    nodes: Query<(&ComputedNode, &UiGlobalTransform), Without<OverlayRoot>>,
+    nodes: Query<
+        (
+            &ComputedNode,
+            &UiGlobalTransform,
+            Option<&ComputedUiTargetCamera>,
+        ),
+        Without<OverlayRoot>,
+    >,
+    cameras: Query<&Camera>,
     mut outlines: Query<(
         &OverlayPickOutline,
+        &ComputedNode,
+        Option<&ComputedUiTargetCamera>,
         &mut Node,
         &mut Visibility,
         &mut BorderColor,
@@ -560,17 +591,24 @@ fn show_pick_outlines(
     mut texts: Query<(&mut Text, &mut TextColor), With<OverlayPickTagText>>,
 ) {
     let mut hovered_top = None;
-    for (OverlayPickOutline(kind), mut node, mut visibility, mut border) in &mut outlines {
+    for (OverlayPickOutline(kind), computed, target, mut node, mut visibility, mut border) in
+        &mut outlines
+    {
         let (entity, color, gap) = match kind {
             PickOutlineKind::Hovered => (highlight.hovered, theme.pick_hovered, 0.0),
             PickOutlineKind::Selected => {
                 (highlight.selected, theme.pick_selected, PICK_OUTLINE_WIDTH)
             }
         };
-        let Some((corner, size)) = entity.and_then(|entity| logical_rect(&nodes, entity)) else {
+        let Some((corner, size)) = entity.and_then(|entity| logical_rect(&nodes, &cameras, entity))
+        else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
+        // `Val::Px` is scaled by `UiScale` and starts at the overlay camera's viewport.
+        let space = pointer_space(&cameras, target, computed);
+        let corner = space.to_layout(corner) * computed.inverse_scale_factor;
+        let size = space.layout_size(size) * computed.inverse_scale_factor;
         // Drawn just outside the node, so the node itself stays readable.
         let out = PICK_OUTLINE_WIDTH + gap;
         place(&mut node, corner - out);
