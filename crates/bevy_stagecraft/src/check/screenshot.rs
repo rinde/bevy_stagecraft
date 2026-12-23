@@ -15,6 +15,7 @@ use bevy::{
 use serde::{Deserialize, Serialize};
 
 use super::{Check, Verdict, widget};
+use crate::player::Outcome;
 use crate::targets::{Lookup, Target, require_ui_node};
 
 pub(crate) const UPDATE_ENV: &str = "RIN_UPDATE_SNAPSHOTS";
@@ -292,6 +293,10 @@ pub(crate) struct Pictures {
     token: u32,
     waited: u32,
     judgements: Vec<(Check, Judgement)>,
+    /// Not yet in the report, each with the index of the check it is from.
+    found: Vec<(usize, Finding)>,
+    /// Names whose record and pictures stay: a check settled on their mismatch.
+    mismatched: Vec<String>,
     #[cfg(feature = "record")]
     hidden: Vec<(Entity, Visibility)>,
 }
@@ -301,6 +306,12 @@ impl Pictures {
         self.phase = Phase::Idle;
         self.token = self.token.wrapping_add(1);
         self.judgements.clear();
+        self.found.clear();
+        self.mismatched.clear();
+    }
+
+    fn is_mismatched(&self, name: &str) -> bool {
+        self.mismatched.iter().any(|kept| kept == name)
     }
 
     fn want(&mut self) {
@@ -359,6 +370,13 @@ impl Pictures {
     pub(crate) fn take_hidden(&mut self) -> Vec<(Entity, Visibility)> {
         core::mem::take(&mut self.hidden)
     }
+}
+
+#[derive(Debug)]
+struct Finding {
+    record: ScreenshotRecord,
+    /// What a mismatch writes: the picture taken, and what differs.
+    pictures: Option<(Picture, Option<Picture>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -432,8 +450,12 @@ pub(crate) fn prepare(
         })
         .collect();
     let mut judgements = Vec::new();
-    let asked = checks.iter().zip(&held).filter(|(_, held)| !**held);
-    for part in asked.flat_map(|(check, _)| check.parts()) {
+    let mut found = Vec::new();
+    let asked = checks.iter().zip(&held).enumerate();
+    let asked = asked.filter(|(_, (_, held))| !**held);
+    for (index, part) in
+        asked.flat_map(|(index, (check, _))| check.parts().into_iter().map(move |p| (index, p)))
+    {
         let Check::Screenshot {
             name,
             of,
@@ -450,7 +472,7 @@ pub(crate) fn prepare(
                  check wrote, and run again to compare"
             )),
             Ok(picture) => {
-                let (judgement, record) = judge(
+                let (judgement, finding) = judge(
                     world,
                     picture,
                     name,
@@ -459,9 +481,13 @@ pub(crate) fn prepare(
                     &folder,
                     update,
                 );
-                if let Some(record) = record {
-                    records.retain(|earlier| earlier.name != record.name);
-                    records.push(record);
+                match finding {
+                    // At once, for `is_created` to see it.
+                    Some(Finding { record, .. }) if record.result == ScreenshotResult::Created => {
+                        put(records, record);
+                    }
+                    Some(finding) => found.push((index, finding)),
+                    None => {}
                 }
                 judgement
             }
@@ -471,6 +497,7 @@ pub(crate) fn prepare(
     }
     if let Some(mut pictures) = world.get_resource_mut::<Pictures>() {
         pictures.judgements = judgements;
+        pictures.found = found;
     }
     Readiness::Ready(held)
 }
@@ -481,10 +508,84 @@ fn is_created(records: &[ScreenshotRecord], name: &str) -> bool {
         .any(|record| record.name == name && record.result == ScreenshotResult::Created)
 }
 
-pub(crate) fn forget(world: &mut World) {
-    if let Some(mut pictures) = world.get_resource_mut::<Pictures>() {
-        pictures.judgements.clear();
+fn put(records: &mut Vec<ScreenshotRecord>, record: ScreenshotRecord) {
+    records.retain(|earlier| earlier.name != record.name);
+    records.push(record);
+}
+
+/// Takes what [`prepare`] found into the report, once `outcomes` says which
+/// checks settled. A pending one is asked again, so its mismatch may yet go.
+/// Diagnostics are written and removed only here, along with their record.
+pub(crate) fn conclude(
+    world: &mut World,
+    outcomes: &mut [Option<Outcome>],
+    records: &mut Vec<ScreenshotRecord>,
+) {
+    let Some(mut pictures) = world.get_resource_mut::<Pictures>() else {
+        return;
+    };
+    pictures.judgements.clear();
+    for (
+        index,
+        Finding {
+            record,
+            pictures: taken,
+        },
+    ) in core::mem::take(&mut pictures.found)
+    {
+        let outcome = outcomes.get_mut(index).and_then(Option::as_mut);
+        let mismatch = matches!(record.result, ScreenshotResult::Mismatch { .. });
+        if pictures.is_mismatched(&record.name) {
+            if let Some(Outcome::Fail(message)) = outcome
+                && mismatch
+            {
+                let note = format!(
+                    "; `{}` keeps the pictures of its first mismatch",
+                    record.name
+                );
+                if !message.ends_with(&note) {
+                    message.push_str(&note);
+                }
+            }
+            continue;
+        }
+        if let Err(error) = write_diagnostics(&record, taken.as_ref()) {
+            if let Some(outcome) = outcome {
+                *outcome = Outcome::Fail(error);
+            }
+            continue;
+        }
+        if mismatch && outcome.is_some() {
+            pictures.mismatched.push(record.name.clone());
+        }
+        put(records, record);
     }
+}
+
+fn write_diagnostics(
+    record: &ScreenshotRecord,
+    taken: Option<&(Picture, Option<Picture>)>,
+) -> Result<(), String> {
+    let (actual_path, diff_path) = diagnostic_paths(&record.baseline, &record.name);
+    match record.result {
+        ScreenshotResult::Mismatch { .. } => {
+            let Some((actual, diff)) = taken else {
+                return Ok(());
+            };
+            write_png(&actual_path, actual)?;
+            if let Some(diff) = diff {
+                write_png(&diff_path, diff)?;
+            } else {
+                remove_stale(&diff_path);
+            }
+        }
+        ScreenshotResult::Matched | ScreenshotResult::Updated => {
+            remove_stale(&actual_path);
+            remove_stale(&diff_path);
+        }
+        ScreenshotResult::Created => {}
+    }
+    Ok(())
 }
 
 pub(super) fn verdict(world: &World, check: &Check) -> Verdict {
@@ -547,7 +648,7 @@ fn judge(
     tolerance: Tolerance,
     folder: &Path,
     update: bool,
-) -> (Judgement, Option<ScreenshotRecord>) {
+) -> (Judgement, Option<Finding>) {
     if let Some(problem) = name_problem(name).or_else(|| tolerance.problem()) {
         return (Judgement::Broken(problem), None);
     }
@@ -582,14 +683,23 @@ fn judge(
     };
     let baseline = folder.join(format!("{name}.png"));
     let outcome = compare(actual, name, &baseline, tolerance, update);
-    let record = |result| ScreenshotRecord {
-        name: name.to_owned(),
-        baseline: baseline.clone(),
-        result,
+    let finding = |result, pictures| Finding {
+        record: ScreenshotRecord {
+            name: name.to_owned(),
+            baseline: baseline.clone(),
+            result,
+        },
+        pictures,
     };
     match outcome {
-        Ok(Compared::Matched) => (Judgement::Holds, Some(record(ScreenshotResult::Matched))),
-        Ok(Compared::Updated) => (Judgement::Holds, Some(record(ScreenshotResult::Updated))),
+        Ok(Compared::Matched) => (
+            Judgement::Holds,
+            Some(finding(ScreenshotResult::Matched, None)),
+        ),
+        Ok(Compared::Updated) => (
+            Judgement::Holds,
+            Some(finding(ScreenshotResult::Updated, None)),
+        ),
         // Not `Fails`: `Within` would retry against the new file and `Not` would pass.
         Ok(Compared::Created) => (
             Judgement::Broken(format!(
@@ -597,15 +707,19 @@ fn judge(
                  again to compare",
                 baseline.display()
             )),
-            Some(record(ScreenshotResult::Created)),
+            Some(finding(ScreenshotResult::Created, None)),
         ),
         Ok(Compared::Differs {
             message,
             actual,
             diff,
+            pictures,
         }) => (
             Judgement::Fails(message),
-            Some(record(ScreenshotResult::Mismatch { actual, diff })),
+            Some(finding(
+                ScreenshotResult::Mismatch { actual, diff },
+                Some(pictures),
+            )),
         ),
         Err(message) => (Judgement::Broken(message), None),
     }
@@ -619,7 +733,18 @@ enum Compared {
         message: String,
         actual: PathBuf,
         diff: Option<PathBuf>,
+        pictures: (Picture, Option<Picture>),
     },
+}
+
+fn diagnostic_paths(baseline: &Path, name: &str) -> (PathBuf, PathBuf) {
+    // Older `<name>.actual.png` files beside the baselines are never touched:
+    // one may be a baseline.
+    let diagnostics = baseline.with_file_name(DIAGNOSTICS_DIR);
+    (
+        diagnostics.join(format!("{name}.{ACTUAL_SUFFIX}.png")),
+        diagnostics.join(format!("{name}.{DIFF_SUFFIX}.png")),
+    )
 }
 
 fn compare(
@@ -629,14 +754,9 @@ fn compare(
     tolerance: Tolerance,
     update: bool,
 ) -> Result<Compared, String> {
-    // Older `<name>.actual.png` files beside the baselines are never touched:
-    // one may be a baseline.
-    let diagnostics = baseline.with_file_name(DIAGNOSTICS_DIR);
-    let actual_path = diagnostics.join(format!("{name}.{ACTUAL_SUFFIX}.png"));
-    let diff_path = diagnostics.join(format!("{name}.{DIFF_SUFFIX}.png"));
+    let (actual_path, diff_path) = diagnostic_paths(baseline, name);
     if update {
         write_png(baseline, actual)?;
-        remove_stale(&actual_path, &diff_path);
         return Ok(Compared::Updated);
     }
     if !baseline.exists() {
@@ -656,7 +776,6 @@ fn compare(
         )
     })?;
     if expected.width != actual.width || expected.height != actual.height {
-        write_png(&actual_path, actual)?;
         return Ok(Compared::Differs {
             message: format!(
                 "the picture is {}x{} pixels, the baseline `{}` {}x{}; the picture is in `{}`",
@@ -669,16 +788,14 @@ fn compare(
             ),
             actual: actual_path,
             diff: None,
+            pictures: (actual.clone(), None),
         });
     }
     let differing = actual.differing(&expected, tolerance.color);
     let total = actual.rgba.len() / CHANNELS;
     if within_share(differing, total, tolerance.pixels) {
-        remove_stale(&actual_path, &diff_path);
         return Ok(Compared::Matched);
     }
-    write_png(&actual_path, actual)?;
-    write_png(&diff_path, &expected.diff(actual, tolerance.color))?;
     Ok(Compared::Differs {
         message: format!(
             "{differing} of {total} pixels differ from the baseline `{}` by more than {} in a \
@@ -691,6 +808,7 @@ fn compare(
         ),
         actual: actual_path,
         diff: Some(diff_path),
+        pictures: (actual.clone(), Some(expected.diff(actual, tolerance.color))),
     })
 }
 
@@ -710,11 +828,10 @@ fn write_png(path: &Path, picture: &Picture) -> Result<(), String> {
         .map_err(|error| format!("`{}` cannot be written: {error}", path.display()))
 }
 
-fn remove_stale(actual: &Path, diff: &Path) {
+fn remove_stale(picture: &Path) {
     // A missing file is the usual case; one that cannot be removed only leaves
     // an old picture.
-    let _ = fs::remove_file(actual);
-    let _ = fs::remove_file(diff);
+    let _ = fs::remove_file(picture);
 }
 
 #[cfg(feature = "record")]
@@ -1081,7 +1198,7 @@ mod flow {
     };
 
     use super::*;
-    use crate::{Outcome, Scenario, player::ScenarioSystems};
+    use crate::{Scenario, player::ScenarioSystems};
 
     /// Frames after which the UI has settled: past the first picture, well
     /// within the waits below.
@@ -1333,6 +1450,137 @@ mod flow {
         let accepted = run(&dir, &loose, [10, 20, 90, 255], false);
         assert!(accepted.passed(), "{:?}", accepted.failures());
         assert!(!folder.join(".diagnostics/home.actual.png").exists());
+    }
+
+    #[test]
+    fn a_matching_check_keeps_an_earlier_mismatch_of_the_same_name() {
+        let home = || Check::screenshot("home");
+        let loose = || home().with_tolerance(Tolerance::default().with_color(100));
+        let cases = [
+            ("expects", vec![home(), loose()]),
+            ("all", vec![Check::all([home(), loose()])]),
+            ("within", vec![Check::within(WAIT, home()), loose()]),
+            ("later", vec![home(), Check::within(WAIT, loose())]),
+            ("match-first", vec![loose(), home()]),
+            ("match-first-all", vec![Check::all([loose(), home()])]),
+        ];
+        for (test, checks) in cases {
+            let dir = directory(&format!("kept-{test}"));
+            run(&dir, &home(), [10, 20, 30, 255], false);
+            let report = run_all(&dir, &checks, [10, 20, 90, 255], false);
+            assert!(!report.passed(), "{test}");
+            assert_mismatch_is_kept(&dir, &report, test);
+        }
+    }
+
+    #[test]
+    fn a_later_mismatch_leaves_the_pictures_of_the_first() {
+        let dir = directory("kept-first");
+        let home = || Check::screenshot("home");
+        run(&dir, &home(), [10, 20, 30, 255], false);
+        let actual = dir.join("home-screen/.diagnostics/home.actual.png");
+        let checks = [home(), Check::within(WAIT, home())];
+        let report = play(&dir, &checks, [10, 20, 90, 255], Some(SETTLED), false);
+        assert_mismatch_is_kept(&dir, &report, "settling");
+        let report = run_settling(&dir, &checks, false);
+        assert_mismatch_is_kept(&dir, &report, "settling");
+        assert_eq!(first_pixel(&actual), Some(UNSETTLED));
+    }
+
+    #[test]
+    fn a_later_mismatch_of_the_same_frame_leaves_the_pictures_of_the_first() {
+        let home = || Check::screenshot("home");
+        let bar = || Check::screenshot_of("home", Target::name("Bar"));
+        let cases = [
+            ("expects", vec![home(), bar()]),
+            ("any", vec![Check::any([home(), bar()])]),
+            ("all", vec![Check::all([home(), bar()])]),
+        ];
+        for (test, checks) in cases {
+            let dir = directory(&format!("same-frame-{test}"));
+            run(&dir, &home(), [10, 20, 30, 255], false);
+            let report = run_all(&dir, &checks, [10, 20, 90, 255], false);
+            assert_mismatch_is_kept(&dir, &report, test);
+            assert_eq!(
+                actual_size(&dir),
+                Some(crate::DEFAULT_WINDOW_SIZE),
+                "{test}"
+            );
+            let last = report.checks.last().map(|check| &check.outcome);
+            assert!(
+                matches!(last, Some(Outcome::Fail(message))
+                    if message.ends_with("keeps the pictures of its first mismatch")),
+                "{test}: {last:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_size_mismatch_leaves_no_diff_of_another_picture() {
+        let dir = directory("stale-diff");
+        let check = Check::screenshot("home");
+        run(&dir, &check, [10, 20, 30, 255], false);
+        run(&dir, &check, [10, 20, 90, 255], false);
+        let bar = Check::screenshot_of("home", Target::name("Bar"));
+        run(&dir, &bar, [10, 20, 90, 255], false);
+        assert_eq!(actual_size(&dir), Some((30, 40)));
+        assert!(!dir.join("home-screen/.diagnostics/home.diff.png").exists());
+    }
+
+    #[test]
+    fn a_mismatch_whose_picture_cannot_be_written_fails_the_check() {
+        let dir = directory("unwritable");
+        let check = Check::screenshot("home");
+        run(&dir, &check, [10, 20, 30, 255], false);
+        fs::write(dir.join("home-screen/.diagnostics"), b"in the way").unwrap_or_default();
+        let report = run(&dir, &!check, [10, 20, 90, 255], false);
+        assert!(!report.passed());
+        assert!(report.screenshots.is_empty(), "{:?}", report.screenshots);
+    }
+
+    fn actual_size(dir: &Path) -> Option<(u32, u32)> {
+        let bytes = fs::read(dir.join("home-screen/.diagnostics/home.actual.png")).ok()?;
+        let picture = png::decode(&bytes).ok()?;
+        Some((picture.width, picture.height))
+    }
+
+    #[test]
+    fn a_mismatch_that_within_waits_out_is_not_kept() {
+        let dir = directory("waited-out");
+        let check = Check::within(WAIT, Check::screenshot("home"));
+        run(&dir, &check, SETTLED, false);
+        let report = run_settling(&dir, core::slice::from_ref(&check), false);
+        assert!(report.passed(), "{:?}", report.failures());
+        assert_eq!(
+            report
+                .screenshots
+                .iter()
+                .map(|record| &record.result)
+                .collect::<Vec<_>>(),
+            vec![&ScreenshotResult::Matched]
+        );
+        assert!(
+            !dir.join("home-screen/.diagnostics/home.actual.png")
+                .exists()
+        );
+    }
+
+    fn assert_mismatch_is_kept(dir: &Path, report: &crate::ScenarioReport, test: &str) {
+        assert!(
+            matches!(
+                report.screenshots.as_slice(),
+                [ScreenshotRecord {
+                    result: ScreenshotResult::Mismatch { diff: Some(_), .. },
+                    ..
+                }]
+            ),
+            "{test}: {:?}",
+            report.screenshots
+        );
+        for picture in ["home.actual.png", "home.diff.png"] {
+            let path = dir.join("home-screen/.diagnostics").join(picture);
+            assert!(path.exists(), "{test}: {picture}");
+        }
     }
 
     fn baseline_of(dir: &Path, name: &str) -> Vec<u8> {

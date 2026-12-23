@@ -1505,7 +1505,7 @@ impl Running {
         let Readiness::Ready(held) = readiness else {
             return None;
         };
-        let outcomes = checks
+        let mut outcomes = checks
             .iter()
             .zip(held)
             .map(|(check, held)| {
@@ -1515,8 +1515,8 @@ impl Running {
                     check.poll(world, &self.captures, waited)
                 }
             })
-            .collect();
-        screenshot::forget(world);
+            .collect::<Vec<_>>();
+        screenshot::conclude(world, &mut outcomes, &mut report.screenshots);
         Some(outcomes)
     }
 }

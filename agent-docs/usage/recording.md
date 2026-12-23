@@ -129,6 +129,9 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   and `<name>.diff.png`; those files are never read, changed or deleted now,
   because one may be a baseline. Delete the stale ones by hand (and ignore
   `.diagnostics/` in version control).
+- Once a check of a name has settled on a mismatch, a later check of that name
+  in the same run passes or fails as usual, but the report and the pictures
+  stay those of the mismatch. One that `Within` waits out is not kept.
 - `RIN_UPDATE_SNAPSHOTS=1` (or inserting `ScreenshotSettings { update: true }`)
   rewrites every baseline with the picture taken, and the check passes.
 - The overlay (cursor, caption, pick outlines) is hidden from the picture.
