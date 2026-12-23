@@ -1,0 +1,249 @@
+//! How steps and targets read in the overlay, the trace page and the gallery.
+
+use alloc::{borrow::Cow, sync::Arc};
+use core::fmt;
+
+use bevy::{
+    ecs::resource::Resource,
+    input::{keyboard::KeyCode, mouse::MouseButton},
+};
+
+use crate::{
+    player::{Outcome, ScenarioReport},
+    scenario::{Modifiers, Step, flatten, with_group_path},
+    targets::Target,
+};
+
+type DescribeFn = dyn Fn(&Target) -> Option<String> + Send + Sync;
+
+#[derive(Resource, Default, Clone)]
+pub struct TargetDescriptions {
+    /// The first to answer wins.
+    describers: Vec<Arc<DescribeFn>>,
+}
+
+impl fmt::Debug for TargetDescriptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TargetDescriptions")
+            .field("describers", &self.describers.len())
+            .finish()
+    }
+}
+
+impl TargetDescriptions {
+    pub fn add(
+        &mut self,
+        describer: impl Fn(&Target) -> Option<String> + Send + Sync + 'static,
+    ) -> &mut Self {
+        self.describers.push(Arc::new(describer));
+        self
+    }
+
+    #[must_use]
+    pub fn describe(&self, target: &Target) -> String {
+        self.describers
+            .iter()
+            .find_map(|describer| describer(target))
+            .unwrap_or_else(|| self.plain(target))
+    }
+
+    fn plain(&self, target: &Target) -> String {
+        match target {
+            Target::Screen(position) => format!("({}, {})", position.x, position.y),
+            Target::Text(text) => text.clone(),
+            Target::World(position) => format!("({}, {}, {})", position.x, position.y, position.z),
+            Target::App(value) => value.to_string(),
+            Target::Component(name) | Target::Name(name) => name.clone(),
+            Target::Role {
+                label: Some(label), ..
+            } => label.clone(),
+            Target::Role { role, label: None } => format!("{role:?}"),
+            Target::Within(_, inner) => self.describe(inner),
+            Target::Nth(index, inner) => format!("{} #{index}", self.describe(inner)),
+        }
+    }
+}
+
+#[must_use]
+pub fn describe_target(target: &Target) -> String {
+    TargetDescriptions::default().describe(target)
+}
+
+fn key_label(key: KeyCode) -> String {
+    match key {
+        KeyCode::Equal => "=".into(),
+        KeyCode::Minus => "-".into(),
+        KeyCode::Space => "Space".into(),
+        KeyCode::Comma => ",".into(),
+        KeyCode::Period => ".".into(),
+        KeyCode::Slash => "/".into(),
+        other => {
+            let name = format!("{other:?}");
+            name.strip_prefix("Key")
+                .or_else(|| name.strip_prefix("Digit"))
+                .unwrap_or(&name)
+                .to_owned()
+        }
+    }
+}
+
+fn chord(key: KeyCode, modifiers: Modifiers) -> String {
+    let mut text = String::new();
+    for held in modifiers.keys() {
+        let name = format!("{held:?}");
+        let name = name
+            .strip_suffix("Left")
+            .or_else(|| name.strip_suffix("Right"))
+            .unwrap_or(&name);
+        text.push_str(name);
+        text.push('+');
+    }
+    text.push_str(&key_label(key));
+    text
+}
+
+const fn button_name(button: MouseButton) -> &'static str {
+    match button {
+        MouseButton::Left => "Click",
+        MouseButton::Right => "Right-click",
+        MouseButton::Middle => "Middle-click",
+        MouseButton::Back | MouseButton::Forward | MouseButton::Other(_) => "Click button",
+    }
+}
+
+fn finger_suffix(finger: u8) -> String {
+    if finger == 0 {
+        String::new()
+    } else {
+        format!(" (finger {finger})")
+    }
+}
+
+/// Where the steps, oldest first, left the pointer.
+#[must_use]
+pub fn last_pointer_target<'a, I>(steps: I) -> Option<Cow<'a, Target>>
+where
+    I: IntoIterator<Item = &'a Step>,
+    I::IntoIter: DoubleEndedIterator,
+{
+    steps.into_iter().rev().find_map(|step| match step.inner() {
+        Step::MoveTo(target)
+        | Step::Glide { target, .. }
+        | Step::Type {
+            into: Some(target), ..
+        }
+        | Step::Drag { to: target, .. } => Some(Cow::Borrowed(target)),
+        Step::MoveBurst(positions) => positions
+            .last()
+            .map(|position| Cow::Owned(Target::Screen(*position))),
+        _ => None,
+    })
+}
+
+/// `last` is the [`last_pointer_target`] of the earlier steps; it tells a click where it landed.
+#[must_use]
+pub fn describe_step(
+    step: &Step,
+    last: Option<&Target>,
+    descriptions: &TargetDescriptions,
+) -> String {
+    let with_target = |verb: &str| {
+        last.map_or_else(
+            || verb.to_owned(),
+            |target| format!("{verb}: {}", descriptions.describe(target)),
+        )
+    };
+    match step {
+        Step::MoveTo(target) => format!("Move to {}", descriptions.describe(target)),
+        Step::Glide { target, .. } => format!("Glide to {}", descriptions.describe(target)),
+        Step::Press(_) => with_target("Press"),
+        Step::Release(_) => with_target("Release"),
+        Step::Click(button) => with_target(button_name(*button)),
+        Step::Drag { from, to, .. } => format!(
+            "Drag {} to {}",
+            descriptions.describe(from),
+            descriptions.describe(to)
+        ),
+        Step::TouchDown { at, finger } => format!(
+            "Touch down on {}{}",
+            descriptions.describe(at),
+            finger_suffix(*finger)
+        ),
+        Step::TouchMove { to, finger } => format!(
+            "Touch move to {}{}",
+            descriptions.describe(to),
+            finger_suffix(*finger)
+        ),
+        Step::TouchUp { finger } => format!("Touch up{}", finger_suffix(*finger)),
+        Step::TouchCancel { finger } => format!("Touch cancel{}", finger_suffix(*finger)),
+        Step::TouchTap(target) => format!("Tap {}", descriptions.describe(target)),
+        Step::TouchDrag { from, to, .. } => format!(
+            "Touch drag {} to {}",
+            descriptions.describe(from),
+            descriptions.describe(to)
+        ),
+        Step::Wheel { x, y } => format!("Scroll ({x}, {y})"),
+        Step::MoveBurst(positions) => format!("Move burst of {} positions", positions.len()),
+        Step::Key { key, modifiers } => format!("Hold {}", chord(*key, *modifiers)),
+        Step::KeyUp { key, modifiers } => format!("Release {}", chord(*key, *modifiers)),
+        Step::Tap { key, modifiers } => format!("Tap {}", chord(*key, *modifiers)),
+        Step::Type { text, into: None } => format!("Type {text:?}"),
+        Step::Type {
+            text,
+            into: Some(target),
+        } => format!("Type {text:?} into {}", descriptions.describe(target)),
+        Step::Wait(frames) => format!("Wait {frames} frames"),
+        Step::Check(check) => format!("Check: {check}"),
+        Step::Capture { name, value } => format!("Capture {name:?}: {value}"),
+        Step::Caption(text) => text.clone(),
+        Step::Timeout(frames, inner) => format!(
+            "{} (waits up to {frames} frames)",
+            describe_step(inner, last, descriptions)
+        ),
+        Step::Force(inner) => format!("{} (forced)", describe_step(inner, last, descriptions)),
+        Step::Group { name, steps } => format!("{name} ({} steps)", flatten(steps).len()),
+    }
+}
+
+pub(crate) fn step_line<'a, I>(
+    step: &Step,
+    earlier: I,
+    group: &[String],
+    number: Option<usize>,
+    descriptions: &TargetDescriptions,
+) -> String
+where
+    I: IntoIterator<Item = &'a Step>,
+    I::IntoIter: DoubleEndedIterator,
+{
+    let last = last_pointer_target(earlier);
+    let mut words = describe_step(step, last.as_deref(), descriptions);
+    if let Some(number) = number {
+        words = format!("{number}. {words}");
+    }
+    with_group_path(group, &words)
+}
+
+#[must_use]
+pub fn current_step_text(
+    report: &ScenarioReport,
+    descriptions: &TargetDescriptions,
+) -> Option<String> {
+    let index = report
+        .steps
+        .iter()
+        .rposition(|record| !matches!(record.outcome, Outcome::Skipped))?;
+    let record = report.steps.get(index)?;
+    let earlier = report
+        .steps
+        .get(..index)?
+        .iter()
+        .map(|earlier| &earlier.step);
+    Some(step_line(
+        &record.step,
+        earlier,
+        &record.group,
+        None,
+        descriptions,
+    ))
+}

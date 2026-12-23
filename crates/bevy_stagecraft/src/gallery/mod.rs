@@ -21,6 +21,7 @@ mod catalogue;
 mod control;
 mod input;
 mod pick;
+mod run;
 mod state;
 mod ui;
 mod watch;

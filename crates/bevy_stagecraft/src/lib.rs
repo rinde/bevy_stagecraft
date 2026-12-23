@@ -30,6 +30,7 @@ pub mod session;
 pub mod targets;
 pub mod trace;
 pub mod variant;
+pub mod wording;
 
 pub use annotation::{Disabled, TAGS_ENV, TagFilter};
 #[cfg(feature = "record")]
@@ -65,8 +66,7 @@ pub use input::{
     keystroke,
 };
 pub use overlay::{
-    CursorOverlayPlugin, OverlayCamera, OverlaySystems, OverlayTheme, TargetDescriptions,
-    checkpoint_text, checks_text, current_step_text, describe_step, describe_target,
+    CursorOverlayPlugin, OverlayCamera, OverlaySystems, OverlayTheme, checkpoint_text, checks_text,
 };
 pub use player::{
     CheckKind, CheckRecord, Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport,
@@ -98,3 +98,6 @@ pub use trace::{
     step_title,
 };
 pub use variant::{DEFAULT_VARIANT_NAME, Variant};
+pub use wording::{
+    TargetDescriptions, current_step_text, describe_step, describe_target, last_pointer_target,
+};

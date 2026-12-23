@@ -5,10 +5,10 @@ use crate::{
     annotation::Disabled,
     capture::{FilmstripCell, Frame, Mark, encode_gif, filmstrip},
     check::{ScreenshotRecord, ScreenshotResult, suggest::SnapshotChange},
-    overlay::TargetDescriptions,
     player::{CheckKind, Outcome, ScenarioReport, ScenarioStatus, StepRecord},
     recorder::{Capture, RecordError, RecordingOutcome, ScenarioRecording, create_dir, write_file},
     trace::{ScenarioTrace, StepView, TracePoint, step_title},
+    wording::TargetDescriptions,
 };
 
 pub const FILMSTRIP_THUMB_WIDTH: u32 = 320;

@@ -295,15 +295,24 @@ struct Running {
     expect_waited: u32,
 }
 
+#[derive(Debug, Default)]
+enum Phase {
+    #[default]
+    Idle,
+    Pending {
+        scenario: Box<Scenario>,
+        setup: Result<(), String>,
+    },
+    Running(Box<Running>),
+    Halted(Box<Running>),
+}
+
 #[derive(Resource, Debug, Default)]
 pub struct ScenarioPlayer {
-    pending: Option<Scenario>,
-    setup_failure: Option<String>,
-    running: Option<Running>,
+    phase: Phase,
     tracing: Option<NoiseFilter>,
     trace: Option<ScenarioTrace>,
     halt_before: Option<usize>,
-    halted: bool,
     catching: Option<catch::Catching>,
     /// The panics so far of frames that run before a `start` still to come.
     held: Option<Vec<String>>,
@@ -316,28 +325,42 @@ pub struct ScenarioPlayer {
 impl ScenarioPlayer {
     /// The app should have run `scenario.run_setup` and laid its UI out first.
     pub fn start(&mut self, scenario: Scenario) {
-        self.running = None;
-        self.pending = Some(scenario);
-        self.setup_failure = None;
-        self.held = None;
+        self.start_after_setup(scenario, Ok(()));
     }
 
-    pub fn start_after_setup(&mut self, scenario: Scenario, setup: Result<bool, String>) {
-        self.start(scenario);
-        self.setup_failure = setup.err();
+    pub fn start_after_setup(&mut self, scenario: Scenario, setup: Result<(), String>) {
+        self.phase = Phase::Pending {
+            scenario: Box::new(scenario),
+            setup,
+        };
+        self.held = None;
     }
 
     #[must_use]
     pub const fn is_active(&self) -> bool {
-        self.pending.is_some() || self.running.is_some()
+        !matches!(self.phase, Phase::Idle)
+    }
+
+    fn run(&self) -> Option<&Running> {
+        match &self.phase {
+            Phase::Running(run) | Phase::Halted(run) => Some(run),
+            Phase::Idle | Phase::Pending { .. } => None,
+        }
+    }
+
+    fn run_mut(&mut self) -> Option<&mut Running> {
+        match &mut self.phase {
+            Phase::Running(run) | Phase::Halted(run) => Some(run),
+            Phase::Idle | Phase::Pending { .. } => None,
+        }
     }
 
     /// Does nothing once the expectations have begun to run.
     #[cfg(feature = "gallery")]
     pub(crate) fn add_expect(&mut self, check: Check) {
-        if let Some(scenario) = self.pending.as_mut() {
+        if let Phase::Pending { scenario, .. } = &mut self.phase {
             scenario.push_expect(check);
-        } else if let Some(running) = self.running.as_mut()
+        } else if let Some(running) = self.run_mut()
             && running.expected.is_none()
         {
             running.scenario.push_expect(check);
@@ -400,16 +423,13 @@ impl ScenarioPlayer {
 
     fn drop_run(&mut self) {
         self.keeps_catching = false;
-        self.pending = None;
-        self.running = None;
+        self.phase = Phase::Idle;
+        self.halt_before = None;
     }
 
     pub fn stop(&mut self) {
-        self.pending = None;
-        self.running = None;
-        self.setup_failure = None;
+        self.phase = Phase::Idle;
         self.halt_before = None;
-        self.halted = false;
         self.held = None;
     }
 
@@ -428,25 +448,35 @@ impl ScenarioPlayer {
     }
 
     /// `None` lets the run on. Call before [`ScenarioPlayer::start`] or while the run is going.
-    pub const fn pause_before(&mut self, index: Option<usize>) {
+    pub fn pause_before(&mut self, index: Option<usize>) {
         self.halt_before = index;
-        self.halted = false;
+        self.phase = match core::mem::take(&mut self.phase) {
+            Phase::Halted(run) => Phase::Running(run),
+            other => other,
+        };
     }
 
     #[must_use]
     pub const fn halted(&self) -> bool {
-        self.halted
+        matches!(self.phase, Phase::Halted(_))
+    }
+
+    fn halt(&mut self) {
+        self.phase = match core::mem::take(&mut self.phase) {
+            Phase::Running(run) => Phase::Halted(run),
+            other => other,
+        };
     }
 
     #[must_use]
     pub fn steps_started(&self) -> usize {
-        self.running.as_ref().map_or(0, |run| run.next_step)
+        self.run().map_or(0, |run| run.next_step)
     }
 
     /// A player with no scenario counts as between steps; a step waiting on a check or target does not.
     #[must_use]
     pub fn at_step_boundary(&self) -> bool {
-        self.running.as_ref().is_none_or(|run| {
+        self.run().is_none_or(|run| {
             run.ops.iter().all(|op| {
                 !matches!(
                     op,
@@ -465,7 +495,7 @@ fn trace_point(world: &mut World) {
     let Some(mut player) = world.remove_resource::<ScenarioPlayer>() else {
         return;
     };
-    if !player.halted
+    if !player.halted()
         && let Some(filter) = player.tracing.clone()
         && let Some(report) = world.get_resource::<ScenarioReport>()
     {
@@ -548,7 +578,7 @@ fn add_panics(message: &mut String, panics: &[String]) {
     }
 }
 
-pub(crate) fn with_panics(setup: Result<bool, String>, panics: &[String]) -> Result<bool, String> {
+pub(crate) fn with_panics(setup: Result<(), String>, panics: &[String]) -> Result<(), String> {
     if panics.is_empty() {
         return setup;
     }
@@ -605,7 +635,7 @@ fn fail_caught_errors(world: &mut World) {
     } else if let Some(logged) = player.between_runs.as_mut() {
         log_panics(logged, caught);
     } else if let Some(mut report) = world.get_resource_mut::<ScenarioReport>() {
-        match (last_started_step(&report), player.running.as_mut()) {
+        match (last_started_step(&report), player.run_mut()) {
             (Some(index), Some(run)) => {
                 let message = step_failure(&report, index, &caught);
                 run.abort(&mut report, index, message);
@@ -613,9 +643,10 @@ fn fail_caught_errors(world: &mut World) {
             (index, _) => {
                 fail_with_panics(&mut report, &caught);
                 if index.is_none()
-                    && let Some(run) = player.running.take()
+                    && let Some(run) = player.run()
                 {
                     run.record_expects(&mut report);
+                    player.phase = Phase::Idle;
                 }
             }
         }
@@ -674,8 +705,13 @@ fn record_expects(report: &mut ScenarioReport, scenario: &Scenario, outcomes: &[
 }
 
 impl ScenarioPlayer {
-    fn begin(&mut self, world: &mut World, report: &mut ScenarioReport, scenario: Scenario) {
-        self.halted = false;
+    fn begin(
+        &mut self,
+        world: &mut World,
+        report: &mut ScenarioReport,
+        scenario: Scenario,
+        setup: Result<(), String>,
+    ) -> Phase {
         self.trace = self.tracing.clone().map(|filter| {
             let first = TracePoint::take(world, &filter, 0, 0, false);
             let mut trace = ScenarioTrace::new(filter);
@@ -710,12 +746,12 @@ impl ScenarioPlayer {
             .err()
             .map(|error| error.to_string())
         };
-        if let Some(message) = self.setup_failure.take().or_else(invalid) {
+        if let Some(message) = setup.err().or_else(invalid) {
             report.setup_failure = Some(message);
             record_expects(report, &scenario, &[]);
             report.frames = 1;
             report.finished = true;
-            return;
+            return Phase::Idle;
         }
         // What the script last did beats the real cursor, so a gallery restart does not depend on the mouse.
         let cursor = world
@@ -732,7 +768,7 @@ impl ScenarioPlayer {
         if let Some(mut pictures) = world.get_resource_mut::<Pictures>() {
             pictures.reset();
         }
-        self.running = Some(Running {
+        Phase::Running(Box::new(Running {
             scenario,
             plan,
             next_step: 0,
@@ -749,24 +785,22 @@ impl ScenarioPlayer {
             scenes_waited: 0,
             scenes_ready: false,
             expect_waited: 0,
-        });
+        }))
     }
 
     fn advance(&mut self, world: &mut World, report: &mut ScenarioReport, settled: bool) {
         self.advance_frame(world, report, settled);
-        if let Some(run) = self.running.as_mut() {
+        if let Phase::Running(run) | Phase::Halted(run) = &mut self.phase {
             move_targets(&mut self.trace, run);
         }
     }
 
     fn advance_frame(&mut self, world: &mut World, report: &mut ScenarioReport, settled: bool) {
-        if self.halted {
-            return;
-        }
-        if let Some(scenario) = self.pending.take() {
-            self.begin(world, report, scenario);
-        }
-        let Some(run) = self.running.as_mut() else {
+        self.phase = match core::mem::take(&mut self.phase) {
+            Phase::Pending { scenario, setup } => self.begin(world, report, *scenario, setup),
+            other => other,
+        };
+        let Phase::Running(run) = &mut self.phase else {
             return;
         };
         if !settled && !matches!(run.ops.front(), Some(Op::Frame(..))) {
@@ -778,7 +812,7 @@ impl ScenarioPlayer {
             SceneWait::Waiting => return,
             SceneWait::TimedOut => {
                 run.record_expects(report);
-                self.running = None;
+                self.phase = Phase::Idle;
                 return;
             }
         }
@@ -787,7 +821,7 @@ impl ScenarioPlayer {
                 if self.halt_before.is_some_and(|index| run.next_step >= index) {
                     // This frame did not happen; the next call takes up from here.
                     report.frames -= 1;
-                    self.halted = true;
+                    self.halt();
                     return;
                 }
                 if run.next_step < run.plan.len() {
@@ -798,7 +832,7 @@ impl ScenarioPlayer {
                 }
                 if run.finish(world, report) {
                     move_targets(&mut self.trace, run);
-                    self.running = None;
+                    self.phase = Phase::Idle;
                 }
                 return;
             };
@@ -1598,6 +1632,7 @@ const SETTLE_FRAMES: usize = 2;
 impl Scenario {
     /// Gets [`ScenarioPlayerPlugin`] if the app lacks it, even after the app is finished.
     /// The window size and scale factor the scenario sets stay on the primary window.
+    /// Clears the player's [`ScenarioPlayer::pause_before`] point, so the run does not halt.
     pub fn run_in(&self, app: &mut App) -> ScenarioReport {
         self.play_in(app, None).0
     }

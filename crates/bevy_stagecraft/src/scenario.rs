@@ -902,35 +902,31 @@ impl Scenario {
         self.expects.clone()
     }
 
-    /// Whether the scenario had a setup.
-    ///
     /// # Errors
     ///
     /// Why the app's setup failed; the closure does not run then.
-    pub fn run_setup(&self, world: &mut World) -> Result<bool, String> {
+    pub fn run_setup(&self, world: &mut World) -> Result<(), String> {
         if let Some(setup) = &self.app_setup {
             setup.build(world, self.base_dir.as_deref())?;
         }
         if let Some(hook) = &self.setup {
             hook(world);
         }
-        Ok(self.app_setup.is_some() || self.setup.is_some())
+        Ok(())
     }
 
-    /// Whether the scenario had a view.
-    ///
     /// # Errors
     ///
     /// Why the app's view could not be arranged, such as a value that does
     /// not read as the app's view type; the closure does not run then.
-    pub fn run_view(&self, world: &mut World) -> Result<bool, String> {
+    pub fn run_view(&self, world: &mut World) -> Result<(), String> {
         if let Some(view) = &self.app_view {
             view.arrange(world)?;
         }
         if let Some(hook) = &self.view {
             hook(world);
         }
-        Ok(self.app_view.is_some() || self.view.is_some())
+        Ok(())
     }
 }
 

@@ -6,7 +6,10 @@ use std::path::PathBuf;
 
 use bevy::{ecs::resource::Resource, text::RemSize};
 
-use super::Gallery;
+use super::{
+    Gallery,
+    run::{Drive, Run},
+};
 use crate::{
     check::{Check, pick::Picked, suggest::NoiseFilter},
     session::{SavedSession, SessionError},
@@ -203,10 +206,10 @@ pub enum Recording {
     On,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Picking {
     Off,
-    On,
+    On { picked: Option<Picked> },
 }
 
 /// [`Self::entries`] and the like are about the end's list; the `checkpoint_`
@@ -442,18 +445,19 @@ pub(super) enum FilterFocus {
     Elsewhere,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct RunAll {
+    pub(super) report: GalleryRunReport,
+    pub(super) slot: usize,
+}
+
 #[derive(Resource, Debug, Clone)]
 pub struct GalleryState {
-    pub(crate) selected: Option<usize>,
-    pub(crate) phase: GalleryPhase,
-    pub(crate) playing: bool,
-    pub(crate) taken_over: bool,
+    pub(super) run: Run,
     pub(crate) speed: Speed,
     pub(crate) looping: bool,
     pub(crate) loop_pause: u16,
     pub(crate) tick: u32,
-    pub(crate) step: Option<PendingStep>,
-    pub(crate) jump: Option<usize>,
     pub(crate) pending: Vec<GalleryAction>,
     pub(crate) variant: usize,
     /// Kept while no entry carries it, so it applies again when one does.
@@ -470,14 +474,12 @@ pub struct GalleryState {
     pub(crate) recording: Recording,
     pub(crate) suggestions: Option<Suggestions>,
     pub(crate) picking: Picking,
-    pub(crate) picked: Option<Picked>,
     pub(crate) revision: u32,
     /// Apart from `revision`, which respawns the Scenario tab's rows.
     pub(crate) trace_revision: u32,
-    pub(crate) setup: Result<bool, String>,
+    pub(crate) setup: Result<(), String>,
     /// Set while the whole catalog plays; the next entry follows the last finished.
-    pub(crate) run_all: Option<GalleryRunReport>,
-    pub(crate) run_slot: usize,
+    pub(super) run_all: Option<RunAll>,
     pub(crate) tab: GalleryTab,
     /// Also the trace of a run on its way (a jump), since runs are deterministic.
     pub(crate) trace: Option<ScenarioTrace>,
@@ -496,16 +498,11 @@ impl GalleryState {
     #[must_use]
     pub(crate) fn new(export_dir: PathBuf, loop_pause: u16, noise: NoiseFilter) -> Self {
         Self {
-            selected: None,
-            phase: GalleryPhase::Idle,
-            playing: false,
-            taken_over: false,
+            run: Run::None,
             speed: Speed::Normal,
             looping: true,
             loop_pause,
             tick: 0,
-            step: None,
-            jump: None,
             pending: Vec::new(),
             variant: 0,
             tag: None,
@@ -519,12 +516,10 @@ impl GalleryState {
             recording: Recording::Off,
             suggestions: None,
             picking: Picking::Off,
-            picked: None,
             revision: 0,
             trace_revision: 0,
-            setup: Ok(false),
+            setup: Ok(()),
             run_all: None,
-            run_slot: 0,
             tab: GalleryTab::Scenario,
             trace: None,
             trace_step: None,
@@ -538,8 +533,7 @@ impl GalleryState {
 
     pub(crate) fn begin_run_all(&mut self) {
         self.looping = false;
-        self.run_all = Some(GalleryRunReport::default());
-        self.run_slot = 0;
+        self.run_all = Some(RunAll::default());
     }
 
     #[must_use]
@@ -553,7 +547,7 @@ impl GalleryState {
 
     /// Keeps the selection and results following the entries they belong to.
     pub(crate) fn insert_entry(&mut self, index: usize) {
-        if let Some(selected) = self.selected.as_mut()
+        if let Some(selected) = self.run.entry_mut()
             && *selected >= index
         {
             *selected = selected.saturating_add(1);
@@ -577,31 +571,29 @@ impl GalleryState {
 
     #[must_use]
     pub const fn selected(&self) -> Option<usize> {
-        self.selected
+        self.run.entry()
     }
 
     #[must_use]
     pub const fn phase(&self) -> GalleryPhase {
-        self.phase
+        self.run.phase()
     }
 
     #[must_use]
     pub const fn jumping_to(&self) -> Option<usize> {
-        self.jump
+        self.run.jumping_to()
     }
 
+    /// `false` once a run is over and will not start again by itself.
     #[must_use]
     pub const fn is_playing(&self) -> bool {
-        self.playing && !self.taken_over
+        self.run.is_playing(self.looping)
     }
 
     /// Paused, stepping, taken over, finished and recording are not running.
     #[must_use]
     pub const fn is_script_playing(&self) -> bool {
-        self.selected.is_some()
-            && !self.taken_over
-            && (self.playing || self.jump.is_some())
-            && !matches!(self.phase, GalleryPhase::Finished(_))
+        matches!(self.run.drive(), Some(Drive::Playing | Drive::Jumping(_))) && !self.is_finished()
     }
 
     #[must_use]
@@ -611,12 +603,12 @@ impl GalleryState {
 
     #[must_use]
     pub const fn is_taken_over(&self) -> bool {
-        self.taken_over
+        self.run.is_taken_over()
     }
 
     #[must_use]
     pub const fn is_finished(&self) -> bool {
-        matches!(self.phase, GalleryPhase::Finished(_))
+        matches!(self.run.phase(), GalleryPhase::Finished(_))
     }
 
     #[must_use]
@@ -681,12 +673,22 @@ impl GalleryState {
 
     #[must_use]
     pub const fn is_picking(&self) -> bool {
-        matches!(self.picking, Picking::On)
+        matches!(self.picking, Picking::On { .. })
     }
 
     #[must_use]
     pub const fn picked(&self) -> Option<&Picked> {
-        self.picked.as_ref()
+        match &self.picking {
+            Picking::On { picked } => picked.as_ref(),
+            Picking::Off => None,
+        }
+    }
+
+    pub(super) const fn picked_mut(&mut self) -> Option<&mut Picked> {
+        match &mut self.picking {
+            Picking::On { picked } => picked.as_mut(),
+            Picking::Off => None,
+        }
     }
 
     #[must_use]
@@ -783,7 +785,7 @@ impl GalleryState {
 
     #[must_use]
     pub const fn input_is_scripted(&self) -> bool {
-        self.selected.is_some() && !self.taken_over
+        self.run.entry().is_some() && !self.run.is_taken_over()
     }
 }
 
