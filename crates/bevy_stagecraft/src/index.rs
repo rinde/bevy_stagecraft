@@ -1,9 +1,10 @@
+use alloc::collections::BTreeMap;
 use core::fmt::Write as _;
 use std::{fs, path::Path};
 
 use crate::{
     annotation::Disabled,
-    capture::{FilmstripCell, Frame, Mark, encode_gif, filmstrip},
+    capture::{CaptureError, FilmstripCell, Frame, Mark, encode_gif, filmstrip},
     check::{ScreenshotRecord, ScreenshotResult, suggest::SnapshotChange},
     player::{CheckKind, Outcome, ScenarioReport, ScenarioStatus, StepRecord},
     recorder::{Capture, RecordError, RecordingOutcome, ScenarioRecording, create_dir, write_file},
@@ -35,56 +36,78 @@ pub fn picture_file(frame: u32) -> String {
     format!("frame-{frame:05}.png")
 }
 
+/// Holds no full-size pixels, so that a long run's pictures fit in memory.
+#[derive(Debug)]
+pub(crate) struct Reduced {
+    failed: bool,
+    png: Vec<u8>,
+    thumbnail: Frame,
+    gif: Frame,
+}
+
+impl Reduced {
+    pub(crate) fn new(capture: &Capture) -> Result<Self, CaptureError> {
+        Ok(Self {
+            failed: capture.meta.failed,
+            png: capture.frame.to_png()?,
+            thumbnail: capture.frame.scaled_to_width(FILMSTRIP_THUMB_WIDTH),
+            gif: capture.frame.scaled_to_width(GIF_WIDTH),
+        })
+    }
+}
+
+/// A scenario's pictures by frame number.
+pub(crate) type Reel = BTreeMap<u32, Result<Reduced, CaptureError>>;
+
 pub(crate) fn write_scenario(
     folder: &Path,
-    pictures: &[Capture],
+    reel: Reel,
     recording: &ScenarioRecording,
 ) -> Result<(), RecordError> {
     create_dir(folder)?;
-    for picture in pictures {
-        write_file(
-            &folder.join(picture_file(picture.meta.frame)),
-            &picture.frame.to_png()?,
-        )?;
+    let mut frames = Vec::with_capacity(reel.len());
+    let mut cells = Vec::with_capacity(reel.len());
+    let mut pictures = Vec::with_capacity(reel.len());
+    for (frame, reduced) in reel {
+        let Reduced {
+            failed,
+            png,
+            thumbnail,
+            gif,
+        } = reduced?;
+        write_file(&folder.join(picture_file(frame)), &png)?;
+        let mark = if frame == 0 {
+            Mark::Neutral
+        } else if failed {
+            Mark::Fail
+        } else {
+            Mark::Pass
+        };
+        cells.push(FilmstripCell {
+            frame: thumbnail,
+            mark,
+            number: frame,
+        });
+        pictures.push(gif);
+        frames.push(frame);
     }
-    let cells: Vec<FilmstripCell> = pictures
-        .iter()
-        .map(|picture| FilmstripCell {
-            frame: picture.frame.scaled_to_width(FILMSTRIP_THUMB_WIDTH),
-            mark: if picture.meta.frame == 0 {
-                Mark::Neutral
-            } else if picture.meta.failed {
-                Mark::Fail
-            } else {
-                Mark::Pass
-            },
-            number: picture.meta.frame,
-        })
-        .collect();
     if let Some(strip) = filmstrip(&cells, FILMSTRIP_COLUMNS) {
         write_file(&folder.join(FILMSTRIP_FILE), &strip.to_png()?)?;
     }
-    let gif_frames: Vec<(Frame, u32)> = pictures
-        .iter()
-        .enumerate()
-        .map(|(index, picture)| {
-            let next = pictures
-                .get(index + 1)
-                .map(|following| following.meta.frame);
-            (
-                picture.frame.scaled_to_width(GIF_WIDTH),
-                delay_ms(picture.meta.frame, next),
-            )
-        })
-        .collect();
-    if !gif_frames.is_empty() {
-        write_file(&folder.join(GIF_FILE), &encode_gif(&gif_frames)?)?;
+    drop(cells);
+    if !pictures.is_empty() {
+        let next = frames.iter().skip(1).copied().map(Some).chain([None]);
+        let delays = frames
+            .iter()
+            .zip(next)
+            .map(|(&frame, next)| delay_ms(frame, next));
+        let gif_frames = pictures.into_iter().zip(delays);
+        write_file(&folder.join(GIF_FILE), &encode_gif(gif_frames)?)?;
     }
     if let Some(report) = recording.report() {
         copy_snapshots(folder, &report.screenshots)?;
     }
     if let Some(trace) = recording.trace() {
-        let frames: Vec<u32> = pictures.iter().map(|picture| picture.meta.frame).collect();
         write_file(
             &folder.join(TRACE_FILE),
             trace_html(recording, trace, &frames).as_bytes(),
@@ -638,7 +661,7 @@ pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ScenarioError, Step};
+    use crate::{CaptureMeta, ScenarioError, Step};
     use bevy::prelude::{Reflect, ReflectResource, Resource};
 
     fn percent_decode(text: &str) -> String {
@@ -1010,6 +1033,58 @@ mod tests {
     fn a_failed_scenario_with_a_trace_links_its_steps_from_the_index() {
         let html = index_html(&[traced_failure()]);
         assert!(html.contains("shows-it/trace.html#step-1"), "{html}");
+    }
+
+    #[test]
+    fn a_scenario_folder_holds_the_pictures_filmstrip_gif_and_trace()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let folder = std::env::temp_dir().join(format!("rin-reel-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        let taken = [
+            (0, false, [200, 0, 0, 255]),
+            (6, false, [0, 200, 0, 255]),
+            (36, true, [0, 0, 200, 255]),
+        ]
+        .map(|(frame, failed, color)| Capture {
+            meta: CaptureMeta { frame, failed },
+            frame: Frame::filled(800, 10, color),
+        });
+        let reel = taken
+            .iter()
+            .rev()
+            .map(|capture| (capture.meta.frame, Reduced::new(capture)))
+            .collect();
+        let recording = traced_failure();
+
+        write_scenario(&folder, reel, &recording)?;
+
+        for capture in &taken {
+            let png = fs::read(folder.join(picture_file(capture.meta.frame)))?;
+            assert_eq!(png, capture.frame.to_png()?, "the full-size picture");
+        }
+        let marks = [Mark::Neutral, Mark::Pass, Mark::Fail];
+        let cells: Vec<_> = taken
+            .iter()
+            .zip(marks)
+            .map(|(capture, mark)| FilmstripCell {
+                frame: capture.frame.scaled_to_width(FILMSTRIP_THUMB_WIDTH),
+                mark,
+                number: capture.meta.frame,
+            })
+            .collect();
+        let strip = filmstrip(&cells, FILMSTRIP_COLUMNS).ok_or("no filmstrip")?;
+        assert_eq!(fs::read(folder.join(FILMSTRIP_FILE))?, strip.to_png()?);
+        let small = taken
+            .iter()
+            .map(|capture| capture.frame.scaled_to_width(GIF_WIDTH));
+        let gif = encode_gif(small.zip([100, 500, LAST_FRAME_MS]))?;
+        assert_eq!(fs::read(folder.join(GIF_FILE))?, gif, "in frame order");
+        let trace = recording.trace().ok_or("no trace")?;
+        let html = fs::read_to_string(folder.join(TRACE_FILE))?;
+        assert_eq!(html, trace_html(&recording, trace, &[0, 6, 36]));
+        assert!(html.contains("<img src=\"frame-"), "{html}");
+        fs::remove_dir_all(&folder)?;
+        Ok(())
     }
 
     #[test]

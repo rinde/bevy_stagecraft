@@ -256,7 +256,7 @@ impl Frame {
 /// # Errors
 ///
 /// Fails if a frame does not fit the first one's size, or the encoder fails.
-pub fn encode_gif(frames: &[(Frame, u32)]) -> Result<Vec<u8>, CaptureError> {
+pub fn encode_gif(frames: impl IntoIterator<Item = (Frame, u32)>) -> Result<Vec<u8>, CaptureError> {
     let mut bytes = Vec::new();
     {
         let mut encoder = GifEncoder::new_with_speed(Cursor::new(&mut bytes), GIF_SPEED);
@@ -264,14 +264,14 @@ pub fn encode_gif(frames: &[(Frame, u32)]) -> Result<Vec<u8>, CaptureError> {
             .set_repeat(Repeat::Infinite)
             .map_err(|error| CaptureError::Encode(error.to_string()))?;
         for (frame, delay_ms) in frames {
-            let image = RgbaImage::from_raw(frame.width, frame.height, frame.rgba.clone())
+            let image = RgbaImage::from_raw(frame.width, frame.height, frame.rgba)
                 .ok_or(CaptureError::BadSize)?;
             encoder
                 .encode_frame(image::Frame::from_parts(
                     image,
                     0,
                     0,
-                    Delay::from_numer_denom_ms(*delay_ms, 1),
+                    Delay::from_numer_denom_ms(delay_ms, 1),
                 ))
                 .map_err(|error| CaptureError::Encode(error.to_string()))?;
         }
@@ -536,7 +536,7 @@ mod tests {
             (flat(8, 8, [255, 0, 0, 255]), 100),
             (flat(8, 8, [0, 255, 0, 255]), 100),
         ];
-        let gif = encode_gif(&frames).unwrap_or_default();
+        let gif = encode_gif(frames).unwrap_or_default();
         assert_eq!(gif.get(..6), Some(&b"GIF89a"[..]));
         let decoded =
             GifDecoder::new(Cursor::new(gif)).map_or(0, |decoder| decoder.into_frames().count());

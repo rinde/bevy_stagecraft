@@ -87,10 +87,6 @@ fn gpu_a_click_reaches_a_button_through_an_image_targeted_camera() {
         app.world_mut(),
         CaptureMeta {
             frame: 1,
-            steps: Vec::new(),
-            step_text: String::new(),
-            checks_text: String::new(),
-            caption: None,
             failed: false,
         },
     );
