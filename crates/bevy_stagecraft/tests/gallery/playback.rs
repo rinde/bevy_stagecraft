@@ -2,8 +2,9 @@ use crate::common::*;
 use crate::support::*;
 use bevy::{app::AppExit, prelude::*};
 use bevy_stagecraft::{
-    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Scenario, ScenarioResult, Speed,
-    Step, player::ScenarioReport,
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, NoiseFilter, Scenario,
+    ScenarioResult, Speed, Step,
+    player::{ScenarioReport, ScenarioStatus},
 };
 
 #[test]
@@ -17,6 +18,23 @@ fn picking_a_scenario_resets_the_app_and_plays_it_to_a_passing_result() {
     assert_eq!(state.result(0), Some(ScenarioResult::Passed));
     assert_eq!(state.result(1), None, "the other entry has not run");
     assert_eq!(app.world().resource::<Resets>().0, 1);
+}
+
+#[test]
+fn run_in_refuses_an_app_with_the_gallery_instead_of_never_returning() {
+    let mut app = gallery_app();
+    let scenario = adds(1).should_fail("issue 7");
+
+    let report = scenario.run_in(&mut app);
+    let (traced, trace) = scenario.run_in_traced(&mut app, NoiseFilter::default());
+
+    assert_eq!(report.status(true), ScenarioStatus::Failed);
+    let failures = report.failures().join("\n");
+    assert!(failures.contains("GalleryPlugin"), "{failures}");
+    assert_eq!(traced, report);
+    assert_eq!(trace.points().len(), 0);
+    let mut roots = app.world_mut().query::<&AppRoot>();
+    assert_eq!(roots.iter(app.world()).count(), 0, "the setup did not run");
 }
 
 #[test]
