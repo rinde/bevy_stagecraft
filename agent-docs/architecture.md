@@ -130,8 +130,9 @@ picture for all the expectations pending at the end); the
 recorder answers it in `Last` (reusing the recording's own frame where it has
 one), hides the overlay for it and puts the overlay back. A world without
 `Pictures` (headless, gallery) never gets an answer, so those checks end as
-skipped. The pure compare, crop and diff code is ungated; PNG encoding needs
-feature `record`.
+skipped. Before a run, `Recorder` gives it the reason when that scenario shares
+its baselines with another, and its screenshot checks are then broken. The pure
+compare, crop and diff code is ungated; PNG encoding needs feature `record`.
 
 ## Traces
 
