@@ -880,7 +880,23 @@ impl Check {
                 other => other,
             },
             screen @ Self::Screenshot { .. } => screenshot::verdict(world, screen),
-            leaf => match leaf.evaluate(world, captures) {
+            leaf @ (Self::App(_)
+            | Self::Shows(_)
+            | Self::Hovered(_)
+            | Self::Count { .. }
+            | Self::Resource { .. }
+            | Self::Component { .. }
+            | Self::InState { .. }
+            | Self::Disabled(_)
+            | Self::Checked(_)
+            | Self::Selected(_)
+            | Self::Pressed(_)
+            | Self::Focused(_)
+            | Self::Visible(_)
+            | Self::OnTop(_)
+            | Self::Exists(_)
+            | Self::TextOf(..)
+            | Self::Tree { .. }) => match leaf.evaluate(world, captures) {
                 Ok(Ok(())) => Verdict::Holds,
                 Ok(Err(message)) => Verdict::Fails(message),
                 Err(message) => Verdict::Broken(message),
