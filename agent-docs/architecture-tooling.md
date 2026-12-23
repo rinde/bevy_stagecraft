@@ -77,8 +77,8 @@ Read: [`check::pick`](../crates/bevy_stagecraft/src/check/pick.rs),
 
 ## How a recording becomes a scenario
 
-`SessionPlugin` (`session/mod.rs`) logs the primary window's real mouse, keyboard
-and touch input as `RecordedEvent`s stamped with a frame counter at the fixed
+`SessionPlugin` (`session/mod.rs`, logging in `session/recorder.rs`) logs the
+primary window's real mouse, keyboard and touch input as `RecordedEvent`s stamped with a frame counter at the fixed
 1/60 s, so playback does not depend on the frame rate of the session. On stop,
 the pure `session::log` (`steps_from_events`, `read_log`) turns the log into
 steps and says where each checkpoint falls; it needs no window, so it is tested
