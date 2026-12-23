@@ -118,6 +118,14 @@ selection runs the reset hook; a system still panicking after that fails that
 scenario's setup. See
 [a panic in the app](panics.md) for one during a run.
 
+## Export RON
+
+**Export RON** writes the selected scenario into the export directory (`with_export_dir`)
+under its name, and never replaces a file: a taken name becomes `{name}-2.ron`, and so on.
+The status line shows the file. Nothing is written when one of those files already holds
+exactly this scenario, or when the entry was loaded from the export directory and **Pick**
+has added no check to it since.
+
 ## Editing scenario files while the gallery runs
 
 `Gallery::directory(name, dir, &registry)` adds a group of the `.ron` scenarios

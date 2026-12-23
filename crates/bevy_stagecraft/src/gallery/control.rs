@@ -1,7 +1,11 @@
 //! `release_held` cancels every finger the script holds so the app sees a cancel.
 //! A jump pauses at its step and is refused while recording.
 
-use std::fs;
+use std::{
+    fs,
+    io::{self, ErrorKind, Write as _},
+    path::{Path, PathBuf},
+};
 
 use bevy::{
     app::AppExit,
@@ -455,6 +459,13 @@ fn export(world: &World, state: &mut GalleryState) {
         "Select a scenario to export".clone_into(&mut state.status);
         return;
     };
+    if let Some(source) = entry.source()
+        && !entry.is_edited()
+        && is_directly_in(source, &state.export_dir)
+    {
+        state.status = format!("Nothing to export: loaded from {}", source.display());
+        return;
+    }
     let ron = match entry.scenario.to_ron() {
         Ok(ron) => ron,
         Err(error) => {
@@ -462,14 +473,49 @@ fn export(world: &World, state: &mut GalleryState) {
             return;
         }
     };
-    let path = state
-        .export_dir
-        .join(format!("{}.ron", file_stem(entry.scenario.name())));
-    let written = fs::create_dir_all(&state.export_dir).and_then(|()| fs::write(&path, ron));
-    state.status = match written {
-        Ok(()) => format!("Exported {}", path.display()),
+    let stem = file_stem(entry.scenario.name());
+    state.status = match write_without_replacing(&state.export_dir, &stem, &ron) {
+        Ok(Exported::Written(path)) => format!("Exported {}", path.display()),
+        Ok(Exported::AlreadyThere(path)) => {
+            format!("Nothing to export: {} holds this scenario", path.display())
+        }
         Err(error) => format!("Export failed: {error}"),
     };
+}
+
+fn is_directly_in(file: &Path, dir: &Path) -> bool {
+    let parent = file
+        .parent()
+        .and_then(|parent| fs::canonicalize(parent).ok());
+    file.exists()
+        && parent.is_some_and(|parent| fs::canonicalize(dir).is_ok_and(|dir| dir == parent))
+}
+
+#[derive(Debug)]
+enum Exported {
+    Written(PathBuf),
+    AlreadyThere(PathBuf),
+}
+
+/// Takes the first of `{stem}.ron`, `{stem}-2.ron`, ... that is free or holds `ron`.
+fn write_without_replacing(dir: &Path, stem: &str, ron: &str) -> io::Result<Exported> {
+    fs::create_dir_all(dir)?;
+    for number in 1..=u32::MAX {
+        let path = dir.join(format!("{}.ron", save::numbered_stem(stem, number)));
+        match fs::File::create_new(&path) {
+            Ok(mut file) => {
+                file.write_all(ron.as_bytes())?;
+                return Ok(Exported::Written(path));
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                if fs::read(&path).is_ok_and(|held| held == ron.as_bytes()) {
+                    return Ok(Exported::AlreadyThere(path));
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other("every file name is taken"))
 }
 
 /// Does nothing but say so while a script plays: the world differs every frame.
@@ -660,7 +706,7 @@ fn place_check(world: &mut World, state: &mut GalleryState, check: Check, record
             .get_resource_mut::<Gallery>()
             .and_then(|mut gallery| {
                 let entry = gallery.get_mut(index)?;
-                entry.scenario.push_expect(check.clone());
+                entry.add_expect(check.clone());
                 Some(entry.scenario.name().to_owned())
             })
             .unwrap_or_default();

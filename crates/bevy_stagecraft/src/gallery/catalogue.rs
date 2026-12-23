@@ -12,6 +12,7 @@ use bevy::{ecs::resource::Resource, log::warn};
 
 use super::Reload;
 use crate::{
+    check::Check,
     files::{load_ron_file, ron_files},
     scenario::Scenario,
     script::Registry,
@@ -54,6 +55,8 @@ pub struct GalleryEntry {
     /// `error` comes from the directory scan, not from loading the file, so the
     /// next scan that finds the file reads it again whatever its stamp.
     scan_error: bool,
+    /// Changed in the gallery since `source` was last read.
+    edited: bool,
 }
 
 impl GalleryEntry {
@@ -67,6 +70,7 @@ impl GalleryEntry {
             unloaded: false,
             stamp: None,
             scan_error: false,
+            edited: false,
         }
     }
 
@@ -96,6 +100,7 @@ impl GalleryEntry {
                 };
                 self.error = None;
                 self.unloaded = false;
+                self.edited = false;
             }
             Err(error) => self.error = Some(error.to_string()),
         }
@@ -104,6 +109,15 @@ impl GalleryEntry {
     #[must_use]
     pub fn source(&self) -> Option<&Path> {
         self.source.as_deref()
+    }
+
+    pub(crate) const fn is_edited(&self) -> bool {
+        self.edited
+    }
+
+    pub(crate) fn add_expect(&mut self, check: Check) {
+        self.scenario.push_expect(check);
+        self.edited = true;
     }
 
     /// Why the file does not load; the scenario is then the last version that did.
