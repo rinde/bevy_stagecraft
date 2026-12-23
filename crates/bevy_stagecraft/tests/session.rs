@@ -1017,3 +1017,25 @@ fn a_recorded_real_tap_is_a_touch_tap_that_plays_back() {
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(count, 1, "playback taps the button once");
 }
+
+#[test]
+fn a_played_touch_drag_records_back_with_the_same_frames() {
+    let dir = dir("session-touch-drag");
+    for frames in [1, 20] {
+        let mut app = app(&dir);
+        session::start(app.world_mut(), "Drag").expect("recording starts");
+        let drag = Step::touch_drag(
+            Target::screen(Vec2::new(50.0, 300.0)),
+            Target::screen(Vec2::new(250.0, 300.0)),
+            frames,
+        );
+        let report = Scenario::new("drag").step(drag.clone()).run_in(&mut app);
+        assert!(report.passed(), "{:?}", report.failures());
+        let saved = session::stop(app.world_mut()).expect("the session is saved");
+        assert!(
+            saved.script.steps.contains(&drag),
+            "{:?}",
+            saved.script.steps
+        );
+    }
+}

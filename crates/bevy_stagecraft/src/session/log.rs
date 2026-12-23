@@ -594,15 +594,15 @@ impl Emitter {
         } else if finger == 0
             && lifted
             && simplify(&path, self.options.path_tolerance).len() <= 2
-            // A shorter gesture would play longer as a `TouchDrag` than recorded, so it is spelled out.
-            && held > Step::TOUCH_DRAG_OVERHEAD
-            && u16::try_from(held - Step::TOUCH_DRAG_OVERHEAD).is_ok()
+            // `held` excludes the `Started` frame, so it is one less than the overhead over the moves.
+            && let Ok(frames) = u16::try_from(held.saturating_sub(Step::TOUCH_DRAG_OVERHEAD - 1))
+            // A `TouchDrag` moves for at least a frame, so a shorter gesture is spelled out.
+            && frames > 0
         {
-            let frames = held - Step::TOUCH_DRAG_OVERHEAD;
             self.emit(Step::touch_drag(
                 target.clone(),
                 gesture.end_target.clone(),
-                frames_u16(frames),
+                frames,
             ));
         } else {
             self.emit(Step::touch_down_with(target.clone(), finger));
