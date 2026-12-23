@@ -11,7 +11,7 @@ mod common;
 
 use std::fs;
 
-use app_types::UiSetup;
+use app_types::{UiSetup, UiView};
 use bevy::{
     camera::RenderTarget,
     ecs::{intern::Interned, schedule::ScheduleLabel},
@@ -177,6 +177,35 @@ fn gpu_a_panic_before_the_first_step_fails_only_its_own_scenario() {
         checked.scenarios[0].outcome
     );
     assert!(checked.scenarios[1].passed());
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_panicking_setup_or_view_fails_only_its_own_scenario() {
+    let checked = Recorder::new(|_app| {})
+        .scenario(Scenario::new("setup").app_setup(UiSetup::Panics))
+        .scenario(click_pause("view", false).app_view(UiView::Panics))
+        .scenario(click_pause("calm", false))
+        .check()
+        .expect("checking works");
+
+    let failures: Vec<_> = checked
+        .scenarios
+        .iter()
+        .map(|scenario| {
+            scenario
+                .report()
+                .and_then(|report| report.setup_failure.as_deref())
+        })
+        .collect();
+    assert_eq!(
+        failures,
+        [
+            Some("the setup `Panics` panicked: the app setup blew up"),
+            Some("the view `Panics` panicked: the app view blew up"),
+            None
+        ]
+    );
 }
 
 #[test]
