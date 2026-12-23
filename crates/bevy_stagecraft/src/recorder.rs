@@ -4,7 +4,7 @@
 
 use alloc::{collections::BTreeMap, sync::Arc};
 use core::fmt;
-use std::{fs, io, path::Path, path::PathBuf};
+use std::{fs, io, path, path::Path, path::PathBuf};
 
 use bevy::{
     app::{App, First, Last, Plugin, PluginGroup, PluginGroupBuilder, PostUpdate, Startup},
@@ -41,7 +41,7 @@ use crate::{
     annotation::{Disabled, TagFilter},
     capture::{CaptureError, Frame},
     check::{
-        ScreenshotSettings,
+        Check, ScreenshotSettings,
         screenshot::{Picture, Pictures},
         suggest::NoiseFilter,
     },
@@ -53,7 +53,7 @@ use crate::{
         Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, ScenarioStatus,
         ScenarioSystems, catch_panics, fail_with_panics, sync_error_handler, with_panics,
     },
-    scenario::Scenario,
+    scenario::{Scenario, Step, flatten},
     trace::ScenarioTrace,
     variant::Variant,
 };
@@ -636,6 +636,72 @@ struct Entry {
     scenario: Scenario,
 }
 
+struct Planned<'a> {
+    entry: &'a Entry,
+    variant: &'a Variant,
+    scenario: Scenario,
+}
+
+impl Planned<'_> {
+    fn runs(&self) -> bool {
+        self.entry.scenario.disabled().is_none() && !self.variant.skips(&self.entry.scenario)
+    }
+
+    /// The scenario name and base directory it takes baselines from, if it takes any.
+    fn baselines(&self) -> Option<(&str, PathBuf)> {
+        (self.runs() && has_screenshot(&self.scenario)).then(|| {
+            // Joined to `.` because `absolute` refuses the empty path a bare file name gives.
+            let directory =
+                Path::new(".").join(self.scenario.base_dir().unwrap_or_else(|| Path::new("")));
+            let directory = path::absolute(&directory).unwrap_or(directory);
+            (self.scenario.name(), directory)
+        })
+    }
+}
+
+fn has_screenshot(scenario: &Scenario) -> bool {
+    flatten(scenario.script())
+        .iter()
+        .any(|flat| matches!(flat.step, Step::Check(check) if check.has_screenshot()))
+        || scenario.expects().iter().any(Check::has_screenshot)
+}
+
+/// Why each scenario may not use its baselines: others in the run would overwrite them.
+fn shared_names(planned: &[Planned<'_>]) -> Vec<Option<String>> {
+    let mut groups: BTreeMap<(&str, PathBuf), Vec<&str>> = BTreeMap::new();
+    for one in planned {
+        if let Some(key) = one.baselines() {
+            groups.entry(key).or_default().push(&one.entry.group);
+        }
+    }
+    planned
+        .iter()
+        .map(|one| {
+            let (name, directory) = one.baselines()?;
+            let sharing = groups.get(&(name, directory))?;
+            (sharing.len() > 1).then(|| shared_name_message(name, sharing))
+        })
+        .collect()
+}
+
+fn shared_name_message(name: &str, groups: &[&str]) -> String {
+    let mut distinct: Vec<String> = Vec::new();
+    for group in groups {
+        let quoted = format!("`{group}`");
+        if !distinct.contains(&quoted) {
+            distinct.push(quoted);
+        }
+    }
+    let plural = if distinct.len() == 1 { "" } else { "s" };
+    format!(
+        "{} scenarios are named `{name}`, have a screenshot check and share a base directory, in \
+         the group{plural} {}: their baselines would overwrite each other, so give each its own \
+         name",
+        groups.len(),
+        distinct.join(", ")
+    )
+}
+
 pub struct Recorder {
     build: Arc<BuildFn>,
     entries: Vec<Entry>,
@@ -750,40 +816,48 @@ impl Recorder {
         capture: bool,
         mut write: impl FnMut(&ScenarioRecording, Reel) -> Result<(), RecordError>,
     ) -> Result<Vec<ScenarioRecording>, RecordError> {
+        let planned: Vec<Planned<'_>> = self
+            .entries
+            .iter()
+            .filter(|entry| self.tags.matches(entry.scenario.tag_names()))
+            .flat_map(|entry| {
+                self.variants.iter().map(move |variant| Planned {
+                    entry,
+                    variant,
+                    scenario: variant.varied(&entry.scenario),
+                })
+            })
+            .collect();
+        let shared = shared_names(&planned);
         let mut used = Vec::new();
         let mut scenarios = Vec::new();
-        for entry in &self.entries {
-            if !self.tags.matches(entry.scenario.tag_names()) {
-                continue;
+        for (one, shared_name) in planned.iter().zip(shared) {
+            let scenario = &one.scenario;
+            let slug = unique_slug(scenario.name(), &mut used);
+            let (outcome, taken) = self.outcome(one, shared_name, capture);
+            let recording = ScenarioRecording {
+                name: scenario.name().into(),
+                group: one.entry.group.clone(),
+                slug,
+                tags: scenario.tag_names().to_vec(),
+                should_fail: scenario.should_fail_reason().map(str::to_owned),
+                outcome,
+            };
+            if let Some(pictures) = taken {
+                write(&recording, pictures)?;
             }
-            for variant in &self.variants {
-                let scenario = variant.varied(&entry.scenario);
-                let slug = unique_slug(scenario.name(), &mut used);
-                let (outcome, taken) = self.outcome(&entry.scenario, variant, &scenario, capture);
-                let recording = ScenarioRecording {
-                    name: scenario.name().into(),
-                    group: entry.group.clone(),
-                    slug,
-                    tags: scenario.tag_names().to_vec(),
-                    should_fail: scenario.should_fail_reason().map(str::to_owned),
-                    outcome,
-                };
-                if let Some(pictures) = taken {
-                    write(&recording, pictures)?;
-                }
-                scenarios.push(recording);
-            }
+            scenarios.push(recording);
         }
         Ok(scenarios)
     }
 
     fn outcome(
         &self,
-        written: &Scenario,
-        variant: &Variant,
-        scenario: &Scenario,
+        planned: &Planned<'_>,
+        shared_name: Option<String>,
         capture: bool,
     ) -> (RecordingOutcome, Option<Reel>) {
+        let (written, variant) = (&planned.entry.scenario, planned.variant);
         if let Some(disabled) = written.disabled() {
             return (RecordingOutcome::Disabled(disabled), None);
         }
@@ -791,7 +865,7 @@ impl Recorder {
             return (RecordingOutcome::Skipped, None);
         }
         let refused = variant.problem(written).map(|problem| problem.to_string());
-        match self.play(scenario, refused, capture) {
+        match self.play(&planned.scenario, refused, shared_name, capture) {
             Ok((report, pictures, trace)) => {
                 let outcome = RecordingOutcome::Played {
                     report: Box::new(report),
@@ -809,6 +883,7 @@ impl Recorder {
         &self,
         scenario: &Scenario,
         refused: Option<String>,
+        shared_name: Option<String>,
         capture: bool,
     ) -> Result<PlayedScenario, ScenarioError> {
         let name = scenario.name().to_owned();
@@ -822,6 +897,9 @@ impl Recorder {
         (self.build)(&mut app);
         app.finish();
         app.cleanup();
+        if let Some(mut pictures) = app.world_mut().get_resource_mut::<Pictures>() {
+            pictures.refuse_baselines(shared_name);
+        }
 
         let ((setup, settled), panics) = catch_panics(&mut app, |app| {
             scenario.fit_rem_size(app.world_mut());
@@ -994,6 +1072,46 @@ mod tests {
             unique_slug("???", &mut used),
             "scenario",
             "nothing usable left"
+        );
+    }
+
+    #[test]
+    fn only_scenarios_that_would_overwrite_each_other_are_refused_their_baselines() {
+        let home = |name: &str| Scenario::new(name).expect_check(Check::screenshot("home"));
+        let recorder = Recorder::new(|_app| {})
+            .grouped("A", home("Recording").with_base_dir("."))
+            .grouped(
+                "B",
+                Scenario::new("Recording")
+                    .step(Step::group("end", [Step::check(Check::screenshot("home"))])),
+            )
+            .grouped("C", Scenario::new("Recording"))
+            .grouped("D", home("Recording").with_base_dir("elsewhere"))
+            .grouped("E", home("Recording").skip("later"))
+            .grouped("F", home("Other"))
+            .grouped("G", home("Recording").with_base_dir(""));
+        let variant = Variant::default();
+        let planned: Vec<_> = recorder
+            .entries
+            .iter()
+            .map(|entry| Planned {
+                entry,
+                variant: &variant,
+                scenario: variant.varied(&entry.scenario),
+            })
+            .collect();
+
+        let shared = shared_names(&planned);
+
+        let refused: Vec<_> = shared.iter().map(Option::is_some).collect();
+        assert_eq!(refused, [true, true, false, false, false, false, true]);
+        assert_eq!(
+            shared.first().cloned().flatten().as_deref(),
+            Some(
+                "3 scenarios are named `Recording`, have a screenshot check and share a base \
+                 directory, in the groups `A`, `B`, `G`: their baselines would overwrite each \
+                 other, so give each its own name"
+            )
         );
     }
 

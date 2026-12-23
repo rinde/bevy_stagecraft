@@ -298,6 +298,8 @@ pub(crate) struct Pictures {
     judgements: Vec<(Check, bool, Judgement)>,
     /// Not yet in the report, each with the index of the check it is from.
     found: Vec<(usize, Finding)>,
+    /// Why this run's scenario may not read or write a baseline.
+    refusal: Option<String>,
     /// Names whose record and pictures stay: a check settled on their mismatch.
     mismatched: Vec<String>,
     #[cfg(feature = "record")]
@@ -348,6 +350,10 @@ impl Pictures {
 
 #[cfg(feature = "record")]
 impl Pictures {
+    pub(crate) fn refuse_baselines(&mut self, why: Option<String>) {
+        self.refusal = why;
+    }
+
     pub(crate) fn begin_taking(&mut self) -> Option<u32> {
         matches!(self.phase, Phase::Wanted).then(|| {
             self.phase = Phase::Requested;
@@ -453,13 +459,15 @@ pub(crate) fn prepare(
     let Some(picture) = pictures.advance() else {
         return Readiness::Waiting;
     };
+    let refusal = pictures.refusal.clone();
     let update = world
         .get_resource::<ScreenshotSettings>()
         .is_some_and(|settings| settings.update);
     let folder = directory
         .unwrap_or_else(|| Path::new("."))
         .join(directory_name(scenario));
-    let claim = claim_directory(&folder, scenario);
+    // Before the claim, which writes to the folder.
+    let claim = refusal.map_or_else(|| claim_directory(&folder, scenario), Err);
     let held: Vec<bool> = checks
         .iter()
         .map(|check| {
