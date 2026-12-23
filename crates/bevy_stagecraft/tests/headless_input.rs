@@ -236,6 +236,29 @@ fn forgetting_the_cursor_sends_out_and_leave_to_what_it_hovered() {
     assert_eq!(mouse_location(&mut app), None);
 }
 
+fn window_cursor(app: &mut App) -> Option<Vec2> {
+    let mut query = app
+        .world_mut()
+        .query_filtered::<&Window, With<PrimaryWindow>>();
+    let window = query.iter(app.world()).next();
+    window.expect("there is a primary window").cursor_position()
+}
+
+#[test]
+fn forgetting_the_cursor_clears_the_windows_cursor_position() {
+    let mut app = ui_app();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    assert_eq!(window_cursor(&mut app), Some(BUTTON_CENTER));
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .forget_cursor();
+    app.update();
+    assert_eq!(window_cursor(&mut app), None);
+}
+
 #[test]
 fn forgetting_the_cursor_during_a_drag_sends_drag_leave() {
     let mut app = ui_app();
@@ -291,6 +314,7 @@ fn a_move_queued_right_after_forgetting_the_cursor_is_hovered() {
     input.forget_cursor();
     input.move_cursor(BUTTON_CENTER);
     settle(&mut app);
+    assert_eq!(window_cursor(&mut app), Some(BUTTON_CENTER));
     app.world_mut()
         .resource_mut::<SyntheticInput>()
         .click(MouseButton::Left);
@@ -322,6 +346,13 @@ fn events_queued_before_forgetting_the_cursor_keep_its_position() {
     input.release_button(MouseButton::Left);
     input.forget_cursor();
     assert_eq!(input.cursor(), None);
+    app.update();
+    assert_eq!(window_cursor(&mut app), Some(BUTTON_CENTER));
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_key(KeyCode::KeyA);
+    app.update();
+    assert_eq!(window_cursor(&mut app), None);
     settle(&mut app);
     assert_eq!(
         app.world().resource::<PointerPositions>().0,

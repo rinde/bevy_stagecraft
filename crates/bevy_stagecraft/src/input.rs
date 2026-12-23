@@ -159,7 +159,8 @@ impl SyntheticInput {
     }
 
     /// Events already queued still happen at the old position. The next update
-    /// also takes the mouse pointer off whatever it was over.
+    /// also clears the window's cursor position and takes the mouse pointer off
+    /// whatever it was over.
     pub fn forget_cursor(&mut self) {
         self.queue.push_back(None);
         self.cursor_forgotten = true;
@@ -457,6 +458,7 @@ fn forget_mouse_pointer(
     mut forgotten: ResMut<ForgottenLocation>,
     captures: Option<ResMut<PointerCaptureMap>>,
     mut pointers: Query<(&PointerId, &mut PointerLocation)>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
     if !input.cursor_forgotten {
         return;
@@ -464,6 +466,13 @@ fn forget_mouse_pointer(
     input.cursor_forgotten = false;
     if let Some(mut captures) = captures {
         captures.release(PointerId::Mouse);
+    }
+    // Events queued before forgetting still read the window's cursor.
+    let events_first = matches!(input.queue.front(), Some(Some(_))) && input.queue.contains(&None);
+    if !events_first {
+        for mut window in &mut windows {
+            window.set_cursor_position(None);
+        }
     }
     for (id, mut pointer) in &mut pointers {
         if *id == PointerId::Mouse {
