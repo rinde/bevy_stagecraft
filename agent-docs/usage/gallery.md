@@ -101,8 +101,8 @@ Playback keeps the same pace on every monitor: the script plays 60 frames for
 each second of real time, times the speed, so an update may play none. An update
 never plays more than one frame, or two at 2x, so a slow machine plays slowly
 rather than skipping, and time lost in a pause or a long update is not caught up.
-An app that runs on `TimeUpdateStrategy::ManualDuration` paces the script by that
-duration instead of the wall clock. Stepping and jumping do not depend on time.
+The pace comes from the wall clock, whatever the app's `TimeUpdateStrategy` says.
+Stepping and jumping do not depend on time.
 
 At 2x an update plays two frames only where the input of both is already queued
 and they only wait or move the mouse, so a press, release, touch, scroll or key

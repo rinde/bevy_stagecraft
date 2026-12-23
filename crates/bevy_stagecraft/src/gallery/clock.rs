@@ -20,6 +20,12 @@ use crate::{
 #[derive(Resource, Debug, Default, Clone, Copy)]
 pub(super) struct DrivenFrames(Option<u8>);
 
+/// Stands in for the wall clock in the gallery's pacing, so that a test can say how long an update
+/// takes.
+#[doc(hidden)]
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct PacedUpdate(pub Duration);
+
 /// Real time that playing has not yet turned into script frames.
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct Pace {
@@ -56,6 +62,7 @@ impl Pace {
 pub(super) fn follow_script(
     mut state: ResMut<GalleryState>,
     player: Option<Res<ScenarioPlayer>>,
+    paced: Option<Res<PacedUpdate>>,
     strategy: Option<ResMut<TimeUpdateStrategy>>,
     mut driven: ResMut<DrivenFrames>,
     mut own: Local<Option<TimeUpdateStrategy>>,
@@ -65,12 +72,8 @@ pub(super) fn follow_script(
     let real = last_update
         .replace(now)
         .map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
-    // `Time<Real>` follows the script while it plays, so it cannot pace the script.
-    let update = match own.as_ref().or(strategy.as_deref()) {
-        Some(TimeUpdateStrategy::ManualDuration(step)) => *step,
-        _ => real,
-    };
-    state.pace_script(update, player.as_deref());
+    // Never the app's `TimeUpdateStrategy` or `Time<Real>`: neither says how often it updates.
+    state.pace_script(paced.map_or(real, |paced| paced.0), player.as_deref());
     driven.0 = state.clock_frames(player.as_deref());
     let Some(mut strategy) = strategy else {
         return;
