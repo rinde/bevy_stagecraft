@@ -18,7 +18,7 @@ use bevy::{
         mouse::{MouseButton, MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel},
         touch::TouchInput,
     },
-    log::error,
+    log::{error, info},
     math::Vec2,
     picking::{
         input::PointerInputSettings,
@@ -358,6 +358,25 @@ pub(super) fn restore_real_cursor(
     for mut window in &mut windows {
         window.set_cursor_position(real.cursor);
     }
+}
+
+/// Drops the app's own `AppExit::Success`; a closed window or an error still ends the gallery.
+pub(super) fn ignore_app_exit(
+    state: Res<GalleryState>,
+    primary: Query<(), With<PrimaryWindow>>,
+    scenarios: Query<(), With<ScenariosWindow>>,
+    mut exits: ResMut<Messages<AppExit>>,
+) {
+    let playing = state.is_running_all() || state.input_is_scripted();
+    let window_closed = primary.is_empty() || scenarios.is_empty();
+    if state.exiting || !playing || window_closed || exits.is_empty() {
+        return;
+    }
+    if exits.get_cursor().read(&exits).any(AppExit::is_error) {
+        return;
+    }
+    exits.clear();
+    info!("ignored the app's `AppExit::Success` while a script plays");
 }
 
 pub(super) fn exit_with_either_window(

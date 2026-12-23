@@ -99,6 +99,13 @@ to the Scenarios window does not work during playback.
 
 Try it with `cargo run --example gallery --features gallery` (needs a display).
 
+## An app that quits
+
+While a script plays, the gallery ignores the app's `AppExit::Success` (a Quit
+button the script clicks) and logs that it did, as the headless runner plays on.
+Run-all always counts as playing. A closed window or an `AppExit` with an error
+still ends the gallery, and after **Take over** so does the app's own exit.
+
 ## A panic between runs
 
 A gallery goes on updating after a run, and a system that the scenario set off
@@ -143,8 +150,10 @@ a non-zero exit code on failure. Run-all fails with `AppExit::error()` when:
 - a scenario fails, its setup fails, or its file does not load;
 - there is nothing to play: the gallery has no scenarios (a missing or unreadable
   directory adds none), or none matches both the filter and the tag;
-- either window is closed before the run is done (closing one at any other time
-  is a success).
+- the run ends before its last scenario: either window is closed (closing one at
+  any other time is a success), or the app exits with an error, as Bevy does on
+  Ctrl+C in the terminal (code 130, which is kept). The summary is still logged,
+  and lists the unfinished and unplayed scenarios as failed.
 
 Scenarios skipped on purpose, by annotation or variant, do not fail the run, even
 when that is all of them. A directory that cannot be read is logged, but does not
