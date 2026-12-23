@@ -25,21 +25,6 @@ fn count_overs(
     }
 }
 
-fn pick_button(app: &mut App, text: &str) {
-    ask(app, GalleryAction::TogglePick);
-    assert!(
-        app.world().resource::<GalleryState>().is_picking(),
-        "pick mode is on"
-    );
-    let window = primary(app);
-    let at = button_center(app, text);
-    move_in(app, window, at);
-    app.update();
-    app.update();
-    click_in(app, window);
-    app.update();
-}
-
 #[test]
 fn picking_a_disabled_button_while_recording_offers_disabled_and_the_recording_plays_back() {
     let dir = dir("gallery-pick-record");

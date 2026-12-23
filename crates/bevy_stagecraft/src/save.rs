@@ -137,7 +137,7 @@ fn stem_is_used(dir: &Path, stem: &str, scenario_counts: bool) -> Result<bool, S
     Ok(false)
 }
 
-fn numbered_stem(name: &str, number: u32) -> String {
+pub(crate) fn numbered_stem(name: &str, number: u32) -> String {
     if number <= 1 {
         name.to_owned()
     } else {
