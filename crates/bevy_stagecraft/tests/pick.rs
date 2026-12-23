@@ -5,12 +5,14 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod app_types;
 mod common;
 
+use app_types::UiTarget;
 use bevy::{
     input::{ButtonState, mouse::MouseButton},
     prelude::*,
-    ui::{ComputedNode, InteractionDisabled, UiGlobalTransform, px},
+    ui::{InteractionDisabled, px},
     ui_widgets::Button,
 };
 use bevy_stagecraft::{
@@ -18,7 +20,7 @@ use bevy_stagecraft::{
     RecordedEvent, RecordedKind, Step, StepOptions, Target, TextMatch, WidgetRole, WorldSnapshot,
     app_check_forms, checks_that_hold, node_at, read_log, subject_of, target_alternatives,
 };
-use common::{Activations, UiTarget, spawn_ui};
+use common::{Activations, center, spawn_ui, text_node};
 
 #[derive(Component, Reflect, Debug, Clone, Copy)]
 #[reflect(Component)]
@@ -87,29 +89,12 @@ fn form_app() -> App {
     app
 }
 
-fn text_node(app: &mut App, text: &str) -> Entity {
-    let world = app.world_mut();
-    world
-        .query::<(Entity, &Text)>()
-        .iter(world)
-        .find(|(_, shown)| shown.0 == text)
-        .expect("a node shows the text")
-        .0
-}
-
 fn button_with(app: &mut App, text: &str) -> Entity {
     let label = text_node(app, text);
     app.world()
         .get::<ChildOf>(label)
         .expect("a label sits in a button")
         .parent()
-}
-
-fn center(app: &App, entity: Entity) -> Vec2 {
-    let world = app.world();
-    let node = world.get::<ComputedNode>(entity).expect("laid out");
-    let transform = world.get::<UiGlobalTransform>(entity).expect("positioned");
-    transform.affine().translation * node.inverse_scale_factor
 }
 
 #[test]

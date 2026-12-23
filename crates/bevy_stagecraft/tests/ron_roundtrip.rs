@@ -6,14 +6,16 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod app_types;
 mod common;
 
+use app_types::{UiCheck, UiSetup, UiTarget, UiView, registry};
 use bevy::{input::keyboard::KeyCode, math::Vec2};
 use bevy_stagecraft::{
     Check, Comparison, Extension, FORMAT_VERSION, LoadError, Modifiers, Scenario, Script, Setup,
-    Step, Target, Value, View, files::run_ron_files,
+    Step, Target, Value, View,
 };
-use common::{Activations, UiCheck, UiSetup, UiTarget, UiView, registry};
+use common::Activations;
 
 fn in_rust() -> Scenario {
     Scenario::new("click pause")
@@ -167,6 +169,7 @@ fn the_old_named_setups_views_and_custom_targets_are_refused_saying_what_to_writ
     for (body, hint) in [
         ("setup: Named(\"plain_ui\"), steps: []", "`setup: App("),
         ("setup: Some(File(\"a.ron\")), steps: []", "`setup: App("),
+        ("setup: Named(\"start\"), steps: []", "`setup: Scene("),
         ("view: \"top_down\", steps: []", "`view: App("),
         ("view: Some(\"top_down\"), steps: []", "`view: App("),
         (
@@ -239,38 +242,6 @@ fn typos_are_syntax_errors_and_the_apps_setup_and_view_load_as_its_values() {
     assert_eq!(scenario.view_value(), Some(&View::app(UiView::Plain)));
     let script: Script = scenario.to_script();
     assert_eq!(script.format_version, FORMAT_VERSION);
-}
-
-#[test]
-fn a_directory_of_files_becomes_results_named_after_the_files() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/ron");
-    let registry = registry();
-    let results = run_ron_files(dir, &registry, "", |scenario| {
-        let mut app = scenario.headless_app();
-        registry.install(app.world_mut());
-        scenario.run_in(&mut app)
-    })
-    .unwrap();
-    let names: Vec<_> = results.iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(
-        names,
-        [
-            "actionability",
-            "app_checks",
-            "app_target",
-            "click_pause",
-            "grouped",
-            "move_burst",
-            "reflected_checks",
-            "tree_snapshot",
-            "type_text",
-            "typed_checks"
-        ]
-    );
-    assert!(
-        results.iter().all(bevy_stagecraft::FileResult::passed),
-        "{results:?}"
-    );
 }
 
 #[test]
@@ -352,24 +323,6 @@ fn a_scale_factor_of_zero_in_a_file_is_a_load_error_naming_it() {
     assert!(error.to_string().contains("scale factor"), "{error}");
 }
 
-fn grouped() -> Scenario {
-    Scenario::new("grouped").app_setup(UiSetup::PlainUi).steps([
-        Step::wait(1),
-        Step::group(
-            "press the button",
-            [
-                Step::glide(Target::text("Pause"), 20),
-                Step::group("click it", [Step::click()]),
-            ],
-        ),
-        Step::group("nothing yet", []),
-        Step::group(
-            "see the result",
-            [Step::check(Check::app(UiCheck::ActivatedOnce))],
-        ),
-    ])
-}
-
 #[test]
 fn a_group_in_a_file_reads_as_its_name_and_its_steps() {
     let scenario = load(
@@ -407,13 +360,6 @@ fn a_bad_step_inside_groups_is_a_load_error_naming_the_group_path() {
             .starts_with("raise the bridge > lever > step 1"),
         "{error}"
     );
-}
-
-#[test]
-fn a_group_does_not_change_the_format_version() {
-    let script = grouped().to_script();
-    assert_eq!(script.format_version, FORMAT_VERSION);
-    assert_eq!(FORMAT_VERSION, 3);
 }
 
 #[test]

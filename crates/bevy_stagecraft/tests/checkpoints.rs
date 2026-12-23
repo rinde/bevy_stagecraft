@@ -5,28 +5,30 @@
     reason = "tests may panic on a broken setup"
 )]
 
-use std::{fs, path::PathBuf};
+mod common;
+
+use std::fs;
 
 use bevy::{
     input::{
         ButtonState,
         keyboard::{Key, KeyboardInput},
-        mouse::MouseButtonInput,
     },
     prelude::*,
-    ui::{ComputedNode, UiGlobalTransform, px},
+    ui::px,
     ui_widgets::{Activate, Button},
-    window::{CursorMoved, PrimaryWindow, WindowEvent},
+    window::WindowEvent,
 };
 use bevy_stagecraft::{
     Check, CheckKind, CursorOverlayPlugin, HeadlessPlugins, Registry, SavedSession, Scenario,
-    ScenarioReport, Script, SessionHooks, SessionPlugin, Step, flatten,
+    Script, SessionHooks, SessionPlugin, Step, flatten,
     overlay::{
         CHECKPOINT_CAPTION_FRAMES, CHECKPOINT_FLASH_FRAMES, OverlayCaptionStrip,
         OverlayCheckpointFlash, OverlayCheckpointText, naming_text,
     },
     session,
 };
+use common::{button_center, dir, play_file, primary, real_click, real_move, write_window_input};
 
 #[derive(Resource, Default, Reflect)]
 #[reflect(Resource)]
@@ -126,49 +128,6 @@ fn recording_app(dir: &std::path::Path, hooks: SessionHooks, overlay: bool) -> A
     app
 }
 
-fn dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    drop(fs::remove_dir_all(&dir));
-    dir
-}
-
-fn primary(app: &mut App) -> Entity {
-    app.world_mut()
-        .query_filtered::<Entity, With<PrimaryWindow>>()
-        .single(app.world())
-        .expect("a primary window")
-}
-
-fn real_move(app: &mut App, position: Vec2) {
-    let window = primary(app);
-    if let Some(mut window) = app.world_mut().get_mut::<Window>(window) {
-        window.set_cursor_position(Some(position));
-    }
-    let moved = CursorMoved {
-        window,
-        position,
-        delta: None,
-    };
-    app.world_mut()
-        .write_message(WindowEvent::from(moved.clone()));
-    app.world_mut().write_message(moved);
-    app.update();
-}
-
-fn real_click(app: &mut App) {
-    let window = primary(app);
-    for state in [ButtonState::Pressed, ButtonState::Released] {
-        let input = MouseButtonInput {
-            button: MouseButton::Left,
-            state,
-            window,
-        };
-        app.world_mut().write_message(WindowEvent::from(input));
-        app.world_mut().write_message(input);
-        app.update();
-    }
-}
-
 fn write_key(app: &mut App, key_code: KeyCode, logical_key: Key, state: ButtonState) {
     let window = primary(app);
     let input = KeyboardInput {
@@ -179,9 +138,7 @@ fn write_key(app: &mut App, key_code: KeyCode, logical_key: Key, state: ButtonSt
         repeat: false,
         window,
     };
-    app.world_mut()
-        .write_message(WindowEvent::from(input.clone()));
-    app.world_mut().write_message(input);
+    write_window_input(app, input);
 }
 
 fn real_tap(app: &mut App, key_code: KeyCode, logical_key: &Key) {
@@ -189,20 +146,6 @@ fn real_tap(app: &mut App, key_code: KeyCode, logical_key: &Key) {
         write_key(app, key_code, logical_key.clone(), state);
         app.update();
     }
-}
-
-fn button_center(app: &mut App) -> Vec2 {
-    let world = app.world_mut();
-    let label = world
-        .query::<(Entity, &Text)>()
-        .iter(world)
-        .find(|(_, shown)| shown.0 == "+1")
-        .expect("the button's label")
-        .0;
-    let button = world.get::<ChildOf>(label).expect("a button").parent();
-    let node = world.get::<ComputedNode>(button).expect("laid out");
-    let transform = world.get::<UiGlobalTransform>(button).expect("positioned");
-    transform.affine().translation * node.inverse_scale_factor
 }
 
 fn click_and_settle(app: &mut App) {
@@ -216,7 +159,7 @@ fn record_with_two_checkpoints(name: &str) -> (SavedSession, App) {
     let dir = dir(name);
     let mut app = recording_app(&dir, SessionHooks::new(), false);
     session::start(app.world_mut(), "two checkpoints").expect("recording starts");
-    let center = button_center(&mut app);
+    let center = button_center(&mut app, "+1");
     real_move(&mut app, center);
     real_move(&mut app, center);
     for _ in 0..2 {
@@ -228,18 +171,6 @@ fn record_with_two_checkpoints(name: &str) -> (SavedSession, App) {
     assert_eq!(app.world().resource::<Counter>().0, 3, "the clicks counted");
     let saved = session::stop(app.world_mut()).expect("the session is saved");
     (saved, app)
-}
-
-fn play(path: &std::path::Path) -> ScenarioReport {
-    let text = fs::read_to_string(path).expect("the file was written");
-    let script = Script::from_ron(&text).expect("the file reads back");
-    let scenario = Scenario::from_script(script, &Registry::default())
-        .expect("every suggested check loads")
-        .setup(spawn_ui);
-    let mut app = bare_app();
-    app.finish();
-    app.cleanup();
-    scenario.run_in(&mut app)
 }
 
 fn position_of(steps: &[Step], wanted: &Step) -> usize {
@@ -369,7 +300,7 @@ fn other_keys_pressed_with_the_checkpoint_key_reach_the_app_once() {
 #[test]
 fn the_exported_scenario_with_checkpoints_passes_when_played_back() {
     let (saved, _) = record_with_two_checkpoints("checkpoints-playback");
-    let report = play(&saved.path);
+    let report = play_file(&saved.path, spawn_ui, bare_app());
     assert!(report.passed(), "{:#?}", report.failures());
     let at_checkpoints: usize = saved
         .checkpoints
@@ -413,7 +344,7 @@ fn unticked_checkpoint_candidates_leave_the_file_and_the_rest_still_pass() {
         3,
         "the recorded steps stay: {text}"
     );
-    let report = play(&saved.path);
+    let report = play_file(&saved.path, spawn_ui, bare_app());
     assert!(report.passed(), "{:#?}", report.failures());
     assert_eq!(report.checks.len(), 2);
 
@@ -462,7 +393,7 @@ fn a_checkpoint_taken_from_code_lands_where_the_key_would() {
         "not recording"
     );
     session::start(app.world_mut(), "code").expect("recording starts");
-    let center = button_center(&mut app);
+    let center = button_center(&mut app, "+1");
     real_move(&mut app, center);
     click_and_settle(&mut app);
     let taken = session::checkpoint(app.world_mut()).expect("taken");
@@ -472,7 +403,7 @@ fn a_checkpoint_taken_from_code_lands_where_the_key_would() {
     let saved = session::stop(app.world_mut()).expect("saved");
     assert_eq!(saved.checkpoints.len(), 1);
     assert_eq!(saved.checkpoints[0].candidates.len(), taken.candidates);
-    let report = play(&saved.path);
+    let report = play_file(&saved.path, spawn_ui, bare_app());
     assert!(report.passed(), "{:#?}", report.failures());
 }
 
@@ -481,7 +412,7 @@ fn the_overlay_flashes_and_names_a_checkpoint_then_fades() {
     let dir = dir("checkpoints-overlay");
     let mut app = recording_app(&dir, SessionHooks::new().checkpoint_names(false), true);
     session::start(app.world_mut(), "overlay").expect("recording starts");
-    let center = button_center(&mut app);
+    let center = button_center(&mut app, "+1");
     real_move(&mut app, center);
     click_and_settle(&mut app);
 
@@ -535,9 +466,7 @@ fn write_typed(app: &mut App, key_code: KeyCode, text: &str, state: ButtonState)
         repeat: false,
         window,
     };
-    app.world_mut()
-        .write_message(WindowEvent::from(input.clone()));
-    app.world_mut().write_message(input);
+    write_window_input(app, input);
 }
 
 fn type_text(app: &mut App, text: &str) {
@@ -565,7 +494,7 @@ fn record_named_checkpoint(
     let dir = dir(name);
     let mut app = recording_app(&dir, SessionHooks::new(), false);
     session::start(app.world_mut(), "named").expect("recording starts");
-    let center = button_center(&mut app);
+    let center = button_center(&mut app, "+1");
     real_move(&mut app, center);
     real_move(&mut app, center);
     click_and_settle(&mut app);
@@ -609,7 +538,7 @@ fn a_named_checkpoint_groups_the_steps_since_the_one_before_with_its_checks() {
 fn a_named_checkpoint_plays_back_and_its_failures_show_the_group() {
     let (saved, _) =
         record_named_checkpoint("checkpoints-named-play", "first", Some(KeyCode::Enter));
-    let report = play(&saved.path);
+    let report = play_file(&saved.path, spawn_ui, bare_app());
     assert!(report.passed(), "{:#?}", report.failures());
     assert!(
         report
@@ -679,7 +608,7 @@ fn stopping_keeps_the_name_typed_so_far() {
     let dir = dir("checkpoints-stop-names");
     let mut app = recording_app(&dir, SessionHooks::new(), false);
     session::start(app.world_mut(), "stop").expect("recording starts");
-    let center = button_center(&mut app);
+    let center = button_center(&mut app, "+1");
     real_move(&mut app, center);
     click_and_settle(&mut app);
     real_tap(&mut app, KeyCode::F8, &Key::F8);
@@ -697,7 +626,7 @@ fn backspace_edits_the_name_and_blanks_are_no_name() {
     let dir = dir("checkpoints-backspace");
     let mut app = recording_app(&dir, SessionHooks::new(), false);
     session::start(app.world_mut(), "backspace").expect("recording starts");
-    let center = button_center(&mut app);
+    let center = button_center(&mut app, "+1");
     real_move(&mut app, center);
     click_and_settle(&mut app);
     real_tap(&mut app, KeyCode::F8, &Key::F8);
@@ -781,7 +710,7 @@ fn a_checkpoint_named_from_code_opens_no_prompt_and_groups_the_steps() {
         "not recording"
     );
     session::start(app.world_mut(), "named code").expect("recording starts");
-    let center = button_center(&mut app);
+    let center = button_center(&mut app, "+1");
     real_move(&mut app, center);
     click_and_settle(&mut app);
     let taken = session::checkpoint_named(app.world_mut(), "one click").expect("taken");
@@ -795,7 +724,7 @@ fn a_checkpoint_named_from_code_opens_no_prompt_and_groups_the_steps() {
     let group = group_steps(steps, "one click").unwrap_or_else(|| unreachable!("{steps:#?}"));
     assert!(group.contains(&Step::click()), "{steps:#?}");
     assert!(steps.contains(&Step::tap(KeyCode::KeyA)), "{steps:#?}");
-    let report = play(&saved.path);
+    let report = play_file(&saved.path, spawn_ui, bare_app());
     assert!(report.passed(), "{:#?}", report.failures());
 }
 
@@ -814,7 +743,7 @@ fn saving_the_checks_again_keeps_the_groups() {
         group.iter().all(|step| !matches!(step, Step::Check(_))),
         "the unticked checks are gone from inside it: {text}"
     );
-    let report = play(&saved.path);
+    let report = play_file(&saved.path, spawn_ui, bare_app());
     assert!(report.passed(), "{:#?}", report.failures());
 }
 
@@ -827,7 +756,7 @@ fn two_named_checkpoints_each_group_only_the_steps_since_the_one_before() {
     let dir = dir("checkpoints-named-two");
     let mut app = recording_app(&dir, SessionHooks::new(), false);
     session::start(app.world_mut(), "two names").expect("recording starts");
-    let center = button_center(&mut app);
+    let center = button_center(&mut app, "+1");
     real_move(&mut app, center);
     real_move(&mut app, center);
     click_and_settle(&mut app);
@@ -863,7 +792,7 @@ fn two_named_checkpoints_each_group_only_the_steps_since_the_one_before() {
         1,
         "the click after the last checkpoint is outside both: {steps:#?}"
     );
-    let report = play(&saved.path);
+    let report = play_file(&saved.path, spawn_ui, bare_app());
     assert!(report.passed(), "{:#?}", report.failures());
 }
 
@@ -872,7 +801,7 @@ fn a_named_checkpoint_straight_after_another_is_a_group_of_only_its_checks() {
     let dir = dir("checkpoints-named-empty");
     let mut app = recording_app(&dir, SessionHooks::new(), false);
     session::start(app.world_mut(), "empty segment").expect("recording starts");
-    let center = button_center(&mut app);
+    let center = button_center(&mut app, "+1");
     real_move(&mut app, center);
     real_move(&mut app, center);
     click_and_settle(&mut app);
@@ -890,7 +819,7 @@ fn a_named_checkpoint_straight_after_another_is_a_group_of_only_its_checks() {
     assert_eq!(again, [Step::check(kept)], "only its checks: {text}");
     let before = group_steps(&script.steps, "before").unwrap_or_else(|| unreachable!("{text}"));
     assert_eq!(clicks_in(before), 1, "{text}");
-    let report = play(&saved.path);
+    let report = play_file(&saved.path, spawn_ui, bare_app());
     assert!(report.passed(), "{:#?}", report.failures());
 }
 

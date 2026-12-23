@@ -28,6 +28,8 @@ pub mod scenario;
 pub mod script;
 pub mod session;
 pub mod targets;
+#[cfg(test)]
+mod test_dir;
 pub mod trace;
 pub mod variant;
 pub mod wording;

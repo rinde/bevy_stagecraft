@@ -3,6 +3,9 @@
 - Test names are sentences stating the claim, for example
   `clicking_a_disabled_button_does_nothing`.
 - Tests drive a plain Bevy UI, never a game.
+- Helpers that more than one test binary needs go in `tests/common`; the shared
+  `App*` types are in `tests/app_types`, apart, so that a binary with its own can
+  still use the helpers. Unit tests take scratch directories from `src/test_dir.rs`.
 - RON round trips of script fields and variants are in `src/round_trip.rs`: give
   a new one its sample there instead of writing another round-trip test.
 - GPU tests have `gpu` in their name, need feature `record`, are `#[ignore]`d,

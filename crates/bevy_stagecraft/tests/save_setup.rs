@@ -7,7 +7,9 @@
     reason = "tests may panic on a broken setup"
 )]
 
-use std::{fs, path::PathBuf};
+mod common;
+
+use std::fs;
 
 use bevy::{
     prelude::*,
@@ -15,9 +17,10 @@ use bevy::{
     ui_widgets::{Activate, Button},
 };
 use bevy_stagecraft::{
-    AppSetup, Check, HeadlessPlugins, LoadError, NoiseFilter, NotUnderTest, ReflectAppSetup,
-    Registry, SCENE_SUFFIX, Scenario, Setup, Step, Target, load_ron_file, ron_files, save_setup,
+    AppSetup, Check, HeadlessPlugins, NoiseFilter, NotUnderTest, ReflectAppSetup, Registry,
+    SCENE_SUFFIX, Scenario, Setup, Step, Target, load_ron_file, ron_files, save_setup,
 };
+use common::dir;
 
 #[derive(Resource, Default, Reflect)]
 #[reflect(Resource)]
@@ -100,12 +103,6 @@ fn app_at(count: u32) -> App {
         app.update();
     }
     app
-}
-
-fn dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    drop(fs::remove_dir_all(&dir));
-    dir
 }
 
 fn saved_text(app: &mut App, dir: &std::path::Path, stem: &str) -> String {
@@ -315,16 +312,4 @@ fn an_app_with_its_own_save_format_saves_through_its_setup() {
         .setup(spawn_ui)
         .run_headless();
     assert!(report.passed(), "{:?}", report.failures());
-}
-
-#[test]
-fn an_old_file_that_names_a_setup_is_told_the_new_forms() {
-    let error = Scenario::from_ron(
-        "(format_version: 3, name: \"old\", setup: Named(\"start\"), steps: [], expect: [])",
-    )
-    .expect_err("refused");
-    let LoadError::Syntax(message) = &error else {
-        panic!("a syntax error: {error:?}");
-    };
-    assert!(message.contains("Scene("), "{message}");
 }

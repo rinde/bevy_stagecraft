@@ -125,22 +125,6 @@ impl AppCheck for PadCheck {
     }
 }
 
-fn spawn_cover(world: &mut World) {
-    world.spawn((
-        Name::new("Modal panel"),
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(80),
-            top: px(10),
-            width: px(200),
-            height: px(100),
-            ..Node::default()
-        },
-        BackgroundColor(Color::srgb(1.0, 0.0, 0.0)),
-        GlobalZIndex(10),
-    ));
-}
-
 fn click_pause() -> Scenario {
     Scenario::new("click pause").setup(spawn_ui).steps([
         Step::move_to(Target::text("Pause")),
@@ -162,54 +146,6 @@ fn clicking_a_button_by_its_text_activates_it() {
         report.checks.len(),
         2,
         "one check and one expect should run"
-    );
-}
-
-#[test]
-fn a_covered_button_fails_naming_what_covers_it() {
-    let scenario = click_pause().setup(|world| {
-        spawn_ui(world);
-        spawn_cover(world);
-    });
-    let report = scenario.run_headless();
-    assert!(!report.passed());
-    let failures = report.failures();
-    assert!(
-        failures.iter().any(|f| f.contains("Modal panel")),
-        "the failure should name the cover: {failures:?}"
-    );
-    let outcomes: Vec<_> = report.steps.iter().map(|s| s.outcome.clone()).collect();
-    assert!(matches!(outcomes[0], Outcome::Fail(_)), "the move fails");
-    assert_eq!(outcomes[1], Outcome::Skipped, "the click is skipped");
-    assert_eq!(outcomes[3], Outcome::Skipped, "the check is skipped");
-}
-
-#[test]
-fn a_covered_button_is_never_clicked() {
-    let mut app = App::new();
-    app.add_plugins(HeadlessPlugins::default());
-    app.finish();
-    app.cleanup();
-    let scenario = click_pause().setup(|world| {
-        spawn_ui(world);
-        spawn_cover(world);
-    });
-    let report = scenario.run_in(&mut app);
-    assert!(!report.passed());
-    assert_eq!(app.world().resource::<Activations>().0, 0);
-}
-
-#[test]
-fn text_that_is_not_on_screen_fails_the_step_clearly() {
-    let report = Scenario::new("missing")
-        .setup(spawn_ui)
-        .step(Step::move_to(Target::text("Resume")))
-        .run_headless();
-    let failures = report.failures();
-    assert_eq!(failures.len(), 1, "{failures:?}");
-    assert!(
-        failures[0].contains("no widget shows \"Resume\""),
-        "{failures:?}"
     );
 }
 

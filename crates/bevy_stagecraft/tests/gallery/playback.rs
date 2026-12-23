@@ -1,0 +1,239 @@
+use crate::common::*;
+use crate::support::*;
+use bevy::{app::AppExit, prelude::*};
+use bevy_stagecraft::{
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Scenario, ScenarioResult, Speed,
+    Step, player::ScenarioReport,
+};
+
+#[test]
+fn picking_a_scenario_resets_the_app_and_plays_it_to_a_passing_result() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, finished);
+    assert_eq!(count(app.world()), 2);
+    assert!(app.world().resource::<ScenarioReport>().passed());
+    let state = app.world().resource::<GalleryState>();
+    assert_eq!(state.result(0), Some(ScenarioResult::Passed));
+    assert_eq!(state.result(1), None, "the other entry has not run");
+    assert_eq!(app.world().resource::<Resets>().0, 1);
+}
+
+#[test]
+fn a_failing_scenario_records_a_failing_result() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(1));
+    run_until(&mut app, 400, |world| frames(world) > 12);
+    app.world_mut().insert_resource(Count(100));
+    run_until(&mut app, 400, finished);
+    let state = app.world().resource::<GalleryState>();
+    assert_eq!(state.result(1), Some(ScenarioResult::Failed));
+}
+
+#[test]
+fn the_window_takes_the_scenarios_size() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    let window = primary(&mut app);
+    let size = app
+        .world()
+        .get::<Window>(window)
+        .expect("window")
+        .resolution
+        .size();
+    assert_eq!(size, Vec2::new(640.0, 480.0));
+}
+
+#[test]
+fn pause_holds_the_script_and_step_frame_runs_exactly_one_frame() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 5);
+    ask(&mut app, GalleryAction::TogglePlay);
+    let held = frames(app.world());
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!(frames(app.world()), held, "paused");
+    assert!(!app.world().resource::<GalleryState>().is_playing());
+    ask(&mut app, GalleryAction::StepFrame);
+    assert_eq!(frames(app.world()), held + 1, "one frame");
+    app.update();
+    assert_eq!(frames(app.world()), held + 1, "and then paused again");
+    ask(&mut app, GalleryAction::TogglePlay);
+    run_until(&mut app, 400, finished);
+    assert_eq!(count(app.world()), 2, "playing on from where it stopped");
+}
+
+#[test]
+fn step_to_next_step_runs_to_a_step_boundary_and_pauses() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 3);
+    ask(&mut app, GalleryAction::StepStep);
+    for _ in 0..30 {
+        app.update();
+    }
+    assert_eq!(frames(app.world()), 10, "the glide is over");
+    assert_eq!(count(app.world()), 0, "the click has not happened");
+    ask(&mut app, GalleryAction::StepStep);
+    for _ in 0..30 {
+        app.update();
+    }
+    assert_eq!(
+        frames(app.world()),
+        11,
+        "the click is one step of one frame"
+    );
+    assert_eq!(count(app.world()), 1);
+}
+
+#[test]
+fn slower_speeds_play_fewer_frames_per_update_and_faster_ones_more_without_stale_checks() {
+    let frames_after = |speed: Speed, updates: usize| {
+        let mut app = gallery_app();
+        ask(&mut app, GalleryAction::ToggleLoop);
+        ask(&mut app, GalleryAction::SetSpeed(speed));
+        ask(&mut app, GalleryAction::Select(0));
+        for _ in 0..(updates + 3) {
+            app.update();
+        }
+        frames(app.world())
+    };
+    let quarter = frames_after(Speed::Quarter, 7);
+    let half = frames_after(Speed::Half, 7);
+    let normal = frames_after(Speed::Normal, 7);
+    let double = frames_after(Speed::Double, 7);
+    assert!(
+        quarter < half && half < normal && normal < double,
+        "{quarter} {half} {normal} {double}"
+    );
+    assert!(double <= normal * 2);
+
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::SetSpeed(Speed::Double));
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, finished);
+    assert!(
+        app.world().resource::<ScenarioReport>().passed(),
+        "{:?}",
+        app.world().resource::<ScenarioReport>().failures()
+    );
+}
+
+#[test]
+fn a_looping_gallery_resets_and_plays_again_after_a_pause() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, finished);
+    assert_eq!(app.world().resource::<Resets>().0, 1);
+    run_until(&mut app, 100, |world| world.resource::<Resets>().0 == 2);
+    assert_eq!(
+        count(app.world()),
+        0,
+        "the second run starts from a fresh app"
+    );
+    run_until(&mut app, 400, |world| finished(world) && count(world) == 2);
+}
+
+#[test]
+fn without_looping_a_finished_scenario_stays_finished_until_asked_again() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::ToggleLoop);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, finished);
+    for _ in 0..30 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<Resets>().0, 1, "no second run");
+    assert!(app.world().resource::<GalleryState>().is_finished());
+    ask(&mut app, GalleryAction::TogglePlay);
+    assert_eq!(app.world().resource::<Resets>().0, 2, "play runs it again");
+}
+
+#[test]
+fn a_finished_scenario_that_does_not_loop_is_not_playing() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::ToggleLoop);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, finished);
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.is_finished());
+    assert!(!state.is_playing());
+    ask(&mut app, GalleryAction::ToggleLoop);
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.is_playing(), "it starts again after the loop pause");
+}
+
+#[test]
+fn restart_resets_the_app_and_starts_over() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, |world| count(world) == 1);
+    ask(&mut app, GalleryAction::Restart);
+    assert_eq!(count(app.world()), 0);
+    assert_eq!(app.world().resource::<Resets>().0, 2);
+    run_until(&mut app, 400, finished);
+    assert_eq!(count(app.world()), 2);
+}
+
+#[test]
+fn a_replay_in_the_gallery_sums_the_same_mouse_motion() {
+    let mut app = summing_motion_app();
+    let first = play_summing_motion(&mut app);
+    assert_ne!(first, Vec2::ZERO);
+    assert_eq!(play_summing_motion(&mut app), first);
+}
+
+#[test]
+fn closing_the_scenarios_window_ends_the_app() {
+    let mut app = gallery_app();
+    assert!(app.should_exit().is_none(), "running until a window closes");
+    let second = scenarios_window(&mut app);
+    app.world_mut().despawn(second);
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::Success));
+}
+
+#[test]
+fn closing_the_app_window_ends_the_app() {
+    let mut app = gallery_app();
+    let first = primary(&mut app);
+    app.world_mut().despawn(first);
+    app.update();
+    assert_eq!(app.should_exit(), Some(AppExit::Success));
+}
+
+#[test]
+fn a_scenario_whose_setup_fails_says_so_and_plays_no_step() {
+    let lost = Scenario::new("lost save")
+        .app_setup(GallerySetup::Lost)
+        .window_size(640, 480)
+        .steps([Step::wait(2), Step::check(Check::shows("Add"))]);
+    let mut app =
+        app_with(GalleryPlugin::new(Gallery::new().group("Broken", [lost])).with_reset(reset_app));
+    ask(&mut app, GalleryAction::Select(0));
+    let status = app.world().resource::<GalleryState>().status().to_owned();
+    assert_eq!(
+        status,
+        "Setup failed: the setup `Lost` failed: the save is gone"
+    );
+    run_until(&mut app, 100, |world| {
+        world.resource::<ScenarioReport>().finished
+    });
+    let report = app.world().resource::<ScenarioReport>();
+    assert!(!report.passed());
+    assert!(report.setup_failure.is_some(), "{report:?}");
+    assert!(report.checks.is_empty(), "no step played: {report:?}");
+}
+
+#[test]
+fn a_skipped_or_fixme_scenario_is_not_played_and_says_why() {
+    let mut app = variant_app([adds(2).skip("flaky")], default_and_large());
+    ask(&mut app, GalleryAction::Select(0));
+    let state = app.world().resource::<GalleryState>();
+    assert_eq!(state.result(0), Some(ScenarioResult::Skipped));
+    assert!(!state.is_playing(), "the player never starts");
+    assert!(state.status().contains("skip: flaky"), "{}", state.status());
+    assert_eq!(count(app.world()), 0, "the app was not played");
+}

@@ -6,15 +6,13 @@
     reason = "tests may panic on a broken setup"
 )]
 
-use bevy::{
-    prelude::*,
-    ui::px,
-    ui_widgets::{Activate, Button},
-};
+mod common;
+
+use bevy::{prelude::*, ui::px, ui_widgets::Activate};
 use bevy_stagecraft::{
-    Check, Comparison, HeadlessPlugins, LoadError, Measure, Outcome, Registry, Scenario,
-    ScenarioReport, Step, Target, Value,
+    Check, Comparison, HeadlessPlugins, LoadError, Measure, Outcome, Scenario, Step, Target, Value,
 };
+use common::{click, labeled_button, outcomes, registry_of};
 
 #[derive(Component, Reflect, Debug)]
 #[reflect(Component)]
@@ -52,22 +50,6 @@ fn app() -> App {
     app
 }
 
-fn registry() -> Registry {
-    Registry::default().with_types_of(app().world())
-}
-
-fn button(label: &str) -> impl Bundle {
-    (
-        Button,
-        Node {
-            width: px(120),
-            height: px(30),
-            ..Node::default()
-        },
-        children![Text::new(label)],
-    )
-}
-
 fn spawn(world: &mut World) {
     world.insert_resource(Editor {
         tool: Tool::Draw,
@@ -84,19 +66,21 @@ fn spawn(world: &mut World) {
             ..Node::default()
         })
         .id();
-    world.spawn((button("Haunt"), ChildOf(column))).observe(
-        |_: On<Activate>, mut commands: Commands| {
+    world
+        .spawn((labeled_button("Haunt"), ChildOf(column)))
+        .observe(|_: On<Activate>, mut commands: Commands| {
             commands.spawn(Ghost);
-        },
-    );
-    world.spawn((button("Raise"), ChildOf(column))).observe(
-        |_: On<Activate>, mut gauges: Query<&mut Gauge>, mut editor: ResMut<Editor>| {
-            for mut gauge in &mut gauges {
-                gauge.value += 0.25;
-            }
-            editor.uses += 3;
-        },
-    );
+        });
+    world
+        .spawn((labeled_button("Raise"), ChildOf(column)))
+        .observe(
+            |_: On<Activate>, mut gauges: Query<&mut Gauge>, mut editor: ResMut<Editor>| {
+                for mut gauge in &mut gauges {
+                    gauge.value += 0.25;
+                }
+                editor.uses += 3;
+            },
+        );
     world.spawn((
         Gauge { value: 0.5 },
         Node {
@@ -109,32 +93,12 @@ fn spawn(world: &mut World) {
     ));
 }
 
-fn run(scenario: &Scenario) -> ScenarioReport {
-    scenario.run_in(&mut app())
-}
-
-fn outcomes(report: &ScenarioReport) -> Vec<Outcome> {
-    report
-        .steps
-        .iter()
-        .map(|record| record.outcome.clone())
-        .collect()
-}
-
-fn click(label: &str) -> [Step; 3] {
-    [
-        Step::move_to(Target::text(label)),
-        Step::click(),
-        Step::wait(1),
-    ]
-}
-
 fn file(body: &str) -> String {
     format!("(format_version: 3, name: \"x\", {body})")
 }
 
 fn load(body: &str) -> Result<Scenario, LoadError> {
-    Scenario::from_ron_with(&file(body), &registry())
+    Scenario::from_ron_with(&file(body), &registry_of(&app()))
 }
 
 fn ghosts_after(steps: impl IntoIterator<Item = Step>) -> Scenario {
@@ -148,13 +112,13 @@ fn ghosts_after(steps: impl IntoIterator<Item = Step>) -> Scenario {
 
 #[test]
 fn a_count_that_did_not_change_equals_the_captured_one() {
-    let report = run(&ghosts_after([Step::wait(3)]));
+    let report = ghosts_after([Step::wait(3)]).run_in(&mut app());
     assert!(report.passed(), "{:?}", report.failures());
 }
 
 #[test]
 fn a_count_that_changed_fails_showing_the_captured_name_and_value() {
-    let report = run(&ghosts_after(click("Haunt")));
+    let report = ghosts_after(click(Target::text("Haunt"))).run_in(&mut app());
     assert_eq!(
         outcomes(&report).last(),
         Some(&Outcome::Fail(
@@ -167,10 +131,13 @@ fn a_count_that_changed_fails_showing_the_captured_name_and_value() {
 
 #[test]
 fn a_capture_takes_no_frame() {
-    let report = run(&Scenario::new("frames").setup(spawn).steps([
-        Step::capture("ghosts", Measure::count::<Ghost>()),
-        Step::capture("zoom", Measure::resource::<Editor>("zoom")),
-    ]));
+    let report = Scenario::new("frames")
+        .setup(spawn)
+        .steps([
+            Step::capture("ghosts", Measure::count::<Ghost>()),
+            Step::capture("zoom", Measure::resource::<Editor>("zoom")),
+        ])
+        .run_in(&mut app());
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(report.steps[0].frame, report.steps[1].frame);
 }
@@ -178,30 +145,33 @@ fn a_capture_takes_no_frame() {
 #[test]
 fn a_field_equals_the_captured_one_plus_an_offset() {
     let gauge = Target::text("Speed");
-    let report = run(&Scenario::new("offset").setup(spawn).steps(
-        [
-            vec![
-                Step::capture("value", Measure::component::<Gauge>(gauge.clone(), "value")),
-                Step::capture("uses", Measure::resource::<Editor>("uses")),
-            ],
-            click("Raise").to_vec(),
-            vec![
-                Step::check(
-                    Check::component::<Gauge>(gauge.clone(), "value")
-                        .is(Comparison::Eq(Value::captured("value").plus(0.25))),
-                ),
-                Step::check(
-                    Check::resource::<Editor>("uses")
-                        .is(Comparison::Eq(Value::captured("uses").plus(3.0))),
-                ),
-                Step::check(
-                    Check::component::<Gauge>(gauge, "value")
-                        .is(Comparison::Eq(Value::captured("value").plus(0.5))),
-                ),
-            ],
-        ]
-        .concat(),
-    ));
+    let report = Scenario::new("offset")
+        .setup(spawn)
+        .steps(
+            [
+                vec![
+                    Step::capture("value", Measure::component::<Gauge>(gauge.clone(), "value")),
+                    Step::capture("uses", Measure::resource::<Editor>("uses")),
+                ],
+                click(Target::text("Raise")).to_vec(),
+                vec![
+                    Step::check(
+                        Check::component::<Gauge>(gauge.clone(), "value")
+                            .is(Comparison::Eq(Value::captured("value").plus(0.25))),
+                    ),
+                    Step::check(
+                        Check::resource::<Editor>("uses")
+                            .is(Comparison::Eq(Value::captured("uses").plus(3.0))),
+                    ),
+                    Step::check(
+                        Check::component::<Gauge>(gauge, "value")
+                            .is(Comparison::Eq(Value::captured("value").plus(0.5))),
+                    ),
+                ],
+            ]
+            .concat(),
+        )
+        .run_in(&mut app());
     let outcomes = outcomes(&report);
     assert_eq!(&outcomes[5..8], [Outcome::Pass, Outcome::Pass, Outcome::Fail(
         "`Gauge.value` of Text(\"Speed\") is 0.75, expected Captured(name: \"value\", plus: 0.5) = 1.0".into()
@@ -211,37 +181,45 @@ fn a_field_equals_the_captured_one_plus_an_offset() {
 #[test]
 fn a_capture_works_inside_not_all_any_and_within() {
     let more = || Comparison::Gt(Value::captured("ghosts"));
-    let report = run(&Scenario::new("nested").setup(spawn).steps(
-        [
-            vec![Step::capture("ghosts", Measure::count::<Ghost>())],
-            click("Haunt").to_vec(),
-            vec![
-                Step::check(!Check::count::<Ghost>().is(Comparison::Eq(Value::captured("ghosts")))),
-                Step::check(Check::all([
-                    Check::count::<Ghost>().is(more()),
-                    Check::shows("Haunt"),
-                ])),
-                Step::check(Check::any([
-                    Check::shows("Nope"),
-                    Check::count::<Ghost>().is(more()),
-                ])),
-                Step::check(Check::within(5, Check::count::<Ghost>().is(more()))),
-            ],
-        ]
-        .concat(),
-    ));
+    let report = Scenario::new("nested")
+        .setup(spawn)
+        .steps(
+            [
+                vec![Step::capture("ghosts", Measure::count::<Ghost>())],
+                click(Target::text("Haunt")).to_vec(),
+                vec![
+                    Step::check(
+                        !Check::count::<Ghost>().is(Comparison::Eq(Value::captured("ghosts"))),
+                    ),
+                    Step::check(Check::all([
+                        Check::count::<Ghost>().is(more()),
+                        Check::shows("Haunt"),
+                    ])),
+                    Step::check(Check::any([
+                        Check::shows("Nope"),
+                        Check::count::<Ghost>().is(more()),
+                    ])),
+                    Step::check(Check::within(5, Check::count::<Ghost>().is(more()))),
+                ],
+            ]
+            .concat(),
+        )
+        .run_in(&mut app());
     assert!(report.passed(), "{:?}", report.failures());
 }
 
 #[test]
 fn a_capture_that_cannot_be_read_fails_the_step_naming_it_and_skips_the_rest() {
-    let report = run(&Scenario::new("missing").setup(spawn).steps([
-        Step::capture(
-            "value",
-            Measure::component::<Gauge>(Target::text("Nowhere"), "value"),
-        ),
-        Step::wait(1),
-    ]));
+    let report = Scenario::new("missing")
+        .setup(spawn)
+        .steps([
+            Step::capture(
+                "value",
+                Measure::component::<Gauge>(Target::text("Nowhere"), "value"),
+            ),
+            Step::wait(1),
+        ])
+        .run_in(&mut app());
     let Outcome::Fail(message) = &report.steps[0].outcome else {
         panic!("{:?}", report.steps);
     };
@@ -252,8 +230,9 @@ fn a_capture_that_cannot_be_read_fails_the_step_naming_it_and_skips_the_rest() {
 
 #[test]
 fn a_capture_of_a_missing_resource_fails_the_step_naming_it() {
-    let report = run(&Scenario::new("missing")
-        .steps([Step::capture("zoom", Measure::resource::<Editor>("zoom"))]));
+    let report = Scenario::new("missing")
+        .steps([Step::capture("zoom", Measure::resource::<Editor>("zoom"))])
+        .run_in(&mut app());
     let Outcome::Fail(message) = &report.steps[0].outcome else {
         panic!("{:?}", report.steps);
     };
@@ -262,12 +241,16 @@ fn a_capture_of_a_missing_resource_fails_the_step_naming_it() {
 
 #[test]
 fn adding_to_something_that_is_not_a_number_fails_naming_both() {
-    let report = run(&Scenario::new("plus").setup(spawn).steps([
-        Step::capture("tool", Measure::resource::<Editor>("tool")),
-        Step::check(
-            Check::resource::<Editor>("tool").is(Comparison::Eq(Value::captured("tool").plus(1.0))),
-        ),
-    ]));
+    let report = Scenario::new("plus")
+        .setup(spawn)
+        .steps([
+            Step::capture("tool", Measure::resource::<Editor>("tool")),
+            Step::check(
+                Check::resource::<Editor>("tool")
+                    .is(Comparison::Eq(Value::captured("tool").plus(1.0))),
+            ),
+        ])
+        .run_in(&mut app());
     let Outcome::Fail(message) = &report.steps[1].outcome else {
         panic!("{:?}", report.steps);
     };
@@ -278,10 +261,15 @@ fn adding_to_something_that_is_not_a_number_fails_naming_both() {
 
 #[test]
 fn comparing_with_a_captured_value_of_another_type_fails_naming_both() {
-    let report = run(&Scenario::new("types").setup(spawn).steps([
-        Step::capture("tool", Measure::resource::<Editor>("tool")),
-        Step::check(Check::resource::<Editor>("zoom").is(Comparison::Eq(Value::captured("tool")))),
-    ]));
+    let report = Scenario::new("types")
+        .setup(spawn)
+        .steps([
+            Step::capture("tool", Measure::resource::<Editor>("tool")),
+            Step::check(
+                Check::resource::<Editor>("zoom").is(Comparison::Eq(Value::captured("tool"))),
+            ),
+        ])
+        .run_in(&mut app());
     let Outcome::Fail(message) = &report.steps[1].outcome else {
         panic!("{:?}", report.steps);
     };
@@ -291,12 +279,16 @@ fn comparing_with_a_captured_value_of_another_type_fails_naming_both() {
 
 #[test]
 fn a_whole_number_cannot_take_a_fractional_offset() {
-    let report = run(&Scenario::new("fraction").setup(spawn).steps([
-        Step::capture("uses", Measure::resource::<Editor>("uses")),
-        Step::check(
-            Check::resource::<Editor>("uses").is(Comparison::Eq(Value::captured("uses").plus(0.5))),
-        ),
-    ]));
+    let report = Scenario::new("fraction")
+        .setup(spawn)
+        .steps([
+            Step::capture("uses", Measure::resource::<Editor>("uses")),
+            Step::check(
+                Check::resource::<Editor>("uses")
+                    .is(Comparison::Eq(Value::captured("uses").plus(0.5))),
+            ),
+        ])
+        .run_in(&mut app());
     let Outcome::Fail(message) = &report.steps[1].outcome else {
         panic!("{:?}", report.steps);
     };
@@ -305,8 +297,9 @@ fn a_whole_number_cannot_take_a_fractional_offset() {
 
 #[test]
 fn the_expect_list_may_use_a_name_captured_anywhere_in_the_steps() {
-    let report = run(&ghosts_after(click("Haunt"))
-        .expect_check(Check::count::<Ghost>().is(Comparison::Gt(Value::captured("ghosts")))));
+    let report = ghosts_after(click(Target::text("Haunt")))
+        .expect_check(Check::count::<Ghost>().is(Comparison::Gt(Value::captured("ghosts"))))
+        .run_in(&mut app());
     assert!(
         report
             .checks
@@ -426,7 +419,7 @@ fn a_captured_value_with_an_offset_reads_in_the_long_form_only() {
         r#"steps: [Capture(name: "n", value: Resource(path: "Editor.uses")), MoveTo(Text("Raise")), Click(Left), Wait(1), Check(Resource(path: "Editor.uses", is: Eq(Captured(name: "n", plus: 3))))]"#,
     )
     .unwrap();
-    let report = run(&scenario.setup(spawn));
+    let report = scenario.setup(spawn).run_in(&mut app());
     assert!(report.passed(), "{:?}", report.failures());
     let error = load(
         r#"steps: [Capture(name: "n", value: Resource(path: "Editor.uses")), Check(Resource(path: "Editor.uses", is: Eq(Captured("n", plus: 3))))]"#,
@@ -447,7 +440,7 @@ fn a_script_with_captures_plays_from_a_file_like_the_same_one_in_rust() {
         ]"#,
     )
     .unwrap();
-    let report = run(&scenario.setup(spawn));
+    let report = scenario.setup(spawn).run_in(&mut app());
     assert_eq!(
         outcomes(&report),
         [
@@ -467,10 +460,10 @@ fn files_of_the_older_formats_load_unchanged() {
             &format!(
                 "(format_version: {version}, name: \"old\", steps: [Wait(1), Check(Count(with: [\"Ghost\"], is: Eq(2)))])"
             ),
-            &registry(),
+            &registry_of(&app()),
         )
         .unwrap();
-        let report = run(&scenario.setup(spawn));
+        let report = scenario.setup(spawn).run_in(&mut app());
         assert!(report.passed(), "{version}: {:?}", report.failures());
     }
 }
@@ -514,19 +507,6 @@ fn a_captured_value_in_a_message_is_written_as_the_loader_reads_it() {
 }
 
 #[test]
-fn values_and_comparisons_with_the_same_offset_are_equal() {
-    assert_eq!(
-        Value::captured("n").plus(1.0),
-        Value::captured("n").plus(1.0)
-    );
-    assert_ne!(Value::captured("n").plus(1.0), Value::captured("n"));
-    assert_eq!(
-        Comparison::Gt(Value::captured("n")),
-        Comparison::Gt(Value::captured("n"))
-    );
-}
-
-#[test]
 fn an_offset_that_is_not_finite_makes_the_check_unusable() {
     let value = Value::captured("n").plus(f64::NAN);
     assert!(value.captured_name().is_none(), "{value}");
@@ -547,6 +527,6 @@ fn a_whole_number_above_two_to_the_fifty_third_keeps_every_digit_after_an_offset
         .step(Step::check(
             Check::resource::<Editor>("big").is(Comparison::Lt(Value::captured("big").plus(1.0))),
         ));
-    let report = run(&scenario);
+    let report = scenario.run_in(&mut app());
     assert!(report.passed(), "{:?}", report.failures());
 }

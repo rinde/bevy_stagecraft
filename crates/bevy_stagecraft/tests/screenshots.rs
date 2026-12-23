@@ -5,30 +5,15 @@
     reason = "tests may panic on a broken setup"
 )]
 
-use std::{fs, path::Path, path::PathBuf};
+mod common;
+
+use std::{fs, path::Path};
 
 use bevy::prelude::*;
 use bevy_stagecraft::{
     Check, Recorder, RecorderPlugins, Scenario, ScreenshotSettings, Step, Target,
 };
-
-fn srgb8(color: Color) -> [u8; 3] {
-    let [red, green, blue, _] = color.to_srgba().to_u8_array();
-    [red, green, blue]
-}
-
-fn near(pixel: [u8; 4], wanted: [u8; 3]) -> bool {
-    pixel
-        .iter()
-        .zip(wanted)
-        .all(|(have, want)| have.abs_diff(want) <= 6)
-}
-
-fn output_dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    dir
-}
+use common::{dir, near, srgb8};
 
 fn solid_colors(dir: &Path, inner: Color) -> Scenario {
     Scenario::new("Solid colors")
@@ -74,7 +59,7 @@ fn recorder_app(update: bool) -> App {
 
 #[test]
 fn a_screenshot_check_is_skipped_in_a_plain_headless_run() {
-    let dir = output_dir("screenshots-headless");
+    let dir = dir("screenshots-headless");
     let report = solid_colors(&dir, Color::WHITE).run_headless();
     assert!(report.passed(), "failures: {:?}", report.failures());
     assert_eq!(report.screenshots.len(), 0);
@@ -84,7 +69,7 @@ fn a_screenshot_check_is_skipped_in_a_plain_headless_run() {
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_a_screenshot_check_compares_with_its_baseline_and_writes_a_diff_on_a_change() {
-    let dir = output_dir("recorder-screenshot-check");
+    let dir = dir("recorder-screenshot-check");
     let blue = Color::srgb_u8(30, 60, 220);
     let baseline = dir.join("solid-colors/home.png");
 
@@ -124,7 +109,7 @@ fn gpu_a_screenshot_check_compares_with_its_baseline_and_writes_a_diff_on_a_chan
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_the_index_links_the_pictures_of_a_screenshot_mismatch() {
-    let dir = output_dir("recorder-screenshot-index");
+    let dir = dir("recorder-screenshot-index");
     let baselines = dir.join("baselines");
     let blue = Color::srgb_u8(30, 60, 220);
     let _ = solid_colors(&baselines, blue).run_in(&mut recorder_app(false));

@@ -6,7 +6,9 @@
     reason = "tests may panic on a broken setup"
 )]
 
-use std::{fs, path::PathBuf};
+mod common;
+
+use std::fs;
 
 use bevy::{
     input::{
@@ -19,7 +21,7 @@ use bevy::{
     time::TimeUpdateStrategy,
     ui::{ComputedNode, UiGlobalTransform, px},
     ui_widgets::{Activate, Button},
-    window::{CursorMoved, PrimaryWindow, WindowEvent},
+    window::WindowEvent,
 };
 use bevy_stagecraft::{
     AppSetup, AppTarget, AppView, Check, HeadlessPlugins, ReflectAppSetup, ReflectAppTarget,
@@ -29,6 +31,7 @@ use bevy_stagecraft::{
     script::{Setup, View},
     session::{self, SessionConfig},
 };
+use common::{button_center, dir, primary, real_button, real_click, real_move};
 
 #[derive(Resource, Default, Reflect)]
 #[reflect(Resource)]
@@ -147,12 +150,6 @@ impl AppTarget for SessionTarget {
     }
 }
 
-fn dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    drop(fs::remove_dir_all(&dir));
-    dir
-}
-
 fn app(dir: &std::path::Path) -> App {
     let mut app = App::new();
     app.add_plugins((
@@ -169,59 +166,6 @@ fn app(dir: &std::path::Path) -> App {
     app
 }
 
-fn primary(app: &mut App) -> Entity {
-    app.world_mut()
-        .query_filtered::<Entity, With<PrimaryWindow>>()
-        .single(app.world())
-        .expect("a primary window")
-}
-
-fn real_move(app: &mut App, position: Vec2) {
-    let window = primary(app);
-    if let Some(mut window) = app.world_mut().get_mut::<Window>(window) {
-        window.set_cursor_position(Some(position));
-    }
-    let moved = CursorMoved {
-        window,
-        position,
-        delta: None,
-    };
-    app.world_mut()
-        .write_message(WindowEvent::from(moved.clone()));
-    app.world_mut().write_message(moved);
-    app.update();
-}
-
-fn real_button(app: &mut App, state: ButtonState) {
-    let input = MouseButtonInput {
-        button: MouseButton::Left,
-        state,
-        window: primary(app),
-    };
-    app.world_mut().write_message(WindowEvent::from(input));
-    app.world_mut().write_message(input);
-    app.update();
-}
-
-fn real_click(app: &mut App) {
-    real_button(app, ButtonState::Pressed);
-    real_button(app, ButtonState::Released);
-}
-
-fn center_of(app: &mut App, text: &str) -> Vec2 {
-    let world = app.world_mut();
-    let label = world
-        .query::<(Entity, &Text)>()
-        .iter(world)
-        .find(|(_, shown)| shown.0 == text)
-        .expect("a node shows the text")
-        .0;
-    let button = world.get::<ChildOf>(label).expect("a button").parent();
-    let node = world.get::<ComputedNode>(button).expect("laid out");
-    let transform = world.get::<UiGlobalTransform>(button).expect("positioned");
-    transform.affine().translation * node.inverse_scale_factor
-}
-
 fn real_glide(app: &mut App, from: Vec2, to: Vec2) {
     for frame in 1..=12_u8 {
         let t = f32::from(frame) / 12.0;
@@ -231,7 +175,7 @@ fn real_glide(app: &mut App, from: Vec2, to: Vec2) {
 }
 
 fn use_the_app(app: &mut App) {
-    let button = center_of(app, "+1");
+    let button = button_center(app, "+1");
     real_glide(app, Vec2::new(10.0, 10.0), button);
     for _ in 0..3 {
         real_click(app);
@@ -384,7 +328,7 @@ fn a_longer_pause_is_recorded_as_a_longer_wait() {
         let dir = dir(&format!("session-pause-{extra_updates}"));
         let mut app = app(&dir);
         session::start(app.world_mut(), "pause").expect("starts");
-        let button = center_of(&mut app, "+1");
+        let button = button_center(&mut app, "+1");
         real_glide(&mut app, Vec2::new(10.0, 10.0), button);
         real_click(&mut app);
         for _ in 0..(20 + extra_updates) {
@@ -425,7 +369,7 @@ fn a_session_is_the_same_at_twice_the_frame_rate() {
                 app.update();
             }
         };
-        let button = center_of(&mut app, "+1");
+        let button = button_center(&mut app, "+1");
         for frame in 1..=12_u8 {
             lead_in(&mut app);
             let at = Vec2::new(10.0, 10.0).lerp(button, f32::from(frame) / 12.0);
@@ -882,13 +826,13 @@ fn a_recorded_click_names_a_test_id_then_role_and_label_then_text_then_the_posit
     for _ in 0..2 {
         app.update();
     }
-    let tagged = center_of(&mut app, "Tagged");
+    let tagged = button_center(&mut app, "Tagged");
     assert_eq!(
         recorded_target(&mut app, "tagged", tagged),
         Target::component::<Tagged>(),
         "a test id first"
     );
-    let plus = center_of(&mut app, "+1");
+    let plus = button_center(&mut app, "+1");
     assert_eq!(
         recorded_target(&mut app, "role", plus),
         Target::role(WidgetRole::Button, "+1"),
@@ -997,7 +941,7 @@ fn a_recorded_real_tap_is_a_touch_tap_that_plays_back() {
     let dir = dir("session-touch");
     let mut app = app(&dir);
     session::start(app.world_mut(), "Touch").expect("recording starts");
-    let button = center_of(&mut app, "+1");
+    let button = button_center(&mut app, "+1");
     real_touch(&mut app, TouchPhase::Started, button);
     real_touch(&mut app, TouchPhase::Ended, button);
     for _ in 0..5 {

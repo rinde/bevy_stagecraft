@@ -6,14 +6,16 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod app_types;
 mod common;
 
+use app_types::{Arranged, UiCheck, UiSetup, UiTarget, UiView};
 use bevy::prelude::*;
 use bevy_stagecraft::{
     AppSetup, AppTarget, AppView, Check, Extension, LoadError, Outcome, ReflectAppSetup,
     ReflectAppTarget, ReflectAppView, Registry, ResolvedTarget, Scenario, Step, Target,
 };
-use common::{Activations, Arranged, UiCheck, UiSetup, UiTarget, UiView};
+use common::Activations;
 
 #[derive(Reflect, Debug, Clone)]
 #[reflect(AppSetup, no_auto_register)]
@@ -166,21 +168,21 @@ fn a_second_type_for_an_extension_point_is_a_load_error_naming_both() {
             Extension::Setup,
             "the setup",
             "app_extensions::OtherSetup",
-            "app_extensions::common::UiSetup",
+            "app_extensions::app_types::UiSetup",
         ),
         (
             "view: App(Plain), steps: []",
             Extension::View,
             "the view",
             "app_extensions::OtherView",
-            "app_extensions::common::UiView",
+            "app_extensions::app_types::UiView",
         ),
         (
             "steps: [Wait(1), MoveTo(App(PauseButton))]",
             Extension::Target,
             "step 1",
             "app_extensions::OtherTarget",
-            "app_extensions::common::UiTarget",
+            "app_extensions::app_types::UiTarget",
         ),
     ] {
         let error = load(body);
@@ -223,5 +225,5 @@ fn the_registry_lists_the_variants_of_each_extension_points_type() {
     assert_eq!(forms(Extension::View), ["Plain", "Zoomed(f32)"]);
     assert_eq!(forms(Extension::Target), ["PauseButton", "Showing(String)"]);
     let setup = registry.app_type(Extension::Setup).unwrap().unwrap();
-    assert_eq!(setup.type_path, "app_extensions::common::UiSetup");
+    assert_eq!(setup.type_path, "app_extensions::app_types::UiSetup");
 }
