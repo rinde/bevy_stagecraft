@@ -130,3 +130,43 @@ fn gpu_the_index_links_the_pictures_of_a_screenshot_mismatch() {
             .exists()
     );
 }
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_scenarios_with_one_name_neither_read_nor_write_a_baseline() {
+    let dir = dir("recorder-screenshot-shared-name");
+    for update in [false, true] {
+        let recording = Recorder::new(move |app| {
+            app.insert_resource(ScreenshotSettings { update });
+        })
+        .grouped("Blue", solid_colors(&dir, Color::srgb_u8(30, 60, 220)))
+        .grouped("White", solid_colors(&dir, Color::WHITE))
+        .record(dir.join("out"))
+        .expect("recording works");
+
+        for scenario in &recording.scenarios {
+            let failures = scenario.failures().join("\n");
+            assert!(
+                failures.contains("2 scenarios are named `Solid colors`")
+                    && failures.contains("in the groups `Blue`, `White`"),
+                "update {update}: {failures}"
+            );
+        }
+        assert!(
+            !dir.join("solid-colors").exists(),
+            "update {update}: nothing is written beside the recording"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_scenarios_with_one_name_and_no_screenshot_pass() {
+    let checked = Recorder::new(|_app| {})
+        .scenario(Scenario::new("Recording").step(Step::Wait(1)))
+        .scenario(Scenario::new("Recording").step(Step::Wait(1)))
+        .check()
+        .expect("checking works");
+
+    assert!(!checked.any_failed(), "{:?}", checked.scenarios);
+}

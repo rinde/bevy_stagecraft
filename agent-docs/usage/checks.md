@@ -41,8 +41,8 @@ Check::within(30, Check::shows("Saved"))             // waits up to 30 frames
   without a guessed `Wait`, and takes only the frames it waited. It works in
   the expect list too.
 - `Screenshot(name: "..", of: .., tolerance: (..))` compares the frame, or the
-  rectangle of the target's node, with a stored picture (see "Screenshot
-  checks" in [recording.md](recording.md#screenshot-checks)).
+  rectangle of the target's node, with a stored picture (see
+  [screenshots.md](screenshots.md)).
 
 ### `Shows`, `Visible` and `OnTop`
 
