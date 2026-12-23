@@ -935,7 +935,7 @@ fn status_text(state: &GalleryState, report: &ScenarioReport, gallery: &Gallery)
     let mode = if state.is_taken_over() {
         "taken over: the real mouse and keyboard have the app"
     } else {
-        match state.phase {
+        match state.phase() {
             GalleryPhase::Idle | GalleryPhase::Settling(_) => "starting",
             GalleryPhase::Running if state.is_playing() => "playing",
             GalleryPhase::Running => "paused",

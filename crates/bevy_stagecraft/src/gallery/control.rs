@@ -18,9 +18,10 @@ use super::{
     GalleryReset,
     catalogue::Gallery,
     pick::spelled,
+    run::{Drive, Run, RunPhase},
     state::{
-        FilterFocus, GalleryAction, GalleryPhase, GalleryState, GalleryTab, PendingStep, Picking,
-        Recording, ScenarioOutcome, ScenarioResult, Suggestions, TraceWorld,
+        FilterFocus, GalleryAction, GalleryState, GalleryTab, PendingStep, Picking, Recording,
+        ScenarioOutcome, ScenarioResult, Suggestions, TraceWorld,
     },
     ui::followed_step,
 };
@@ -43,6 +44,115 @@ const RECORDING_NAME: &str = "Recording";
 /// Updates before the script starts, so layout and picking have seen the new
 /// UI. Matches the headless runner.
 const SETTLE_UPDATES: u8 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Accepted,
+    Refused,
+}
+
+/// Each level forgets what the ones before it do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Forget {
+    Nothing,
+    Pick,
+    Checklist,
+    /// A jump replays the same run, so it keeps the trace.
+    Trace,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WhileRecording {
+    Allowed,
+    Refused,
+}
+
+const fn rule(action: &GalleryAction) -> (Forget, WhileRecording) {
+    match action {
+        GalleryAction::Select(_)
+        | GalleryAction::SelectVariant(_)
+        | GalleryAction::Restart
+        | GalleryAction::NewEmpty => (Forget::Trace, WhileRecording::Refused),
+        GalleryAction::JumpTo(_) | GalleryAction::Record | GalleryAction::NewFromCurrent => {
+            (Forget::Checklist, WhileRecording::Refused)
+        }
+        GalleryAction::TogglePlay
+        | GalleryAction::StepFrame
+        | GalleryAction::StepStep
+        | GalleryAction::TakeOver
+        | GalleryAction::Resume => (Forget::Pick, WhileRecording::Refused),
+        GalleryAction::StopRecording => (Forget::Pick, WhileRecording::Allowed),
+        GalleryAction::SelectTag(_)
+        | GalleryAction::FocusFilter
+        | GalleryAction::SetSpeed(_)
+        | GalleryAction::ToggleLoop
+        | GalleryAction::Export
+        | GalleryAction::SaveAsSetup
+        | GalleryAction::RetrySave
+        | GalleryAction::ToggleSuggestion(_)
+        | GalleryAction::ToggleCheckpointSuggestion { .. }
+        | GalleryAction::TogglePick
+        | GalleryAction::PickTarget(_)
+        | GalleryAction::AddPickedCheck(_)
+        | GalleryAction::StepFormField { .. }
+        | GalleryAction::AddFormCheck(_)
+        | GalleryAction::ShowTab(_)
+        | GalleryAction::ToggleTraceFollow
+        | GalleryAction::InspectStep(_)
+        | GalleryAction::ShowTraceWorld(_)
+        | GalleryAction::ToggleType(_)
+        | GalleryAction::UseNoise(_)
+        | GalleryAction::ToggleHiddenChanges => (Forget::Nothing, WhileRecording::Allowed),
+    }
+}
+
+fn forget(state: &mut GalleryState, forget: Forget) {
+    if forget >= Forget::Trace {
+        state.trace = None;
+        state.trace_step = None;
+    }
+    if forget >= Forget::Checklist {
+        state.suggestions = None;
+    }
+    if forget >= Forget::Pick {
+        state.picking = Picking::Off;
+    }
+}
+
+/// Every change of drive goes through here, so a jump left behind never halts the player.
+fn set_drive(world: &mut World, state: &mut GalleryState, to: Drive) {
+    let jumping = state.jumping_to().is_some();
+    let Run::Active { drive, .. } = &mut state.run else {
+        return;
+    };
+    *drive = to;
+    if jumping
+        && !matches!(to, Drive::Jumping(_))
+        && let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>()
+    {
+        player.pause_before(None);
+    }
+}
+
+const fn set_phase(state: &mut GalleryState, to: RunPhase) {
+    if let Run::Active { phase, .. } = &mut state.run {
+        *phase = to;
+    }
+}
+
+fn give_to_user(world: &mut World, state: &mut GalleryState) {
+    if let Run::Skipped { taken_over, .. } = &mut state.run {
+        *taken_over = true;
+    }
+    set_drive(world, state, Drive::TakenOver);
+}
+
+fn give_to_script(world: &mut World, state: &mut GalleryState) {
+    if let Run::Skipped { taken_over, .. } = &mut state.run {
+        *taken_over = false;
+    }
+    set_drive(world, state, Drive::Playing);
+}
 
 fn release_held(world: &mut World) {
     let buttons: Vec<MouseButton> = world
@@ -142,19 +252,19 @@ fn nothing_to_play(gallery: &Gallery, state: &GalleryState) -> Option<String> {
     })
 }
 
-fn select(world: &mut World, state: &mut GalleryState, index: usize) {
+fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict {
     let Some(entry) = world
         .get_resource::<Gallery>()
         .and_then(|gallery| gallery.get(index))
         .cloned()
     else {
         bevy::log::warn!("the gallery has no entry {index}");
-        return;
+        return Verdict::Refused;
     };
     if let Some(error) = entry.error().filter(|_| entry.is_unloaded()) {
         let first = error.lines().next().unwrap_or_default();
         state.status = format!("{} does not load: {first}", entry.scenario.name());
-        return;
+        return Verdict::Refused;
     }
     let variant = chosen_variant(world, state);
     let refused = variant.problem(&entry.scenario);
@@ -177,22 +287,20 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) {
             name: scenario.name().into(),
             ..ScenarioReport::default()
         });
-        state.selected = Some(index);
+        state.run = Run::Skipped {
+            entry: index,
+            taken_over: false,
+        };
         state
             .results
             .insert((index, state.variant), ScenarioResult::Skipped);
-        state.phase = GalleryPhase::Idle;
-        state.playing = false;
-        state.taken_over = false;
-        state.step = None;
-        state.jump = None;
         state.tick = 0;
         state.setup = Ok(false);
         state.status = disabled.map_or_else(
             || format!("Skipped: {} does not run in this variant", scenario.name()),
             |disabled| format!("Not run: {} ({})", scenario.name(), disabled.describe()),
         );
-        return;
+        return Verdict::Accepted;
     }
     if let Some(mut player) = world.remove_resource::<ScenarioPlayer>() {
         player.hold_panics(world);
@@ -210,12 +318,11 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) {
         name: scenario.name().into(),
         ..ScenarioReport::default()
     });
-    state.selected = Some(index);
-    state.phase = GalleryPhase::Settling(SETTLE_UPDATES);
-    state.playing = true;
-    state.taken_over = false;
-    state.step = None;
-    state.jump = None;
+    state.run = Run::Active {
+        entry: index,
+        phase: RunPhase::Settling(SETTLE_UPDATES),
+        drive: Drive::Playing,
+    };
     state.tick = 0;
     state.status = match (&setup, view) {
         (Err(error), _) => format!("Setup failed: {error}"),
@@ -223,41 +330,98 @@ fn select(world: &mut World, state: &mut GalleryState, index: usize) {
         (Ok(_), Ok(_)) => String::new(),
     };
     state.setup = setup;
+    Verdict::Accepted
 }
 
-fn select_variant(world: &mut World, state: &mut GalleryState, variant: usize) {
+fn select_variant(world: &mut World, state: &mut GalleryState, variant: usize) -> Verdict {
     let count = world
         .get_resource::<Gallery>()
         .map_or(1, Gallery::variant_count);
     if variant >= count {
         warn!("the gallery has no variant {variant}");
-        return;
+        return Verdict::Refused;
     }
     state.variant = variant;
-    if let Some(index) = state.selected {
-        select(world, state, index);
-    }
+    state
+        .selected()
+        .map_or(Verdict::Accepted, |index| select(world, state, index))
 }
 
-fn jump_to(world: &mut World, state: &mut GalleryState, step: usize) {
-    let Some(index) = state.selected else {
+fn restart(world: &mut World, state: &mut GalleryState) -> Verdict {
+    state
+        .selected()
+        .map_or(Verdict::Refused, |index| select(world, state, index))
+}
+
+fn jump_to(world: &mut World, state: &mut GalleryState, step: usize) -> Verdict {
+    let Some(index) = state.selected() else {
         "Select a scenario to jump in".clone_into(&mut state.status);
-        return;
+        return Verdict::Refused;
     };
-    select(world, state, index);
-    if state.selected != Some(index) || state.phase == GalleryPhase::Idle {
-        return;
+    let verdict = select(world, state, index);
+    if verdict == Verdict::Accepted && state.run.drive().is_some() {
+        set_drive(world, state, Drive::Jumping(step));
+        state.status = format!("Playing up to step {}", step + 1);
     }
-    state.jump = Some(step);
-    state.status = format!("Playing up to step {}", step + 1);
+    verdict
 }
 
-fn cancel_jump(world: &mut World, state: &mut GalleryState) {
-    if state.jump.take().is_some()
-        && let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>()
-    {
-        player.pause_before(None);
+fn toggle_play(world: &mut World, state: &mut GalleryState) -> Verdict {
+    match state.run {
+        Run::Active {
+            drive: Drive::TakenOver,
+            ..
+        }
+        | Run::Skipped {
+            taken_over: true, ..
+        } => give_to_script(world, state),
+        Run::None | Run::Skipped { .. } => return Verdict::Refused,
+        Run::Active {
+            entry,
+            phase: RunPhase::Finished(_),
+            ..
+        } if !state.looping => return select(world, state, entry),
+        Run::Active {
+            drive: Drive::Playing | Drive::Jumping(_),
+            ..
+        } => set_drive(world, state, Drive::Paused),
+        Run::Active { .. } => set_drive(world, state, Drive::Playing),
     }
+    Verdict::Accepted
+}
+
+fn step(world: &mut World, state: &mut GalleryState, whole: bool) -> Verdict {
+    if state.run.drive().is_none() || state.is_finished() {
+        return Verdict::Refused;
+    }
+    let pending = if whole {
+        let player = world.get_resource::<ScenarioPlayer>();
+        PendingStep::Step {
+            from_started: player.map_or(0, ScenarioPlayer::steps_started),
+            from_boundary: player.is_none_or(ScenarioPlayer::at_step_boundary),
+        }
+    } else {
+        PendingStep::Frame
+    };
+    set_drive(world, state, Drive::Stepping(pending));
+    Verdict::Accepted
+}
+
+fn take_over(world: &mut World, state: &mut GalleryState) -> Verdict {
+    if state.selected().is_none() || state.is_taken_over() {
+        return Verdict::Refused;
+    }
+    give_to_user(world, state);
+    release_held(world);
+    Verdict::Accepted
+}
+
+fn resume(world: &mut World, state: &mut GalleryState) -> Verdict {
+    if !state.is_taken_over() {
+        return Verdict::Refused;
+    }
+    give_to_script(world, state);
+    Verdict::Accepted
 }
 
 /// Sizes above 65535 are not real windows.
@@ -285,7 +449,7 @@ fn file_stem(name: &str) -> String {
 
 fn export(world: &World, state: &mut GalleryState) {
     let Some(entry) = state
-        .selected
+        .selected()
         .and_then(|index| world.get_resource::<Gallery>()?.get(index))
     else {
         "Select a scenario to export".clone_into(&mut state.status);
@@ -315,7 +479,7 @@ fn save_as_setup(world: &mut World, state: &mut GalleryState) {
         return;
     }
     let stem = state
-        .selected
+        .selected()
         .and_then(|index| world.get_resource::<Gallery>()?.get(index))
         .map_or_else(
             || file_stem(RECORDING_NAME),
@@ -340,30 +504,22 @@ fn save_as_setup(world: &mut World, state: &mut GalleryState) {
     };
 }
 
-fn record(world: &mut World, state: &mut GalleryState) {
-    let (taken_over, playing) = (state.taken_over, state.playing);
+fn record(world: &mut World, state: &mut GalleryState) -> Verdict {
     // Release the window first so the captured state is the one on screen.
-    if state.selected.is_some() {
-        state.taken_over = true;
-        state.playing = false;
-        state.step = None;
+    if state.selected().is_some() {
         release_held(world);
     }
-    match session::start(world, RECORDING_NAME) {
-        Ok(()) => {
-            let key = world
-                .get_resource::<SessionConfig>()
-                .map_or(DEFAULT_CHECKPOINT_KEY, |config| config.hooks.checkpoint());
-            state.status = format!(
-                "Recording: use the app ({key:?} takes a checkpoint), then press Stop recording"
-            );
-        }
-        Err(error) => {
-            state.taken_over = taken_over;
-            state.playing = playing;
-            state.status = format!("Cannot record: {error}");
-        }
+    if let Err(error) = session::start(world, RECORDING_NAME) {
+        state.status = format!("Cannot record: {error}");
+        return Verdict::Refused;
     }
+    give_to_user(world, state);
+    let key = world
+        .get_resource::<SessionConfig>()
+        .map_or(DEFAULT_CHECKPOINT_KEY, |config| config.hooks.checkpoint());
+    state.status =
+        format!("Recording: use the app ({key:?} takes a checkpoint), then press Stop recording");
+    Verdict::Accepted
 }
 
 fn clear(world: &mut World, state: &mut GalleryState) {
@@ -379,31 +535,29 @@ fn clear(world: &mut World, state: &mut GalleryState) {
         input.forget_cursor();
     }
     world.insert_resource(ScenarioReport::default());
-    state.trace = None;
-    state.trace_step = None;
-    state.selected = None;
-    state.phase = GalleryPhase::Idle;
-    state.playing = false;
-    state.taken_over = false;
-    state.step = None;
-    state.jump = None;
+    state.run = Run::None;
     state.tick = 0;
     state.setup = Ok(false);
 }
 
-fn new_recording(world: &mut World, state: &mut GalleryState, empty: bool) {
-    if empty {
-        clear(world, state);
-    }
+/// Accepted once the world is emptied, whether or not the recording starts.
+fn new_empty(world: &mut World, state: &mut GalleryState) -> Verdict {
+    clear(world, state);
     record(world, state);
+    Verdict::Accepted
 }
 
-fn stop_recording(world: &mut World, state: &mut GalleryState) {
+fn stop_recording(world: &mut World, state: &mut GalleryState) -> Verdict {
     match session::stop(world) {
         Ok(saved) => show_saved(state, saved),
         Err(error @ SessionError::Unsaved { .. }) => state.status = cannot_save(&error),
-        Err(error) => state.status = format!("Cannot save the recording: {error}"),
+        Err(error) => {
+            state.status = format!("Cannot save the recording: {error}");
+            return Verdict::Refused;
+        }
     }
+    state.tab = GalleryTab::Scenario;
+    Verdict::Accepted
 }
 
 fn show_saved(state: &mut GalleryState, saved: SavedSession) {
@@ -471,23 +625,20 @@ fn toggle_suggestion(state: &mut GalleryState, checkpoint: Option<usize>, index:
 
 /// Needs a selected scenario without a recording; pauses it so a picked check
 /// is about the state on screen.
-fn toggle_pick(state: &mut GalleryState, recording: bool) {
+fn toggle_pick(world: &mut World, state: &mut GalleryState, recording: bool) {
     if state.is_picking() {
         state.picking = Picking::Off;
-        state.picked = None;
         state.status.clear();
         return;
     }
-    if !recording && state.selected.is_none() {
+    if !recording && state.selected().is_none() {
         "Select a scenario or start recording to pick".clone_into(&mut state.status);
         return;
     }
-    if !recording {
-        state.playing = false;
-        state.step = None;
+    if !recording && !state.is_taken_over() {
+        set_drive(world, state, Drive::Paused);
     }
-    state.picking = Picking::On;
-    state.picked = None;
+    state.picking = Picking::On { picked: None };
     "Pick: point at a node in the app window and click it (Escape ends)"
         .clone_into(&mut state.status);
 }
@@ -501,7 +652,7 @@ fn place_check(world: &mut World, state: &mut GalleryState, check: Check, record
         }
         state.status = format!("Added Check({written}) to the recording here");
     } else {
-        let Some(index) = state.selected else {
+        let Some(index) = state.selected() else {
             "Select a scenario to add the check to".clone_into(&mut state.status);
             return;
         };
@@ -519,7 +670,7 @@ fn place_check(world: &mut World, state: &mut GalleryState, check: Check, record
         state.revision = state.revision.wrapping_add(1);
         state.status = format!("Added {written} to the expect of {name}; Export RON writes it out");
     }
-    if let Some(picked) = state.picked.as_mut() {
+    if let Some(picked) = state.picked_mut() {
         picked.mark_added(check);
     }
 }
@@ -532,24 +683,22 @@ fn apply_pick(
 ) {
     let chosen = match *action {
         GalleryAction::PickTarget(index) => {
-            if let Some(picked) = state.picked.as_mut() {
+            if let Some(picked) = state.picked_mut() {
                 picked.choose_target(world, index);
             }
             None
         }
         GalleryAction::StepFormField { form, field, up } => {
-            if let Some(picked) = state.picked.as_mut() {
+            if let Some(picked) = state.picked_mut() {
                 picked.step_field(world, form, field, up);
             }
             None
         }
         GalleryAction::AddPickedCheck(index) => state
-            .picked
-            .as_ref()
+            .picked()
             .and_then(|picked| picked.checks().get(index).cloned()),
         GalleryAction::AddFormCheck(index) => state
-            .picked
-            .as_ref()
+            .picked()
             .and_then(|picked| picked.forms().get(index))
             .and_then(|form| form.check.clone().ok()),
         _ => None,
@@ -557,66 +706,6 @@ fn apply_pick(
     if let Some(check) = chosen {
         place_check(world, state, check, recording);
     }
-}
-
-fn forget_for(state: &mut GalleryState, action: &GalleryAction) {
-    // A jump replays the same run, so the trace stays.
-    if matches!(
-        action,
-        GalleryAction::Select(_) | GalleryAction::SelectVariant(_) | GalleryAction::Restart
-    ) {
-        state.trace = None;
-        state.trace_step = None;
-    }
-    if matches!(
-        action,
-        GalleryAction::Select(_)
-            | GalleryAction::SelectVariant(_)
-            | GalleryAction::JumpTo(_)
-            | GalleryAction::Restart
-            | GalleryAction::Record
-            | GalleryAction::NewEmpty
-            | GalleryAction::NewFromCurrent
-    ) {
-        state.suggestions = None;
-    }
-    if matches!(
-        action,
-        GalleryAction::Select(_)
-            | GalleryAction::SelectVariant(_)
-            | GalleryAction::JumpTo(_)
-            | GalleryAction::Restart
-            | GalleryAction::TogglePlay
-            | GalleryAction::StepFrame
-            | GalleryAction::StepStep
-            | GalleryAction::TakeOver
-            | GalleryAction::Resume
-            | GalleryAction::Record
-            | GalleryAction::NewEmpty
-            | GalleryAction::NewFromCurrent
-            | GalleryAction::StopRecording
-    ) {
-        state.picking = Picking::Off;
-        state.picked = None;
-    }
-}
-
-const fn spoils_a_recording(action: &GalleryAction) -> bool {
-    matches!(
-        action,
-        GalleryAction::Select(_)
-            | GalleryAction::SelectVariant(_)
-            | GalleryAction::JumpTo(_)
-            | GalleryAction::Restart
-            | GalleryAction::TogglePlay
-            | GalleryAction::StepFrame
-            | GalleryAction::StepStep
-            | GalleryAction::Resume
-            | GalleryAction::TakeOver
-            | GalleryAction::Record
-            | GalleryAction::NewEmpty
-            | GalleryAction::NewFromCurrent
-    )
 }
 
 fn show_tab(state: &mut GalleryState, tab: GalleryTab) {
@@ -645,13 +734,36 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
     let recording = world
         .get_resource::<SessionRecorder>()
         .is_some_and(SessionRecorder::is_recording);
-    if recording && spoils_a_recording(&action) {
+    let (forgets, while_recording) = rule(&action);
+    if recording && while_recording == WhileRecording::Refused {
         "Stop recording first".clone_into(&mut state.status);
         return;
     }
-    forget_for(state, &action);
+    if perform(world, state, action, recording) == Verdict::Accepted {
+        forget(state, forgets);
+    }
+}
+
+fn perform(
+    world: &mut World,
+    state: &mut GalleryState,
+    action: GalleryAction,
+    recording: bool,
+) -> Verdict {
     match action {
-        GalleryAction::TogglePick => toggle_pick(state, recording),
+        GalleryAction::Select(index) => return select(world, state, index),
+        GalleryAction::SelectVariant(variant) => return select_variant(world, state, variant),
+        GalleryAction::Restart => return restart(world, state),
+        GalleryAction::JumpTo(step) => return jump_to(world, state, step),
+        GalleryAction::TogglePlay => return toggle_play(world, state),
+        GalleryAction::StepFrame => return step(world, state, false),
+        GalleryAction::StepStep => return step(world, state, true),
+        GalleryAction::TakeOver => return take_over(world, state),
+        GalleryAction::Resume => return resume(world, state),
+        GalleryAction::Record | GalleryAction::NewFromCurrent => return record(world, state),
+        GalleryAction::NewEmpty => return new_empty(world, state),
+        GalleryAction::StopRecording => return stop_recording(world, state),
+        GalleryAction::TogglePick => toggle_pick(world, state, recording),
         GalleryAction::PickTarget(_)
         | GalleryAction::StepFormField { .. }
         | GalleryAction::AddPickedCheck(_)
@@ -659,13 +771,6 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
         GalleryAction::ToggleSuggestion(index) => toggle_suggestion(state, None, index),
         GalleryAction::ToggleCheckpointSuggestion { checkpoint, index } => {
             toggle_suggestion(state, Some(checkpoint), index);
-        }
-        GalleryAction::Record => record(world, state),
-        GalleryAction::NewEmpty => new_recording(world, state, true),
-        GalleryAction::NewFromCurrent => new_recording(world, state, false),
-        GalleryAction::StopRecording => {
-            state.tab = GalleryTab::Scenario;
-            stop_recording(world, state);
         }
         GalleryAction::RetrySave => retry_save(world, state, recording),
         GalleryAction::ShowTab(tab) => show_tab(state, tab),
@@ -675,67 +780,14 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
         GalleryAction::ToggleType(index) => state.toggle_noise_type(index),
         GalleryAction::UseNoise(preset) => state.use_noise(preset),
         GalleryAction::ToggleHiddenChanges => state.toggle_hidden_list(),
-        GalleryAction::Select(index) => select(world, state, index),
-        GalleryAction::SelectVariant(variant) => select_variant(world, state, variant),
         GalleryAction::SelectTag(tag) => state.tag = tag,
         GalleryAction::FocusFilter => state.filter_focus = FilterFocus::Field,
-        GalleryAction::JumpTo(step) => jump_to(world, state, step),
-        GalleryAction::Restart => {
-            if let Some(index) = state.selected {
-                select(world, state, index);
-            }
-        }
-        GalleryAction::TogglePlay => {
-            cancel_jump(world, state);
-            if state.taken_over {
-                state.taken_over = false;
-                state.playing = true;
-            } else if matches!(state.phase, GalleryPhase::Finished(_)) && !state.looping {
-                if let Some(index) = state.selected {
-                    select(world, state, index);
-                }
-            } else if state.selected.is_some() {
-                state.playing = !state.playing;
-                state.step = None;
-            }
-        }
-        GalleryAction::StepFrame | GalleryAction::StepStep => {
-            if matches!(state.phase, GalleryPhase::Idle | GalleryPhase::Finished(_)) {
-                return;
-            }
-            cancel_jump(world, state);
-            state.taken_over = false;
-            state.playing = false;
-            state.step = Some(if action == GalleryAction::StepFrame {
-                PendingStep::Frame
-            } else {
-                let player = world.get_resource::<ScenarioPlayer>();
-                PendingStep::Step {
-                    from_started: player.map_or(0, ScenarioPlayer::steps_started),
-                    from_boundary: player.is_none_or(ScenarioPlayer::at_step_boundary),
-                }
-            });
-        }
         GalleryAction::SetSpeed(speed) => state.speed = speed,
         GalleryAction::ToggleLoop => state.looping = !state.looping,
-        GalleryAction::TakeOver => {
-            cancel_jump(world, state);
-            if state.selected.is_some() && !state.taken_over {
-                state.taken_over = true;
-                state.playing = false;
-                state.step = None;
-                release_held(world);
-            }
-        }
-        GalleryAction::Resume => {
-            if state.taken_over {
-                state.taken_over = false;
-                state.playing = true;
-            }
-        }
         GalleryAction::Export => export(world, state),
         GalleryAction::SaveAsSetup => save_as_setup(world, state),
     }
+    Verdict::Accepted
 }
 
 pub(super) fn apply_requests(world: &mut World) {
@@ -774,34 +826,33 @@ pub(super) fn drive(world: &mut World) {
 }
 
 fn drive_state(world: &mut World, state: &mut GalleryState) {
-    if state.taken_over {
+    if state.is_taken_over() {
         return;
     }
-    match state.phase {
-        GalleryPhase::Idle => {
-            if state.is_running_all() {
-                run_next(world, state);
-            }
+    let Run::Active { entry, phase, .. } = state.run else {
+        if state.is_running_all() {
+            run_next(world, state);
         }
-        GalleryPhase::Settling(left) => {
+        return;
+    };
+    match phase {
+        RunPhase::Settling(left) => {
             if left > 1 {
-                state.phase = GalleryPhase::Settling(left - 1);
+                set_phase(state, RunPhase::Settling(left - 1));
                 return;
             }
             start(world, state);
-            state.phase = GalleryPhase::Running;
+            set_phase(state, RunPhase::Running);
         }
-        GalleryPhase::Running => run_frames(world, state),
-        GalleryPhase::Finished(wait) => {
-            if !(state.playing && state.looping) {
+        RunPhase::Running => run_frames(world, state, entry),
+        RunPhase::Finished(wait) => {
+            if !state.is_playing() {
                 return;
             }
             if wait == 0 {
-                if let Some(index) = state.selected {
-                    select(world, state, index);
-                }
+                select(world, state, entry);
             } else {
-                state.phase = GalleryPhase::Finished(wait - 1);
+                set_phase(state, RunPhase::Finished(wait - 1));
             }
         }
     }
@@ -810,7 +861,7 @@ fn drive_state(world: &mut World, state: &mut GalleryState) {
 fn start(world: &mut World, state: &mut GalleryState) {
     let variant = chosen_variant(world, state);
     let scenario = state
-        .selected
+        .selected()
         .and_then(|index| world.get_resource::<Gallery>()?.get(index))
         .map(|entry| variant.varied(&entry.scenario));
     let Some(mut player) = world.remove_resource::<ScenarioPlayer>() else {
@@ -824,7 +875,7 @@ fn start(world: &mut World, state: &mut GalleryState) {
         {
             state.status = format!("Setup failed: {error}");
         }
-        player.pause_before(state.jump);
+        player.pause_before(state.jumping_to());
         if !state.is_running_all() {
             // Take everything; the Trace tab filters when it draws.
             player.enable_trace(NoiseFilter::nothing());
@@ -836,15 +887,13 @@ fn start(world: &mut World, state: &mut GalleryState) {
     sync_error_handler(world);
 }
 
-fn run_frames(world: &mut World, state: &mut GalleryState) {
+fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
     state.tick = state.tick.wrapping_add(1);
     // A jump plays one frame per update at any speed, as the headless runner does.
-    let frames = if state.step.is_some() || state.jump.is_some() {
-        1
-    } else if state.playing {
-        state.speed.frames_at(state.tick)
-    } else {
-        0
+    let frames = match state.run.drive() {
+        Some(Drive::Stepping(_) | Drive::Jumping(_)) => 1,
+        Some(Drive::Playing) => state.speed.frames_at(state.tick),
+        Some(Drive::Paused | Drive::TakenOver) | None => 0,
     };
     for index in 0..frames {
         // Only the first frame of an update sees fresh layout and picking.
@@ -866,59 +915,62 @@ fn run_frames(world: &mut World, state: &mut GalleryState) {
                     player.steps_started(),
                 )
             });
-    match state.step {
-        Some(PendingStep::Frame) if frames > 0 => state.step = None,
-        Some(PendingStep::Step {
+    match state.run.drive() {
+        Some(Drive::Stepping(PendingStep::Frame)) if frames > 0 => {
+            set_drive(world, state, Drive::Paused);
+        }
+        Some(Drive::Stepping(PendingStep::Step {
             from_started,
             from_boundary,
-        }) if !active || (boundary && (started != from_started || !from_boundary)) => {
-            state.step = None;
+        })) if !active || (boundary && (started != from_started || !from_boundary)) => {
+            set_drive(world, state, Drive::Paused);
         }
         _ => {}
     }
     if !active {
-        if let Some(index) = state.selected {
-            let should_fail = world
-                .get_resource::<Gallery>()
-                .and_then(|gallery| gallery.get(index))
-                .is_some_and(|entry| entry.scenario.should_fail_reason().is_some());
-            let passed = world
-                .get_resource::<ScenarioReport>()
-                .is_some_and(|report| report.status(should_fail).is_success());
-            let result = if passed {
-                ScenarioResult::Passed
-            } else {
-                ScenarioResult::Failed
-            };
-            state.results.insert((index, state.variant), result);
-        }
-        state.step = None;
-        state.jump = None;
-        if let Some(trace) = world
-            .get_resource_mut::<ScenarioPlayer>()
-            .and_then(|mut player| player.take_trace())
-        {
-            state.trace = Some(trace);
-            state.trace_revision = state.trace_revision.wrapping_add(1);
-        }
-        if state.is_running_all() {
-            record_outcome(world, state);
-            run_next(world, state);
-            return;
-        }
-        state.phase = GalleryPhase::Finished(state.loop_pause);
+        finish(world, state, entry);
     }
 }
 
+fn finish(world: &mut World, state: &mut GalleryState, entry: usize) {
+    let should_fail = world
+        .get_resource::<Gallery>()
+        .and_then(|gallery| gallery.get(entry))
+        .is_some_and(|entry| entry.scenario.should_fail_reason().is_some());
+    let passed = world
+        .get_resource::<ScenarioReport>()
+        .is_some_and(|report| report.status(should_fail).is_success());
+    let result = if passed {
+        ScenarioResult::Passed
+    } else {
+        ScenarioResult::Failed
+    };
+    state.results.insert((entry, state.variant), result);
+    match state.run.drive() {
+        Some(Drive::Stepping(_)) => set_drive(world, state, Drive::Paused),
+        Some(Drive::Jumping(_)) => set_drive(world, state, Drive::Playing),
+        _ => {}
+    }
+    if let Some(trace) = world
+        .get_resource_mut::<ScenarioPlayer>()
+        .and_then(|mut player| player.take_trace())
+    {
+        state.trace = Some(trace);
+        state.trace_revision = state.trace_revision.wrapping_add(1);
+    }
+    if state.is_running_all() {
+        record_outcome(world, state);
+        run_next(world, state);
+        return;
+    }
+    set_phase(state, RunPhase::Finished(state.loop_pause));
+}
+
 fn arrive(world: &mut World, state: &mut GalleryState) {
-    let Some(step) = state.jump.take() else {
+    let Some(step) = state.jumping_to() else {
         return;
     };
-    if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
-        player.pause_before(None);
-    }
-    state.playing = false;
-    state.step = None;
+    set_drive(world, state, Drive::Paused);
     state.trace_step = Some(step);
     state.trace_world = TraceWorld::Before;
     state.status = format!("Paused before step {}", step + 1);
@@ -929,12 +981,12 @@ fn record_outcome(world: &World, state: &mut GalleryState) {
         return;
     };
     let should_fail = state
-        .selected
+        .selected()
         .and_then(|index| world.get_resource::<Gallery>()?.get(index))
         .and_then(|entry| entry.scenario.should_fail_reason());
     let failures = report.failure_lines(should_fail);
     if let Some(run) = state.run_all.as_mut() {
-        run.outcomes.push(ScenarioOutcome {
+        run.report.outcomes.push(ScenarioOutcome {
             name: report.name.clone(),
             failures,
             skipped: false,
@@ -942,12 +994,17 @@ fn record_outcome(world: &World, state: &mut GalleryState) {
     }
 }
 
+const fn advance_slot(state: &mut GalleryState) {
+    if let Some(run) = state.run_all.as_mut() {
+        run.slot += 1;
+    }
+}
+
 fn run_next(world: &mut World, state: &mut GalleryState) {
     loop {
-        if state.run_all.is_none() {
+        let Some(next) = state.run_all.as_ref().map(|run| run.slot) else {
             return;
-        }
-        let next = state.run_slot;
+        };
         let variants = world
             .get_resource::<Gallery>()
             .map_or(1, Gallery::variant_count);
@@ -956,7 +1013,7 @@ fn run_next(world: &mut World, state: &mut GalleryState) {
             gallery.get(entry).is_some() && !gallery.matching(&state.filter).contains(&entry)
         });
         if filtered_out {
-            state.run_slot += 1;
+            advance_slot(state);
             continue;
         }
         let Some((scenario, variant, broken)) =
@@ -972,11 +1029,11 @@ fn run_next(world: &mut World, state: &mut GalleryState) {
         else {
             break;
         };
-        state.run_slot += 1;
+        advance_slot(state);
         if let Some(error) = broken {
             let name = variant.label(scenario.name());
             if let Some(run) = state.run_all.as_mut() {
-                run.outcomes.push(ScenarioOutcome {
+                run.report.outcomes.push(ScenarioOutcome {
                     name,
                     failures: vec![format!("does not load: {error}")],
                     skipped: false,
@@ -990,7 +1047,7 @@ fn run_next(world: &mut World, state: &mut GalleryState) {
         if variant.skips(&scenario) || scenario.disabled().is_some() || hidden {
             let name = variant.label(scenario.name());
             if let Some(run) = state.run_all.as_mut() {
-                run.outcomes.push(ScenarioOutcome {
+                run.report.outcomes.push(ScenarioOutcome {
                     name,
                     failures: Vec::new(),
                     skipped: true,
@@ -1002,7 +1059,7 @@ fn run_next(world: &mut World, state: &mut GalleryState) {
         select(world, state, entry);
         return;
     }
-    let report = state.run_all.take().unwrap_or_default();
+    let report = state.run_all.take().unwrap_or_default().report;
     // A file that does not load is reported as a failure whatever the tag.
     let nothing = world
         .get_resource::<Gallery>()

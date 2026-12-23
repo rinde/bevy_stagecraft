@@ -5,7 +5,7 @@ use bevy::ecs::{entity::Entity, system::Local, world::World};
 
 use super::{
     input::{PickClicks, RealCursor},
-    state::GalleryState,
+    state::{GalleryState, Picking},
 };
 use crate::{
     check::{
@@ -55,7 +55,9 @@ pub(super) fn update(world: &mut World, mut tagged: Local<Option<(Entity, String
         let picked = Picked::new(world, node, hooks.noise(), Some(position));
         if let Some(mut state) = world.get_resource_mut::<GalleryState>() {
             state.status = picked_status(&picked, state.is_recording());
-            state.picked = Some(picked);
+            state.picking = Picking::On {
+                picked: Some(picked),
+            };
         }
     }
     let selected = world

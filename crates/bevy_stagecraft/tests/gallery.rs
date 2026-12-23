@@ -487,6 +487,20 @@ fn without_looping_a_finished_scenario_stays_finished_until_asked_again() {
 }
 
 #[test]
+fn a_finished_scenario_that_does_not_loop_is_not_playing() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::ToggleLoop);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, finished);
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.is_finished());
+    assert!(!state.is_playing());
+    ask(&mut app, GalleryAction::ToggleLoop);
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.is_playing(), "it starts again after the loop pause");
+}
+
+#[test]
 fn restart_resets_the_app_and_starts_over() {
     let mut app = gallery_app();
     ask(&mut app, GalleryAction::Select(0));
@@ -1991,6 +2005,59 @@ fn a_jump_is_refused_while_recording() {
     assert_eq!(state.jumping_to(), None);
 }
 
+#[test]
+fn picking_during_a_jump_pauses_it() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    ask(&mut app, GalleryAction::JumpTo(5));
+    run_until(&mut app, 100, |world| frames(world) >= 6);
+    ask(&mut app, GalleryAction::TogglePick);
+    let held = frames(app.world());
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!(frames(app.world()), held);
+    let state = app.world().resource::<GalleryState>();
+    assert_eq!(state.jumping_to(), None);
+    assert!(state.is_picking());
+}
+
+#[test]
+fn recording_during_a_jump_drops_the_jump() {
+    let dir = fresh_dir("gallery-record-during-jump");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Select(0));
+    ask(&mut app, GalleryAction::JumpTo(3));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+    ask(&mut app, GalleryAction::Record);
+    assert_eq!(app.world().resource::<GalleryState>().jumping_to(), None);
+    ask(&mut app, GalleryAction::StopRecording);
+    ask(&mut app, GalleryAction::Resume);
+    run_until(&mut app, 500, finished);
+}
+
+#[test]
+fn a_refused_restart_keeps_the_suggested_checks() {
+    let dir = fresh_dir("gallery-refused-restart");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::NewEmpty);
+    ask(&mut app, GalleryAction::StopRecording);
+    assert!(
+        app.world()
+            .resource::<GalleryState>()
+            .suggestions()
+            .is_some()
+    );
+    ask(&mut app, GalleryAction::Restart);
+    assert!(
+        app.world()
+            .resource::<GalleryState>()
+            .suggestions()
+            .is_some(),
+        "nothing is selected to restart"
+    );
+}
+
 /// The text entity and the button around it of the `number`th step, from 1.
 fn step_row(app: &mut App, number: usize) -> (Entity, Entity) {
     let wanted = format!(" {number}. ");
@@ -3312,6 +3379,22 @@ fn a_file_that_never_loaded_has_an_entry_that_cannot_be_played() {
     assert!(entry.is_some_and(|entry| entry.is_unloaded() && entry.error().is_some()));
     ask(&mut app, GalleryAction::Select(0));
     assert_eq!(app.world().resource::<GalleryState>().selected(), None);
+}
+
+#[test]
+fn selecting_a_file_that_does_not_load_keeps_the_trace() {
+    let dir = scenario_dir("refused-selection");
+    std::fs::write(dir.join("a.ron"), scenario_file(0)).expect("written");
+    std::fs::write(dir.join("b.ron"), "nonsense").expect("written");
+    let mut app = watching_app(&dir);
+    ask(&mut app, GalleryAction::ToggleLoop);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 500, finished);
+    assert!(app.world().resource::<GalleryState>().trace().is_some());
+    ask(&mut app, GalleryAction::Select(1));
+    let state = app.world().resource::<GalleryState>();
+    assert_eq!(state.selected(), Some(0));
+    assert!(state.trace().is_some());
 }
 
 #[test]
