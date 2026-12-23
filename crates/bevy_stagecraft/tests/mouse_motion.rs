@@ -76,6 +76,14 @@ fn every_position_of_a_burst_counts() {
 }
 
 #[test]
+fn typing_into_a_target_counts_its_move_there() {
+    assert_sum(
+        [Step::type_into("a", at(60.0, 40.0))],
+        Vec2::new(60.0, 40.0),
+    );
+}
+
+#[test]
 fn touch_steps_add_nothing() {
     assert_sum(
         [

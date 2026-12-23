@@ -53,13 +53,13 @@ check only your app can make is a variant of its own `AppCheck` enum.
 
 ## Mouse motion
 
-Each scripted pointer move (`MoveTo`, `Glide`, `Drag` and every position of a
-`MoveBurst`) also writes one `MouseMotion` with the delta of its `CursorMoved`,
-so an app that reads `AccumulatedMouseMotion`, say to orbit a camera while a
-button is held, sees the pointer move. The delta is in logical pixels, and the
-first move of a run counts from the window's top left corner. Touch steps write
-none. While a script or pick mode has the mouse, the gallery drops the real
-device's motion.
+Each scripted pointer move (`MoveTo`, `Glide`, `Drag`, a `Type` with `into`
+and every position of a `MoveBurst`) also writes one `MouseMotion` with the
+delta of its `CursorMoved`, so an app that reads `AccumulatedMouseMotion`, say
+to orbit a camera while a button is held, sees the pointer move. The delta is in
+logical pixels, and the first move of a run counts from the window's top left
+corner. Touch steps write none. While a script or pick mode has the mouse, the
+gallery drops the real device's motion.
 
 ## Waiting for a target to be actionable
 
