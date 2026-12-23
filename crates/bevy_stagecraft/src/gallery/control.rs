@@ -462,7 +462,7 @@ fn export(world: &World, state: &mut GalleryState) {
     };
     if let Some(source) = entry.source()
         && !entry.is_edited()
-        && is_directly_in(source, &state.export_dir)
+        && is_below(source, &state.export_dir)
     {
         state.status = format!("Nothing to export: loaded from {}", source.display());
         return;
@@ -484,12 +484,13 @@ fn export(world: &World, state: &mut GalleryState) {
     };
 }
 
-fn is_directly_in(file: &Path, dir: &Path) -> bool {
+fn is_below(file: &Path, dir: &Path) -> bool {
     let parent = file
         .parent()
         .and_then(|parent| fs::canonicalize(parent).ok());
     file.exists()
-        && parent.is_some_and(|parent| fs::canonicalize(dir).is_ok_and(|dir| dir == parent))
+        && parent
+            .is_some_and(|parent| fs::canonicalize(dir).is_ok_and(|dir| parent.starts_with(dir)))
 }
 
 #[derive(Debug)]

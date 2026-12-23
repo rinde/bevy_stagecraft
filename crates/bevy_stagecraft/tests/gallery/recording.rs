@@ -145,6 +145,26 @@ fn export_leaves_an_entry_loaded_from_the_export_directory_until_it_is_edited() 
     assert!(before.iter().all(|file| after.contains(file)), "{after:?}");
 }
 
+#[test]
+fn export_leaves_an_entry_loaded_from_a_subfolder_of_the_export_directory() {
+    let dir = scenario_dir("export-subfolder");
+    std::fs::create_dir_all(dir.join("shop")).expect("a folder");
+    let text = Scenario::new("Recording")
+        .steps([Step::wait(1)])
+        .to_ron()
+        .expect("a scenario exports");
+    std::fs::write(dir.join("shop/buy.ron"), text).expect("written");
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().directory("Files", &dir, &Registry::default()))
+            .with_reset(reset_app)
+            .with_export_dir(&dir),
+    );
+    ask(&mut app, GalleryAction::Select(0));
+    ask(&mut app, GalleryAction::Export);
+    assert!(status(&app).contains("buy.ron"), "{}", status(&app));
+    assert!(!dir.join("recording.ron").exists());
+}
+
 fn status(app: &App) -> String {
     app.world().resource::<GalleryState>().status().to_owned()
 }

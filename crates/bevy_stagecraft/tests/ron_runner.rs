@@ -31,6 +31,9 @@ fn main() -> ExitCode {
     a_directory_that_does_not_exist_fails_the_run();
     listing_names_the_files_without_playing_them();
     an_exact_name_plays_only_that_file();
+    a_file_in_a_subfolder_is_played_under_its_path();
+    a_name_filter_matches_the_path_of_a_file_in_a_subfolder();
+    an_exact_path_plays_only_that_file_in_a_subfolder();
     ExitCode::SUCCESS
 }
 
@@ -43,7 +46,9 @@ fn directory(name: &str, files: &[(&str, &str)]) -> PathBuf {
     drop(fs::remove_dir_all(&dir));
     fs::create_dir_all(&dir).expect("a scratch directory");
     for (stem, text) in files {
-        fs::write(dir.join(format!("{stem}.ron")), text).expect("writes");
+        let file = dir.join(format!("{stem}.ron"));
+        fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+        fs::write(file, text).expect("writes");
     }
     dir
 }
@@ -137,4 +142,39 @@ fn an_exact_name_plays_only_that_file() {
     let result = run(&dir, &["--exact", "passing"]);
     assert_run(&result, 0, &["running 1 tests", "test passing ... ok"]);
     assert!(!result.out.contains("passing_too"), "{}", result.out);
+}
+
+fn a_file_in_a_subfolder_is_played_under_its_path() {
+    let dir = directory("subfolder", &[("shop/cart/buy", FAILING)]);
+    assert_run(
+        &run(&dir, &[]),
+        1,
+        &[
+            "running 1 tests",
+            "test shop/cart/buy ... FAILED",
+            "---- shop/cart/buy (",
+        ],
+    );
+}
+
+fn a_name_filter_matches_the_path_of_a_file_in_a_subfolder() {
+    let dir = directory(
+        "subfolder_filter",
+        &[("shop/buy", PASSING), ("bank/buy", FAILING)],
+    );
+    let result = run(&dir, &["shop/"]);
+    assert_run(&result, 0, &["running 1 tests", "test shop/buy ... ok"]);
+}
+
+fn an_exact_path_plays_only_that_file_in_a_subfolder() {
+    let dir = directory(
+        "subfolder_exact",
+        &[
+            ("buy", FAILING),
+            ("shop/buy", PASSING),
+            ("shop/buy_too", FAILING),
+        ],
+    );
+    let result = run(&dir, &["--exact", "shop/buy"]);
+    assert_run(&result, 0, &["running 1 tests", "test shop/buy ... ok"]);
 }

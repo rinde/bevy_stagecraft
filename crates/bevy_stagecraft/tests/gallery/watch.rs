@@ -150,3 +150,44 @@ fn a_directory_that_cannot_be_read_keeps_the_entries_and_recovers_on_a_later_sca
     assert_eq!(gallery.len(), 2);
     assert!((0..2).all(|at| gallery.get(at).is_some_and(|entry| entry.error().is_none())));
 }
+
+#[test]
+fn files_in_subfolders_are_listed_and_one_that_does_not_load_is_named_by_its_path() {
+    let dir = scenario_dir("subfolders");
+    std::fs::create_dir_all(dir.join("shop")).expect("a folder");
+    std::fs::write(dir.join("shop/buy.ron"), scenario_file(0)).expect("written");
+    std::fs::write(dir.join("shop/sell.ron"), "nonsense").expect("written");
+    let app = watching_app(&dir);
+    let gallery = app.world().resource::<Gallery>();
+    let listed: Vec<_> = gallery
+        .entries()
+        .map(|(_, entry)| (entry.source(), entry.scenario.name()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (Some(dir.join("shop/buy.ron").as_path()), "from a file"),
+            (Some(dir.join("shop/sell.ron").as_path()), "shop/sell"),
+        ]
+    );
+}
+
+#[test]
+fn a_file_added_in_a_new_subfolder_appears_while_the_gallery_is_open() {
+    let dir = scenario_dir("added-subfolder");
+    std::fs::write(dir.join("a.ron"), scenario_file(0)).expect("written");
+    let mut app = watching_app(&dir);
+    std::fs::create_dir_all(dir.join("shop")).expect("a folder");
+    std::fs::write(dir.join("shop/buy.ron"), scenario_file(0)).expect("written");
+    let_the_gallery_look(&mut app);
+    let gallery = app.world().resource::<Gallery>();
+    assert_eq!(gallery.len(), 2);
+    assert_eq!(
+        gallery.get(1).and_then(|entry| entry.source()),
+        Some(dir.join("shop/buy.ron").as_path())
+    );
+    ask(&mut app, GalleryAction::Select(1));
+    run_until(&mut app, 400, |world| {
+        world.resource::<GalleryState>().result(1) == Some(ScenarioResult::Passed)
+    });
+}
