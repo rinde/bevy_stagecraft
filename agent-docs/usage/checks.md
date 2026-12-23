@@ -63,6 +63,15 @@ Hidden means `Visibility::Hidden`, on the node or a parent; a node with
 `Display::None`, or below one, takes up no room. `Not(Shows("Saved"))` holds
 for such text. A `Shows` that fails over it says it is there but not seen.
 
+### Text made of spans
+
+The text of a text node is its `Text` joined with its `TextSpan`s, as on
+screen: `Text("Score: ")` with a span `"42"` below it reads `Score: 42`.
+`Shows`, `Text(..)` targets, `Role(..)` labels, `TextOf` and suggested checks
+all read it so. `Shows` and `Text(..)` also match the first part, the `Text`
+alone. A `Text(..)` target takes that match only where no whole text matches;
+inside `Within(..)`, only the nodes below the outer match count for this.
+
 ### Reading physical pixels as logical
 
 Bevy's UI holds some numbers in **physical** pixels — `ComputedNode.size`,

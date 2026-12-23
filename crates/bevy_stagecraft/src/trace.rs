@@ -2,7 +2,7 @@
 //!
 //! Points are taken in `Last`, when the recorder takes its picture; steps that take no frame share a point.
 
-use alloc::collections::BTreeMap;
+use alloc::{borrow::Cow, collections::BTreeMap};
 use core::fmt::Write as _;
 
 use bevy::{
@@ -13,12 +13,13 @@ use bevy::{
         query::{With, Without},
         world::World,
     },
-    ui::{Node, widget::Text},
+    ui::Node,
 };
 
 use crate::{
     check::suggest::{NoiseFilter, SnapshotChange, WorldSnapshot, state_names},
     player::{Outcome, StepRecord},
+    probe::node_text,
     targets::{is_tooling, is_ui_node},
     wording::{TargetDescriptions, step_line},
 };
@@ -327,7 +328,7 @@ fn walk(world: &World, entity: Entity, depth: usize, lines: &mut Vec<UiLine>) {
         label: world
             .get::<Name>(entity)
             .map_or_else(|| "Node".into(), |name| name.as_str().into()),
-        text: world.get::<Text>(entity).map(|text| text.0.clone()),
+        text: node_text(world, entity).map(Cow::into_owned),
         states: state_names(world, entity),
     });
     if let Some(children) = world.get::<Children>(entity) {

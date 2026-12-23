@@ -14,7 +14,9 @@ use alloc::collections::BTreeMap;
 use core::fmt::Write as _;
 
 use bevy::{
-    ecs::{component::ComponentId, entity::Entity, reflect::AppTypeRegistry, world::World},
+    ecs::{
+        component::ComponentId, entity::Entity, query::With, reflect::AppTypeRegistry, world::World,
+    },
     platform::collections::{HashMap, HashSet},
     reflect::{
         PartialReflect, ReflectRef, TypePathTable, TypeRegistration, TypeRegistry,
@@ -33,7 +35,7 @@ use super::{
 use crate::{
     extension::AppCheckValue,
     outcome::Outcome,
-    probe::{Probe, unseen},
+    probe::{Probe, node_text, unseen},
     targets::{Target, is_tooling},
 };
 
@@ -296,12 +298,12 @@ impl WorldSnapshot {
 
     fn read_ui(&mut self, world: &World) {
         let mut labels: Vec<(String, Entity)> = world
-            .try_query::<(Entity, &Text)>()
+            .try_query_filtered::<Entity, With<Text>>()
             .map_or_default(|query| {
                 query
                     .iter_manual(world)
-                    .filter(|(entity, _)| !is_tooling(world, *entity))
-                    .map(|(entity, text)| (text.0.clone(), entity))
+                    .filter(|entity| !is_tooling(world, *entity))
+                    .filter_map(|entity| Some((node_text(world, entity)?.into_owned(), entity)))
                     .collect()
             });
         labels.sort();
