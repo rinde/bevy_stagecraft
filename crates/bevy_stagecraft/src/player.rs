@@ -312,14 +312,13 @@ impl ScenarioPlayer {
     }
 
     /// How many frames, one or two, the next update is sure to play: a second one only
-    /// plays when its input is queued, which is not known for a step yet to start.
+    /// plays when its input is queued, which is not known for a step yet to start, and
+    /// neither it nor the first does more than wait or move the mouse.
     #[cfg(feature = "gallery")]
     pub(crate) fn sure_frames(&self) -> u8 {
         let two = self.run().is_some_and(|run| {
-            matches!(
-                (run.ops.front(), run.ops.get(1)),
-                (Some(Op::Frame(..)), Some(Op::Frame(..)))
-            )
+            run.ops.front().is_some_and(may_share_update)
+                && run.ops.get(1).is_some_and(may_share_update)
         });
         if two { 2 } else { 1 }
     }
@@ -348,6 +347,13 @@ impl ScenarioPlayer {
             })
         })
     }
+}
+
+/// Other input needs an update to itself: the app sees two frames of one update at once.
+#[cfg(feature = "gallery")]
+fn may_share_update(op: &Op) -> bool {
+    matches!(op, Op::Frame(_, events)
+        if events.iter().all(|event| matches!(event, SyntheticEvent::MoveCursor(_))))
 }
 
 fn tracing(player: Option<bevy::ecs::system::Res<ScenarioPlayer>>) -> bool {
