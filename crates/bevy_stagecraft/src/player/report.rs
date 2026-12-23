@@ -1,0 +1,227 @@
+//! What a run records: the [`ScenarioReport`] and how it is written to.
+
+use bevy::ecs::resource::Resource;
+
+use super::Outcome;
+use crate::{
+    check::ScreenshotRecord,
+    scenario::{Scenario, Step, with_group_path},
+};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StepRecord {
+    pub step: Step,
+    pub group: Vec<String>,
+    pub outcome: Outcome,
+    pub frame: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckKind {
+    Step,
+    Expect,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckRecord {
+    pub name: String,
+    pub kind: CheckKind,
+    pub outcome: Outcome,
+}
+
+/// What a [`ScenarioReport`] means for a scenario that should or should not fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScenarioStatus {
+    Passed,
+    Failed,
+    FailedAsExpected,
+    PassedUnexpectedly,
+}
+
+impl ScenarioStatus {
+    #[must_use]
+    pub const fn is_success(self) -> bool {
+        matches!(self, Self::Passed | Self::FailedAsExpected)
+    }
+}
+
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct ScenarioReport {
+    pub name: String,
+    pub steps: Vec<StepRecord>,
+    pub checks: Vec<CheckRecord>,
+    pub caption: Option<String>,
+    pub frames: u32,
+    pub finished: bool,
+    pub setup_failure: Option<String>,
+    /// An error the app raised in a run while no step had started.
+    pub run_error: Option<String>,
+    pub screenshots: Vec<ScreenshotRecord>,
+}
+
+impl ScenarioReport {
+    /// A check skipped because it cannot run here counts as neither.
+    #[must_use]
+    pub fn passed(&self) -> bool {
+        self.finished
+            && self.setup_failure.is_none()
+            && self.run_error.is_none()
+            && self.steps.iter().all(|record| record.outcome.is_pass())
+            && !self
+                .checks
+                .iter()
+                .any(|record| matches!(record.outcome, Outcome::Fail(_)))
+    }
+
+    /// Only a failed step or check, or a run error, of a finished run is an expected failure.
+    #[must_use]
+    pub fn status(&self, should_fail: bool) -> ScenarioStatus {
+        match (self.passed(), should_fail) {
+            (true, false) => ScenarioStatus::Passed,
+            (true, true) => ScenarioStatus::PassedUnexpectedly,
+            (false, true) if self.failed_in_the_run() => ScenarioStatus::FailedAsExpected,
+            (false, _) => ScenarioStatus::Failed,
+        }
+    }
+
+    /// Why [`Self::status`] is not a success; empty when it is.
+    pub(crate) fn failure_lines(&self, should_fail: Option<&str>) -> Vec<String> {
+        match self.status(should_fail.is_some()) {
+            ScenarioStatus::Passed | ScenarioStatus::FailedAsExpected => Vec::new(),
+            ScenarioStatus::PassedUnexpectedly => should_fail
+                .iter()
+                .map(|reason| {
+                    format!(
+                        "expected to fail ({reason}) but passed: the bug is fixed, \
+                         remove should_fail"
+                    )
+                })
+                .collect(),
+            ScenarioStatus::Failed => {
+                let mut failures = self.failures();
+                if failures.is_empty() {
+                    failures.push("the scenario did not finish".into());
+                }
+                failures
+            }
+        }
+    }
+
+    fn failed_in_the_run(&self) -> bool {
+        self.finished
+            && self.setup_failure.is_none()
+            && (self.run_error.is_some()
+                || self
+                    .steps
+                    .iter()
+                    .map(|record| &record.outcome)
+                    .chain(self.checks.iter().map(|record| &record.outcome))
+                    .any(|outcome| matches!(outcome, Outcome::Fail(_))))
+    }
+
+    #[must_use]
+    pub fn failures(&self) -> Vec<String> {
+        let steps =
+            self.steps
+                .iter()
+                .enumerate()
+                .filter_map(|(index, record)| match &record.outcome {
+                    Outcome::Fail(message) => Some(with_group_path(
+                        &record.group,
+                        &format!("step {index} ({:?}): {message}", record.step),
+                    )),
+                    Outcome::Pass | Outcome::Skipped => None,
+                });
+        let checks = self
+            .checks
+            .iter()
+            .filter_map(|record| match &record.outcome {
+                Outcome::Fail(message) => Some(format!("check `{}`: {message}", record.name)),
+                Outcome::Pass | Outcome::Skipped => None,
+            });
+        self.setup_failure
+            .iter()
+            .map(|message| format!("setup: {message}"))
+            .chain(
+                self.run_error
+                    .iter()
+                    .map(|message| format!("run: {message}")),
+            )
+            .chain(steps)
+            .chain(checks)
+            .collect()
+    }
+}
+
+pub(super) fn fail_step(report: &mut ScenarioReport, index: usize, message: String) {
+    if let Some(record) = report.steps.get_mut(index) {
+        record.outcome = Outcome::Fail(message);
+    }
+}
+
+pub(super) fn record_check(
+    report: &mut ScenarioReport,
+    name: &str,
+    kind: CheckKind,
+    outcome: Outcome,
+) {
+    report.checks.push(CheckRecord {
+        name: name.into(),
+        kind,
+        outcome,
+    });
+}
+
+/// An expected check with no outcome yet is recorded as skipped.
+pub(super) fn record_expects(
+    report: &mut ScenarioReport,
+    scenario: &Scenario,
+    outcomes: &[Option<Outcome>],
+) {
+    for (index, expect) in scenario.expects().iter().enumerate() {
+        let outcome = outcomes
+            .get(index)
+            .cloned()
+            .flatten()
+            .unwrap_or(Outcome::Skipped);
+        record_check(report, &expect.to_string(), CheckKind::Expect, outcome);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_lines_explain_every_status_that_is_not_a_success() {
+        let passed = ScenarioReport {
+            finished: true,
+            ..ScenarioReport::default()
+        };
+        assert_eq!(passed.failure_lines(None), Vec::<String>::new());
+        assert_eq!(
+            passed.failure_lines(Some("issue 7")),
+            ["expected to fail (issue 7) but passed: the bug is fixed, remove should_fail"]
+        );
+
+        let unfinished = ScenarioReport::default();
+        for should_fail in [None, Some("issue 7")] {
+            assert_eq!(
+                unfinished.failure_lines(should_fail),
+                ["the scenario did not finish"]
+            );
+        }
+
+        let failed = ScenarioReport {
+            finished: true,
+            checks: vec![CheckRecord {
+                name: "count".into(),
+                kind: CheckKind::Expect,
+                outcome: Outcome::Fail("was 1".into()),
+            }],
+            ..ScenarioReport::default()
+        };
+        assert_eq!(failed.failure_lines(None), ["check `count`: was 1"]);
+        assert_eq!(failed.failure_lines(Some("issue 7")), Vec::<String>::new());
+    }
+}
