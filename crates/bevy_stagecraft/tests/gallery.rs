@@ -6,8 +6,14 @@
     reason = "tests may panic on a broken setup"
 )]
 
+use core::{
+    cell::Cell,
+    sync::atomic::{AtomicU32, Ordering},
+};
+
 use bevy::{
     app::AppExit,
+    ecs::error::{Severity, match_severity},
     input::{
         ButtonInput, ButtonState,
         keyboard::{Key, KeyCode, KeyboardInput, NativeKey},
@@ -25,6 +31,7 @@ use bevy::{
         ComputedNode, ComputedUiTargetCamera, OverflowAxis, ScrollPosition, UiGlobalTransform, px,
     },
     ui_widgets::{Activate, Button},
+    utils::prelude::DebugName,
     window::{
         CursorMoved, ExitSystems, PrimaryWindow, WindowEvent, WindowResolution, exit_on_all_closed,
     },
@@ -3606,7 +3613,15 @@ fn a_recording_only_gallery_shrinks_the_window_and_lists_only_the_record_button(
     }
 }
 
-fn app_handler(_: BevyError, _: bevy::ecs::error::ErrorContext) {}
+thread_local! {
+    static HANDLED: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Counts, then does as Bevy's default does, so a panic that reaches it ends the app.
+fn app_handler(error: BevyError, ctx: bevy::ecs::error::ErrorContext) {
+    HANDLED.set(HANDLED.get() + 1);
+    match_severity(error, ctx);
+}
 
 #[derive(Resource)]
 struct Armed;
@@ -3648,13 +3663,14 @@ fn panicking_app(scenarios: impl IntoIterator<Item = Scenario>) -> App {
     app
 }
 
-fn assert_app_handler(world: &World) {
-    let handler = world.resource::<bevy::ecs::error::FallbackErrorHandler>().0;
-    let expected: bevy::ecs::error::ErrorHandler = app_handler;
-    assert!(
-        core::ptr::fn_addr_eq(handler, expected),
-        "the app's handler should be back"
-    );
+/// Between runs the gallery holds the handler, and passes errors on to the app's.
+fn assert_app_handler(app: &mut App) {
+    let before = HANDLED.get();
+    app.world_mut()
+        .commands()
+        .queue(|_: &mut World| -> Result { Err(BevyError::new(Severity::Warning, "gave up")) });
+    app.world_mut().flush();
+    assert_eq!(HANDLED.get(), before + 1, "the app's handler should get it");
 }
 
 fn assert_failed_setup(app: &mut App, message: &str) {
@@ -3680,7 +3696,7 @@ fn a_panic_in_a_frame_before_the_script_starts_fails_the_setup() {
     ask(&mut app, GalleryAction::Select(0));
     assert_failed_setup(&mut app, "the first frame blew up");
     app.update();
-    assert_app_handler(app.world());
+    assert_app_handler(&mut app);
 }
 
 #[test]
@@ -3700,7 +3716,7 @@ fn a_panic_before_the_start_is_not_carried_into_the_next_selection() {
     let report = app.world().resource::<ScenarioReport>();
     assert!(report.passed(), "{report:?}");
     app.update();
-    assert_app_handler(app.world());
+    assert_app_handler(&mut app);
 }
 
 #[test]
@@ -3720,4 +3736,104 @@ fn running_everything_goes_on_after_a_panic_before_a_scenario_starts() {
         .map(|outcome| !outcome.failures.is_empty())
         .collect();
     assert_eq!(failed, [true, false], "{}", report.summary());
+}
+
+/// Panics on every frame for as long as a setup has armed it.
+fn explode_while_armed(armed: Option<Res<Armed>>) {
+    assert!(armed.is_none(), "still armed");
+}
+
+fn disarming_app(plugin: impl FnOnce(GalleryPlugin) -> GalleryPlugin) -> App {
+    let gallery = Gallery::new().group("All", [adds(2), arms()]);
+    let mut app = app_with(plugin(GalleryPlugin::new(gallery).with_reset(|world| {
+        world.remove_resource::<Armed>();
+        reset_app(world);
+    })));
+    app.add_systems(Update, explode_while_armed)
+        .insert_resource(bevy::ecs::error::FallbackErrorHandler(app_handler));
+    app
+}
+
+#[test]
+fn a_system_that_keeps_panicking_after_its_scenario_ends_leaves_the_gallery_running() {
+    let mut app = disarming_app(|plugin| plugin.with_loop_pause(u16::MAX));
+    ask(&mut app, GalleryAction::Select(1));
+    run_until(&mut app, 400, finished);
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_app_handler(&mut app);
+
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, finished);
+    let report = app.world().resource::<ScenarioReport>();
+    assert!(report.passed(), "{report:?}");
+}
+
+#[test]
+fn a_panic_that_starts_between_runs_leaves_the_report_and_the_gallery_alone() {
+    let mut app = disarming_app(|plugin| plugin);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, finished);
+    app.update();
+
+    app.world_mut().insert_resource(Armed);
+    for _ in 0..10 {
+        app.update();
+    }
+
+    let report = app.world().resource::<ScenarioReport>();
+    assert!(report.passed(), "{report:?}");
+}
+
+#[test]
+fn running_everything_survives_a_last_scenario_that_keeps_panicking() {
+    let mut app = disarming_app(GalleryPlugin::with_run_all);
+    run_until(&mut app, 2_000, |world| {
+        world.contains_resource::<GalleryRunReport>()
+    });
+    for _ in 0..10 {
+        app.update();
+    }
+
+    let report = app.world().resource::<GalleryRunReport>();
+    let failed: Vec<bool> = report
+        .outcomes
+        .iter()
+        .map(|outcome| !outcome.failures.is_empty())
+        .collect();
+    assert_eq!(failed, [false, true], "{}", report.summary());
+}
+
+static LENIENT: AtomicU32 = AtomicU32::new(0);
+
+fn lenient_handler(_: BevyError, _: bevy::ecs::error::ErrorContext) {
+    LENIENT.fetch_add(1, Ordering::Relaxed);
+}
+
+#[test]
+fn between_runs_an_error_on_another_thread_reaches_the_apps_handler() {
+    let mut app = disarming_app(|plugin| plugin);
+    app.insert_resource(bevy::ecs::error::FallbackErrorHandler(lenient_handler));
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, finished);
+    app.update();
+
+    let installed = app
+        .world()
+        .resource::<bevy::ecs::error::FallbackErrorHandler>()
+        .0;
+    let before = LENIENT.load(Ordering::Relaxed);
+    std::thread::spawn(move || {
+        installed(
+            "gave up".into(),
+            bevy::ecs::error::ErrorContext::Command {
+                name: DebugName::borrowed("from_a_pool_thread"),
+            },
+        );
+    })
+    .join()
+    .expect("the app's handler does not panic");
+
+    assert_eq!(LENIENT.load(Ordering::Relaxed), before + 1);
 }

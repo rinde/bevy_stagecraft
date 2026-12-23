@@ -3,7 +3,8 @@
 //! A handler is a plain function that runs on whichever thread ran the system, so each world has
 //! its own function, which keeps what it catches in its own slot.
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{boxed::Box, format, string::String, string::ToString, vec::Vec};
+use core::{any::Any, panic::AssertUnwindSafe};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use bevy::ecs::{
@@ -32,6 +33,11 @@ enum Slot {
     Free,
     Idle,
     Catching(Vec<String>),
+    /// The app's handler gets every error; kept are the panics it lets out.
+    Forwarding {
+        app: ErrorHandler,
+        escaped: Vec<String>,
+    },
 }
 
 static SLOTS: [Mutex<Slot>; SLOT_COUNT] = [const { Mutex::new(Slot::Free) }; SLOT_COUNT];
@@ -46,18 +52,38 @@ fn catch<const SLOT: usize>(error: BevyError, ctx: ErrorContext) {
     keep(SLOT, error, ctx);
 }
 
+fn detail(payload: Option<&Box<dyn Any + Send>>) -> String {
+    payload
+        .and_then(|payload| {
+            payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied())
+        })
+        .map_or_else(String::new, |text| format!(": {text}"))
+}
+
+fn forward(slot: usize, app: ErrorHandler, error: BevyError, ctx: ErrorContext) {
+    let origin = ctx.to_string();
+    // Unlocked here: the app's handler may take any time, or panic.
+    if let Err(payload) = std::panic::catch_unwind(AssertUnwindSafe(|| app(error, ctx)))
+        && let Some(Slot::Forwarding { escaped, .. }) = lock(slot).as_deref_mut()
+    {
+        escaped.push(format!("{origin}{}", detail(Some(&payload))));
+    }
+}
+
 fn keep(slot: usize, mut error: BevyError, ctx: ErrorContext) {
+    let app = match lock(slot).as_deref() {
+        Some(Slot::Forwarding { app, .. }) => Some(*app),
+        _ => None,
+    };
+    if let Some(app) = app {
+        forward(slot, app, error, ctx);
+        return;
+    }
     if matches!(error.severity(), Severity::Panic) {
-        let payload = error.take_payload();
-        let detail = payload
-            .as_ref()
-            .and_then(|payload| {
-                payload
-                    .downcast_ref::<String>()
-                    .map(String::as_str)
-                    .or_else(|| payload.downcast_ref::<&str>().copied())
-            })
-            .map_or_else(String::new, |text| format!(": {text}"));
+        let detail = detail(error.take_payload().as_ref());
         if let Some(mut slot) = lock(slot)
             && let Slot::Catching(caught) = &mut *slot
         {
@@ -99,9 +125,31 @@ pub(super) struct Catching {
 }
 
 impl Catching {
+    /// Until [`Catching::resume`] every error goes to the app's handler, and a panic out of it
+    /// is kept in place of ending the app.
+    pub(super) fn forward(&self) {
+        if let Some(mut slot) = lock(self.slot) {
+            *slot = Slot::Forwarding {
+                app: self.previous,
+                escaped: Vec::new(),
+            };
+        }
+    }
+
+    pub(super) fn resume(&self) {
+        if let Some(mut slot) = lock(self.slot) {
+            *slot = Slot::Catching(Vec::new());
+        }
+    }
+
     pub(super) fn take(&self) -> Vec<String> {
         match lock(self.slot).as_deref_mut() {
-            Some(Slot::Catching(caught)) => core::mem::take(caught),
+            Some(
+                Slot::Catching(caught)
+                | Slot::Forwarding {
+                    escaped: caught, ..
+                },
+            ) => core::mem::take(caught),
             Some(Slot::Free | Slot::Idle) | None => Vec::new(),
         }
     }

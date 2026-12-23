@@ -95,6 +95,18 @@ to the Scenarios window does not work during playback.
 
 Try it with `cargo run --example gallery --features gallery` (needs a display).
 
+## A panic between runs
+
+A gallery goes on updating after a run, and a system that the scenario set off
+may keep panicking. Between runs, from the first one on, the app's own error
+handler gets every error, panics and returned `Err`s included, as it would
+without the gallery. Where it panics, as Bevy's default does for severity
+`Panic`, the gallery catches that: each distinct one is logged as an error, up
+to 32 until the next selection, and changes no result or report. The next
+selection runs the reset hook; a system still panicking after that fails that
+scenario's setup. See
+[a panic in the app](scenarios.md#a-panic-in-the-app) for one during a run.
+
 ## Editing scenario files while the gallery runs
 
 `Gallery::directory(name, dir, &registry)` adds a group of the `.ron` scenarios
