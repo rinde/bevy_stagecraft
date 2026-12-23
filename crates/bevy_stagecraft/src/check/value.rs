@@ -108,7 +108,7 @@ impl Value {
         if !is_captured {
             return Ok(Self(Repr::Literal(Ok(text.to_owned()))));
         }
-        let options = crate::script::ron_options();
+        let options = crate::ron_text::ron_options();
         let (name, plus) = match options.from_str::<Short>(text) {
             Ok(Short::Captured(name)) => (name, None),
             Err(_) => {
@@ -210,7 +210,7 @@ impl Value {
 /// A whole number stays whole and adds exactly (an `f64` holds integers only
 /// up to 2^53).
 fn add(ron: &str, plus: f64) -> Result<String, &'static str> {
-    let options = crate::script::ron_options();
+    let options = crate::ron_text::ron_options();
     // Digits alone are an integer; a float has a point, an exponent or a name.
     let whole = ron
         .trim()
@@ -392,7 +392,7 @@ pub(super) struct Counted(pub(super) usize);
 impl Counted {
     pub(super) fn read(value: &Value) -> Result<usize, String> {
         let text = value.ron()?;
-        crate::script::ron_options()
+        crate::ron_text::ron_options()
             .from_str::<usize>(text)
             .map_err(|_| format!("`{value}` is not a count"))
     }

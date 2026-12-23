@@ -8,7 +8,7 @@ use bevy::{
 use serde::{Deserialize, Serialize, de::Error as _};
 
 use super::{AppSetupValue, AppValue, SetupPoint};
-use crate::{check::Problem, save::load_scene_file};
+use crate::{problem::Problem, scene_file::load_scene_file};
 
 /// A setup the app defines, on one reflected enum marked `#[reflect(AppSetup)]`.
 ///

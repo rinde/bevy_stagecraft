@@ -44,22 +44,9 @@ use crate::{
     trace::{ScenarioTrace, TargetTrace, TraceCaptured, TraceCheck, TracePoint},
 };
 
+pub use crate::outcome::Outcome;
+
 const LOGGED_PANICS_LIMIT: usize = 32;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome {
-    Pass,
-    Fail(String),
-    /// A skipped check does not fail the scenario; a skipped step does.
-    Skipped,
-}
-
-impl Outcome {
-    #[must_use]
-    pub const fn is_pass(&self) -> bool {
-        matches!(self, Self::Pass)
-    }
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct StepRecord {

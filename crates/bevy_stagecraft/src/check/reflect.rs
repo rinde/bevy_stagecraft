@@ -258,7 +258,7 @@ pub(super) fn read_value(
         message,
     };
     let text = value.ron().map_err(|reason| bad(reason.to_owned()))?;
-    let read = crate::script::ron_options()
+    let read = crate::ron_text::ron_options()
         .from_str_seed(text, TypedReflectDeserializer::new(registration, types))
         .map_err(|error| {
             bad(format!(

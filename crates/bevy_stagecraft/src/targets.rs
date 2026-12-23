@@ -24,9 +24,10 @@ use serde::{Deserialize, Serialize, de::Error as _};
 pub use self::actionable::DEFAULT_ACTION_TIMEOUT;
 pub use self::role::WidgetRole;
 use crate::{
-    check::{Problem, check_component_type},
+    check::check_component_type,
     extension::{AppTarget, AppTargetValue, AppValue, NO_CUSTOM_TARGET},
     probe::describe_entity,
+    problem::Problem,
 };
 
 /// Where a step acts: a position, or a widget named the way Playwright's locators do.

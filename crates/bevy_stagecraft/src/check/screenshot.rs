@@ -15,7 +15,7 @@ use bevy::{
 use serde::{Deserialize, Serialize};
 
 use super::{Check, Verdict, widget};
-use crate::player::Outcome;
+use crate::outcome::Outcome;
 use crate::targets::{Lookup, Target, require_ui_node};
 
 pub(crate) const UPDATE_ENV: &str = "RIN_UPDATE_SNAPSHOTS";

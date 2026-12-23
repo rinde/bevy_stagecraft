@@ -9,8 +9,8 @@ use bevy::reflect::{CreateTypeData, Reflect, TypeRegistry};
 
 use crate::{
     extension::{AppCheckValue, AppValue, CheckPoint, call_app, registration},
+    outcome::CheckResult,
     probe::Probe,
-    scenario::CheckResult,
 };
 
 /// A check the app defines, on one reflected enum of its own.

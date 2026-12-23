@@ -27,7 +27,7 @@ use crate::{
     targets::{DEFAULT_ACTION_TIMEOUT, Target},
 };
 
-pub type CheckResult = Result<(), String>;
+pub use crate::outcome::CheckResult;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Modifiers {

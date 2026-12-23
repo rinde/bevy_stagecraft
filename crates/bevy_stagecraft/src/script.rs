@@ -26,15 +26,15 @@ use bevy::{
         state::{State, States},
     },
 };
-use ron::{Options, extensions::Extensions, ser::PrettyConfig};
+use ron::{extensions::Extensions, ser::PrettyConfig};
 use serde::{Deserialize, Serialize};
 
 pub use crate::extension::{Setup, View};
 use crate::{
-    check::{Check, NO_STATE_PROBE, Problem, did_you_mean},
-    extension::{
-        AppType, Extension, SeveralAppTypes, app_type, bad_app_value, no_app_type, several_message,
-    },
+    check::{Check, NO_STATE_PROBE},
+    extension::{AppType, Extension, SeveralAppTypes, app_type},
+    problem::{Problem, bad_app_value, did_you_mean, no_app_type, several_message},
+    ron_text::ron_options,
     scenario::{Scenario, Step, with_group_path},
 };
 
@@ -154,10 +154,6 @@ pub(crate) fn assert_round_trips(script: &Script) -> Script {
         .unwrap_or_else(|| script.clone());
     assert_eq!(read.to_ron(), text, "export is stable");
     read
-}
-
-pub(crate) fn ron_options() -> Options {
-    Options::default().with_default_extension(Extensions::IMPLICIT_SOME)
 }
 
 /// # Errors

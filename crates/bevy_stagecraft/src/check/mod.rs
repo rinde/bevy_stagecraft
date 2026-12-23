@@ -43,12 +43,10 @@ use self::{
     widget::WidgetState,
 };
 use crate::{
-    extension::{
-        AppCheckValue, Extension, NO_CUSTOM_TARGET, bad_app_value, no_app_type, several_message,
-    },
-    player::Outcome,
+    extension::{AppCheckValue, NO_CUSTOM_TARGET},
+    outcome::{CheckResult, Outcome},
     probe::{Probe, check_hover},
-    scenario::CheckResult,
+    problem::Problem,
     targets::{Lookup, NotActionable, Target, find, require_ui_node},
 };
 
@@ -244,7 +242,7 @@ fn parse(text: &str) -> Result<Check, String> {
         }
     }
 
-    let options = crate::script::ron_options();
+    let options = crate::ron_text::ron_options();
     if let Ok(name) = options.from_str::<String>(text) {
         return Err(format!("`\"{name}\"`: {BY_NAME}"));
     }
@@ -1155,73 +1153,6 @@ impl CapturedValues {
     pub(crate) fn insert(&mut self, name: String, value: CapturedValue) {
         self.values.insert(name, value);
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Problem {
-    UnknownType {
-        name: String,
-        suggestions: Vec<String>,
-    },
-    UnknownPath {
-        path: String,
-        message: String,
-        suggestions: Vec<String>,
-    },
-    BadValue {
-        value: String,
-        message: String,
-    },
-    SeveralAppTypes {
-        extension: Extension,
-        types: Vec<String>,
-    },
-    NoAppType(Extension),
-    BadAppValue {
-        extension: Extension,
-        written: String,
-        type_name: &'static str,
-        message: String,
-        variants: Vec<String>,
-    },
-    Other(String),
-}
-
-impl Problem {
-    pub(crate) fn message(&self) -> String {
-        match self {
-            Self::UnknownType { name, suggestions } => {
-                format!(
-                    "no type `{name}` is registered{}",
-                    did_you_mean(suggestions)
-                )
-            }
-            Self::UnknownPath {
-                message,
-                suggestions,
-                ..
-            } => format!("{message}{}", did_you_mean(suggestions)),
-            Self::BadValue { value, message } => format!("`{value}` does not fit: {message}"),
-            Self::SeveralAppTypes { extension, types } => several_message(*extension, types),
-            Self::NoAppType(extension) => no_app_type(*extension),
-            Self::BadAppValue {
-                written,
-                type_name,
-                message,
-                variants,
-                ..
-            } => bad_app_value(written, type_name, message, variants),
-            Self::Other(message) => message.clone(),
-        }
-    }
-}
-
-pub(crate) fn did_you_mean(suggestions: &[String]) -> String {
-    if suggestions.is_empty() {
-        return String::new();
-    }
-    let names: Vec<String> = suggestions.iter().map(|name| format!("`{name}`")).collect();
-    format!("; did you mean {}?", names.join(" or "))
 }
 
 fn field_registration<'r>(
