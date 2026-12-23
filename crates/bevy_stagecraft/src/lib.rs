@@ -16,15 +16,19 @@ pub mod headless;
 #[cfg(feature = "record")]
 pub mod index;
 pub mod input;
+mod outcome;
 pub mod overlay;
 pub mod player;
 pub mod probe;
+mod problem;
 #[cfg(feature = "record")]
 pub mod recorder;
+mod ron_text;
 #[cfg(test)]
 mod round_trip;
 pub mod save;
 pub mod scenario;
+mod scene_file;
 pub mod script;
 pub mod session;
 pub mod targets;

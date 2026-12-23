@@ -23,6 +23,7 @@ use super::{
 };
 use crate::{
     extension::{AppCheckValue, AppField, AppVariant, Extension, app_target_at, app_type},
+    outcome::Outcome,
     targets::{Detail, Lookup, Target, WidgetRole, is_tooling, locate},
 };
 
@@ -655,7 +656,7 @@ impl Picked {
             picked.holds = check.as_ref().is_ok_and(|check| {
                 matches!(
                     check.poll(world, &CapturedValues::default(), 0),
-                    Some(crate::Outcome::Pass)
+                    Some(Outcome::Pass)
                 )
             });
             picked.check = check;

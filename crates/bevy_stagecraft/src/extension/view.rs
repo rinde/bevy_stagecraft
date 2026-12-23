@@ -7,7 +7,7 @@ use bevy::{
 use serde::{Deserialize, Serialize, de::Error as _};
 
 use super::{AppValue, AppViewValue, ViewPoint};
-use crate::check::Problem;
+use crate::problem::Problem;
 
 /// A view the app defines, on one reflected enum marked `#[reflect(AppView)]`.
 ///

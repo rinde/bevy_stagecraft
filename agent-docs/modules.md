@@ -14,6 +14,9 @@ the tooling modules fit together is in
 | `check` | Checks as data (`Check`), their values, widget states and screenshots. | `check/` |
 | `check::pick` | Describes one picked node: targets, checks that hold, app check forms. | `check/pick.rs` |
 | `check::suggest` | World snapshots and the checks suggested from their diff. | `check/suggest.rs` |
+| `outcome` | `Outcome` and `CheckResult`, shared by checks and runners. | `outcome.rs` |
+| `problem` | Why a script does not load (`Problem`) and the `Extension` kinds. | `problem.rs` |
+| `ron_text` | The RON options every script text is read and written with. | `ron_text.rs` |
 | `annotation` | Tags, skip, fixme and should-fail for scenarios, and the tag filter. | `annotation.rs` |
 | `extension` | The app's extension points as reflected enums (setup, view, target, check). | `extension/` |
 | `script` | The serde data model of a scenario file (RON) and its load errors. | `script.rs` |
@@ -30,5 +33,6 @@ the tooling modules fit together is in
 | `capture` | Frame pixels, PNG and GIF encoding, filmstrips (feature `record`). | `capture.rs` |
 | `index` | The per-scenario files, `trace.html` and `index.html` (feature `record`). | `index.rs` |
 | `session` | Records real input into scenario steps and checkpoints. | `session/` |
+| `scene_file` | Loads a saved world, for `save` and file setups (`SaveError`). | `scene_file.rs` |
 | `save` | Saves a checkpoint as a setup other scenarios load. | `save.rs` |
 | `gallery` | The window that plays, records and edits scenarios (feature `gallery`). | `gallery/` |

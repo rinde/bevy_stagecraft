@@ -32,6 +32,7 @@ use super::{
 };
 use crate::{
     extension::AppCheckValue,
+    outcome::Outcome,
     probe::Probe,
     targets::{Target, is_tooling},
 };
@@ -633,7 +634,7 @@ pub(super) fn holds(world: &World, check: &Check) -> bool {
     loads
         && matches!(
             check.poll(world, &CapturedValues::default(), 0),
-            Some(crate::Outcome::Pass)
+            Some(Outcome::Pass)
         )
 }
 

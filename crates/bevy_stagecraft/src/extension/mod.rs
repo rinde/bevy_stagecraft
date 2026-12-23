@@ -36,8 +36,10 @@ pub use self::{
     target::{AppTarget, ReflectAppTarget},
     view::{AppView, ReflectAppView, View},
 };
+pub use crate::problem::Extension;
 use crate::{
-    check::{AppCheck, Problem, ReflectAppCheck},
+    check::{AppCheck, ReflectAppCheck},
+    problem::{Problem, several_message},
     targets::Target,
 };
 
@@ -56,43 +58,6 @@ pub(crate) fn panic_detail(payload: Option<&Box<dyn Any + Send>>) -> String {
 pub(crate) fn call_app<T>(what: fmt::Arguments<'_>, call: impl FnOnce() -> T) -> Result<T, String> {
     std::panic::catch_unwind(AssertUnwindSafe(call))
         .map_err(|payload| format!("{what} panicked{}", panic_detail(Some(&payload))))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
-pub enum Extension {
-    Setup,
-    View,
-    Target,
-    Check,
-}
-
-impl Extension {
-    #[must_use]
-    pub const fn trait_name(self) -> &'static str {
-        match self {
-            Self::Setup => "AppSetup",
-            Self::View => "AppView",
-            Self::Target => "AppTarget",
-            Self::Check => "AppCheck",
-        }
-    }
-
-    #[must_use]
-    pub const fn noun(self) -> &'static str {
-        match self {
-            Self::Setup => "app setup",
-            Self::View => "app view",
-            Self::Target => "app target",
-            Self::Check => "app check",
-        }
-    }
-}
-
-impl fmt::Display for Extension {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.noun())
-    }
 }
 
 pub trait ExtensionPoint: TypePath + Send + Sync + 'static {
@@ -340,7 +305,7 @@ impl<K: ExtensionPoint> AppValue<K> {
                 .map(AppVariant::form)
                 .collect(),
         };
-        let read = crate::script::ron_options()
+        let read = crate::ron_text::ron_options()
             .from_str_seed(text, TypedReflectDeserializer::new(registration, types))
             .map_err(|error| bad(without_stack(&error.code.to_string()).to_owned()))?;
         let from = registration.data::<ReflectFromReflect>().ok_or_else(|| {
@@ -541,36 +506,6 @@ pub(crate) fn app_target_at(world: &World, position: Vec2) -> Option<Target> {
     let registry = world.get_resource::<AppTypeRegistry>()?;
     let value = AppValue::from_typed(&registry.read(), found, data);
     Some(Target::App(value))
-}
-
-pub(crate) fn no_app_type(extension: Extension) -> String {
-    let name = extension.trait_name();
-    format!(
-        "no type is an {extension}; derive `Reflect` on an enum, add `#[reflect({name})]` and \
-         implement `{name}` for it"
-    )
-}
-
-pub(crate) fn several_message(extension: Extension, types: &[String]) -> String {
-    let names: Vec<String> = types.iter().map(|name| format!("`{name}`")).collect();
-    format!(
-        "an app has one {extension} type, but {} carry `#[reflect({})]`",
-        names.join(" and "),
-        extension.trait_name()
-    )
-}
-
-pub(crate) fn bad_app_value(
-    written: &str,
-    type_name: &str,
-    message: &str,
-    variants: &[String],
-) -> String {
-    let forms: Vec<String> = variants.iter().map(|form| format!("`{form}`")).collect();
-    format!(
-        "`{written}` is not a `{type_name}`: {message}; `{type_name}` is one of {}",
-        forms.join(", ")
-    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
