@@ -84,7 +84,7 @@ Capture(name: "x", value: Component(target: Name("popup"), path: "UiGlobalTransf
 The default is `unit: Physical`, the field as it is, so an older file reads the
 same. It applies to numbers and vectors of numbers; the builder is
 `.logical()`, and a check and its capture should name the same unit. The rules
-are on `Unit` in [`check/mod.rs`](../../crates/bevy_stagecraft/src/check/mod.rs).
+are on `Unit` in [`check/value.rs`](../../crates/bevy_stagecraft/src/check/value.rs).
 
 ### Tree snapshots
 
