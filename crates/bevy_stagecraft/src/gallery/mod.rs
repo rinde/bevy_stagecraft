@@ -30,6 +30,8 @@ mod ui;
 mod watch;
 
 pub use catalogue::{Gallery, GalleryEntry, GalleryGroup, WATCH_INTERVAL};
+#[doc(hidden)]
+pub use clock::PacedUpdate;
 pub use input::scenarios_pointer;
 pub use state::{
     GalleryAction, GalleryPhase, GalleryRunReport, GalleryState, GalleryTab, HiddenList,
