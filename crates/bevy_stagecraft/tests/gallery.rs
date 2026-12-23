@@ -646,6 +646,47 @@ fn taking_over_releases_what_the_script_was_holding() {
 }
 
 #[derive(Resource, Default)]
+struct ReleasedAt(Vec<Vec2>);
+
+#[test]
+fn restarting_releases_a_held_button_where_the_pointer_is() {
+    let mut app = gallery_app();
+    app.init_resource::<ReleasedAt>();
+    ask(&mut app, GalleryAction::Select(FORM));
+    run_until(&mut app, 100, finished);
+    let at = Vec2::new(100.0, 80.0);
+    // Outside `AppRoot`, so it survives the reset.
+    app.world_mut()
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: px(200),
+                height: px(160),
+                ..Node::default()
+            },
+            BackgroundColor(Color::WHITE),
+        ))
+        .observe(
+            |release: On<PointerRelease>, mut released: ResMut<ReleasedAt>| {
+                released.0.push(release.pointer.position);
+            },
+        );
+    ask(&mut app, GalleryAction::TakeOver);
+    app.update();
+    app.world_mut()
+        .resource_mut::<bevy_stagecraft::SyntheticInput>()
+        .move_cursor(at);
+    app.update();
+    app.update();
+    app.world_mut()
+        .resource_mut::<bevy_stagecraft::SyntheticInput>()
+        .press_button(MouseButton::Left);
+    app.update();
+    ask(&mut app, GalleryAction::Restart);
+    assert_eq!(app.world().resource::<ReleasedAt>().0, [at]);
+}
+
+#[derive(Resource, Default)]
 struct SummedMotion(Vec2);
 
 fn summing_motion_app() -> App {

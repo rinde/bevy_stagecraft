@@ -62,7 +62,8 @@ pub enum SyntheticEvent {
 /// Writes what `bevy_winit` would, so the app sees what real devices produce.
 #[derive(Resource, Debug, Default)]
 pub struct SyntheticInput {
-    queue: VecDeque<SyntheticEvent>,
+    /// `None` forgets the cursor, after the events queued before it.
+    queue: VecDeque<Option<SyntheticEvent>>,
     target: Option<NormalizedRenderTarget>,
     cursor: Option<Vec2>,
     cursor_forgotten: bool,
@@ -70,7 +71,7 @@ pub struct SyntheticInput {
 
 impl SyntheticInput {
     pub fn push(&mut self, event: SyntheticEvent) {
-        self.queue.push_back(event);
+        self.queue.push_back(Some(event));
     }
 
     pub fn move_cursor(&mut self, position: Vec2) {
@@ -148,19 +149,36 @@ impl SyntheticInput {
     }
 
     #[must_use]
-    pub const fn cursor(&self) -> Option<Vec2> {
-        self.cursor
+    pub fn cursor(&self) -> Option<Vec2> {
+        if self.queue.contains(&None) {
+            None
+        } else {
+            self.cursor
+        }
     }
 
-    /// The next update also takes the mouse pointer off whatever it was over.
-    pub const fn forget_cursor(&mut self) {
-        self.cursor = None;
+    /// Events already queued still happen at the old position. The next update
+    /// also takes the mouse pointer off whatever it was over.
+    pub fn forget_cursor(&mut self) {
+        self.queue.push_back(None);
         self.cursor_forgotten = true;
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.queue.is_empty()
+        self.queue.iter().all(Option::is_none)
+    }
+
+    fn next_event(&mut self) -> Option<SyntheticEvent> {
+        while let Some(queued) = self.queue.pop_front() {
+            if queued.is_some() {
+                return queued;
+            }
+            self.cursor = None;
+            // A move sent just before put the pointer back on a widget.
+            self.cursor_forgotten = true;
+        }
+        None
     }
 }
 
@@ -451,7 +469,7 @@ fn drain_synthetic_input(
     }
     let Some((window_entity, mut window)) = windows.iter_mut().next() else {
         warn!("synthetic input dropped: there is no primary window");
-        input.queue.clear();
+        while input.next_event().is_some() {}
         return;
     };
     let target = input.target.clone().or_else(|| {
@@ -461,11 +479,11 @@ fn drain_synthetic_input(
     });
     let Some(target) = target else {
         warn!("synthetic input dropped: the primary window has no render target");
-        input.queue.clear();
+        while input.next_event().is_some() {}
         return;
     };
 
-    while let Some(event) = input.queue.pop_front() {
+    while let Some(event) = input.next_event() {
         let location = |position: Vec2| Location {
             target: target.clone(),
             position,
@@ -474,6 +492,7 @@ fn drain_synthetic_input(
             SyntheticEvent::MoveCursor(position) => {
                 let delta = position - input.cursor.unwrap_or_default();
                 input.cursor = Some(position);
+                input.cursor_forgotten = false;
                 window.set_cursor_position(Some(position));
                 cursor_moved.write(CursorMoved {
                     window: window_entity,
