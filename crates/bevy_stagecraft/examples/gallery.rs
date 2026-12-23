@@ -9,7 +9,7 @@ use bevy::{
 };
 use bevy_stagecraft::{
     AppCheck, AppSetup, Check, CheckResult, Gallery, GalleryEntry, GalleryPlugin, Probe,
-    ReflectAppCheck, ReflectAppSetup, Registry, Scenario, SessionRecorder, Step, Target, session,
+    ReflectAppCheck, ReflectAppSetup, Registry, Scenario, SessionRecorder, Step, Target,
 };
 
 const RECORDINGS: &str = "recordings";
@@ -256,21 +256,6 @@ fn record_from_the_command_line(mut recorder: ResMut<SessionRecorder>) {
     }
 }
 
-fn save_on_exit(world: &mut World) {
-    let closing = world
-        .get_resource::<Messages<AppExit>>()
-        .is_some_and(|messages| !messages.is_empty());
-    let recording = world
-        .get_resource::<SessionRecorder>()
-        .is_some_and(SessionRecorder::is_recording);
-    if closing && recording {
-        match session::stop(world) {
-            Ok(saved) => info!("{}", saved.describe()),
-            Err(error) => error!("{error}"),
-        }
-    }
-}
-
 fn main() -> AppExit {
     let gallery = gallery()
         .prepare_files(|scenario| scenario.window_size(WINDOW.0, WINDOW.1))
@@ -294,7 +279,6 @@ fn main() -> AppExit {
         .init_resource::<Switch>()
         .add_systems(Update, show_state)
         .add_systems(Startup, record_from_the_command_line)
-        .add_systems(Last, save_on_exit)
         .add_plugins(plugin)
         .run()
 }

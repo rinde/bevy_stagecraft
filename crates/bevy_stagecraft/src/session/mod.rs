@@ -1,12 +1,13 @@
 //! Recording a scenario from a real session.
 //!
 //! Only the primary window is recorded, and nothing carrying [`crate::NotUnderTest`] is named as a target.
+//! An [`AppExit`](bevy::app::AppExit) during a recording stops and saves it.
 
 use core::fmt;
 use std::path::PathBuf;
 
 use bevy::{
-    app::{App, Plugin, PreUpdate},
+    app::{App, Last, OnAppExitSystems, Plugin, PreUpdate},
     ecs::{
         entity::Entity,
         message::Message,
@@ -34,7 +35,7 @@ pub use recorder::{SessionRecorder, add_check, checkpoint, checkpoint_named, sta
 pub use saved::{Checkpoint, SavedSession};
 
 use checkpoint_keys::take_checkpoints;
-use recorder::record_session;
+use recorder::{record_session, save_on_exit};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SessionSystems {
@@ -100,7 +101,8 @@ impl Plugin for SessionPlugin {
                     take_checkpoints.in_set(SessionSystems::Checkpoint),
                     record_session.in_set(SessionSystems::Record),
                 ),
-            );
+            )
+            .add_systems(Last, save_on_exit.in_set(OnAppExitSystems));
     }
 }
 

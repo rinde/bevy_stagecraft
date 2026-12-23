@@ -21,14 +21,17 @@ use bevy::{
 };
 use bevy_stagecraft::{
     Check, CheckKind, CursorOverlayPlugin, HeadlessPlugins, Registry, SavedSession, Scenario,
-    Script, SessionError, SessionHooks, SessionPlugin, Step, flatten,
+    Script, SessionError, SessionHooks, SessionPlugin, SessionRecorder, Step, flatten,
     overlay::{
         CHECKPOINT_CAPTION_FRAMES, CHECKPOINT_FLASH_FRAMES, OverlayCaptionStrip,
         OverlayCheckpointFlash, OverlayCheckpointText, naming_text,
     },
     session,
 };
-use common::{button_center, dir, play_file, primary, real_click, real_move, write_window_input};
+use common::{
+    button_center, dir, only_scenario_in, play_file, primary, real_click, real_move,
+    write_window_input,
+};
 
 #[derive(Resource, Default, Reflect)]
 #[reflect(Resource)]
@@ -619,6 +622,34 @@ fn stopping_keeps_the_name_typed_so_far() {
         "{:#?}",
         saved.script.steps
     );
+}
+
+#[test]
+fn an_exit_while_a_checkpoint_is_being_named_saves_the_name_typed_so_far() {
+    let dir = dir("checkpoints-exit-naming");
+    let mut app = recording_app(&dir, SessionHooks::new(), false);
+    session::start(app.world_mut(), "exit").expect("recording starts");
+    let center = button_center(&mut app, "+1");
+    real_move(&mut app, center);
+    click_and_settle(&mut app);
+    real_tap(&mut app, KeyCode::F8, &Key::F8);
+    type_text(&mut app, "the end");
+    assert_eq!(
+        app.world().resource::<SessionRecorder>().naming(),
+        Some("the end")
+    );
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+
+    let path = only_scenario_in(&dir);
+    let script = Script::from_ron(&fs::read_to_string(&path).expect("written")).expect("reads");
+    assert!(
+        group_steps(&script.steps, "the end").is_some(),
+        "{:#?}",
+        script.steps
+    );
+    let report = play_file(&path, spawn_ui, bare_app());
+    assert!(report.passed(), "{:#?}", report.failures());
 }
 
 #[test]
