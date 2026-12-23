@@ -16,9 +16,9 @@ use bevy::{
     window::PrimaryWindow,
 };
 use bevy_stagecraft::{
-    AppSetup, Check, Gallery, GalleryAction, GalleryEntry, GalleryPlugin, GalleryState,
+    AppSetup, Check, FRAME_STEP, Gallery, GalleryAction, GalleryEntry, GalleryPlugin, GalleryState,
     HeadlessPlugins, Probe, ReflectAppSetup, Registry, Scenario, ScenariosWindow, Step, Target,
-    Variant, player::ScenarioReport,
+    Variant, gallery::PacedUpdate, player::ScenarioReport,
 };
 
 #[derive(Resource, Default, Reflect)]
@@ -185,6 +185,8 @@ pub fn app_with(plugin: GalleryPlugin) -> App {
 pub fn app_on(headless: HeadlessPlugins, plugin: GalleryPlugin) -> App {
     let mut app = App::new();
     app.add_plugins((headless, plugin))
+        // One script frame per update, however fast the machine updates.
+        .insert_resource(PacedUpdate(FRAME_STEP))
         .init_resource::<Count>()
         .init_resource::<Resets>()
         .init_resource::<SeenCursor>()

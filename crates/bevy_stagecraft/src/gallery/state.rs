@@ -2,12 +2,14 @@
 //! and is carried out before the script next advances.
 
 use alloc::collections::BTreeMap;
+use core::time::Duration;
 use std::path::PathBuf;
 
 use bevy::{ecs::resource::Resource, text::RemSize};
 
 use super::{
     Gallery,
+    clock::Pace,
     run::{Drive, Run},
 };
 use crate::{
@@ -40,12 +42,18 @@ impl Speed {
         }
     }
 
-    #[must_use]
-    pub fn frames_at(self, tick: u32) -> u8 {
+    pub(super) const fn quarters(self) -> u32 {
         match self {
-            Self::Quarter => u8::from(tick.is_multiple_of(4)),
-            Self::Half => u8::from(tick.is_multiple_of(2)),
-            Self::Normal => 1,
+            Self::Quarter => 1,
+            Self::Half => 2,
+            Self::Normal => 4,
+            Self::Double => 8,
+        }
+    }
+
+    pub(super) const fn frames_per_update(self) -> u8 {
+        match self {
+            Self::Quarter | Self::Half | Self::Normal => 1,
             Self::Double => 2,
         }
     }
@@ -459,7 +467,7 @@ pub struct GalleryState {
     pub(crate) speed: Speed,
     pub(crate) looping: bool,
     pub(crate) loop_pause: u16,
-    pub(crate) tick: u32,
+    pub(super) pace: Pace,
     /// The clock already moved for the next script frame: a jump halted partway through it.
     pub(super) clock_ahead: bool,
     pub(crate) pending: Vec<GalleryAction>,
@@ -508,7 +516,7 @@ impl GalleryState {
             speed: Speed::Normal,
             looping: true,
             loop_pause,
-            tick: 0,
+            pace: Pace::default(),
             clock_ahead: false,
             pending: Vec::new(),
             variant: 0,
@@ -796,11 +804,21 @@ impl GalleryState {
         self.run.entry().is_some() && !self.run.is_taken_over()
     }
 
-    pub(super) fn frames_due(&self, tick: u32, player: Option<&ScenarioPlayer>) -> u8 {
+    pub(super) fn pace_script(&mut self, update: Duration, player: Option<&ScenarioPlayer>) {
+        self.pace = match (self.run.drive(), self.run.phase()) {
+            (Some(Drive::Playing), GalleryPhase::Running) => {
+                let sure = player.map_or(1, ScenarioPlayer::sure_frames);
+                self.pace.after(update, self.speed, sure)
+            }
+            _ => Pace::default(),
+        };
+    }
+
+    pub(super) fn frames_due(&self, player: Option<&ScenarioPlayer>) -> u8 {
         // A jump plays one frame per update at any speed, as the headless runner does.
         let due = match self.run.drive() {
             Some(Drive::Stepping(_) | Drive::Jumping(_)) => 1,
-            Some(Drive::Playing) => self.speed.frames_at(tick),
+            Some(Drive::Playing) => self.pace.due(),
             Some(Drive::Paused | Drive::TakenOver) | None => 0,
         };
         // The clock has moved by now, so never try a frame that may not play.
@@ -817,7 +835,7 @@ impl GalleryState {
             GalleryPhase::Settling(_) => Some(1),
             GalleryPhase::Running if player.is_some_and(ScenarioPlayer::halts_next) => Some(0),
             GalleryPhase::Running => {
-                let due = self.frames_due(self.tick.wrapping_add(1), player);
+                let due = self.frames_due(player);
                 Some(due.saturating_sub(u8::from(self.clock_ahead)))
             }
             // This update restarts the scenario.

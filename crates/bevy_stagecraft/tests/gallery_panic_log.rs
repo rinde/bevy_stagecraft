@@ -9,8 +9,8 @@ mod common;
 
 use bevy::prelude::*;
 use bevy_stagecraft::{
-    Gallery, GalleryPlugin, HeadlessPlugins, Scenario, Step,
-    gallery::{GalleryAction, GalleryState},
+    FRAME_STEP, Gallery, GalleryPlugin, HeadlessPlugins, Scenario, Step,
+    gallery::{GalleryAction, GalleryState, PacedUpdate},
     player::ScenarioReport,
 };
 use common::logged_during;
@@ -44,6 +44,7 @@ fn a_panic_between_runs_is_logged_once_per_message_and_only_up_to_a_limit() {
             HeadlessPlugins::default(),
             GalleryPlugin::new(Gallery::new().group("All", [scenario])).with_loop_pause(u16::MAX),
         ))
+        .insert_resource(PacedUpdate(FRAME_STEP))
         .add_systems(Update, (explode_the_same_way, explode_differently));
         app.finish();
         app.cleanup();

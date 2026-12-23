@@ -1,8 +1,9 @@
 # Determinism
 
 A scenario must produce the same frames in every runner. So: fixed 1/60 s
-steps, no wall clock, and no `HashMap`/`HashSet` iteration where the order
-reaches behavior (use ordered collections or sort first).
+steps, no wall clock (the gallery only paces playback by it), and no
+`HashMap`/`HashSet` iteration where the order reaches behavior (use ordered
+collections or sort first).
 
 ## Click times
 
