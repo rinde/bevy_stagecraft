@@ -2,18 +2,14 @@
 //! components Bevy's own widgets and `bevy_ui` keep.
 
 use crate::{
-    probe::{describe_entity, is_within},
+    probe::{describe_entity, is_within, unseen},
     targets::{Detail, Lookup, Target, locate_with, painted_topmost},
 };
 use bevy::{
-    camera::visibility::InheritedVisibility,
     ecs::{entity::Entity, hierarchy::ChildOf, hierarchy::Children, world::World},
     input_focus::InputFocus,
     text::{EditableText, InlineBox, TextSpan},
-    ui::{
-        Checkable, Checked, ComputedNode, InteractionDisabled, Pressed, Selectable, Selected,
-        widget::Text,
-    },
+    ui::{Checkable, Checked, InteractionDisabled, Pressed, Selectable, Selected, widget::Text},
     ui_widgets::{Button, MenuButton, MenuItem, SelectedTab, Slider, Tab, TextInput},
 };
 
@@ -137,19 +133,7 @@ fn is_selected(world: &World, widget: Entity) -> bool {
 }
 
 fn visible(world: &World, widget: Entity, label: &str) -> Result<(), String> {
-    if world
-        .get::<InheritedVisibility>(widget)
-        .is_some_and(|visibility| !visibility.get())
-    {
-        return Err(format!("{label} is hidden"));
-    }
-    if world
-        .get::<ComputedNode>(widget)
-        .is_some_and(|node| node.size().cmple(bevy::math::Vec2::ZERO).any())
-    {
-        return Err(format!("{label} takes up no room on screen"));
-    }
-    Ok(())
+    unseen(world, widget).map_or(Ok(()), |why| Err(format!("{label} {}", why.words())))
 }
 
 fn on_top(world: &World, widget: Entity, label: &str) -> Result<(), String> {
