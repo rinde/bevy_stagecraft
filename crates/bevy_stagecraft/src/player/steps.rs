@@ -1,0 +1,694 @@
+//! Plays the steps of a run: expands each into frames of input, waits on targets and checks,
+//! and ends with the expectations.
+
+use bevy::{
+    ecs::world::World,
+    input::{
+        ButtonState,
+        keyboard::KeyCode,
+        mouse::{MouseButton, MouseScrollUnit},
+        touch::TouchPhase,
+    },
+    math::Vec2,
+};
+
+use super::{
+    Aim, CheckKind, Op, Outcome, Running, ScenarioReport,
+    report::{fail_step, record_check, record_expects},
+};
+use crate::{
+    check::{
+        Check, Measure,
+        screenshot::{self, Readiness},
+    },
+    input::{SyntheticEvent, SyntheticInput, character_events},
+    scenario::Step,
+    targets::{
+        Action, Detail, NotActionable, ResolvedTarget, Target, actionable, pressable, resolve,
+    },
+    trace::{ScenarioTrace, TargetTrace, TraceCaptured, TraceCheck},
+};
+
+impl Running {
+    /// Returns whether the frame is over, which it is while the check waits for its picture or a `Within`.
+    pub(super) fn play_check(
+        &mut self,
+        world: &mut World,
+        report: &mut ScenarioReport,
+        trace: &mut Option<ScenarioTrace>,
+        step: usize,
+        check: Check,
+        waited: u32,
+    ) -> bool {
+        let name = check.to_string();
+        let polled = self.poll_checks(world, report, &[&check], waited);
+        let result = match polled.map(|outcomes| outcomes.into_iter().flatten().next()) {
+            None => {
+                // A picture on its way is not waiting for the check to hold.
+                self.ops.push_front(Op::Check {
+                    step,
+                    check,
+                    waited,
+                });
+                return true;
+            }
+            Some(None) => {
+                self.ops.push_front(Op::Check {
+                    step,
+                    check,
+                    waited: waited + 1,
+                });
+                return true;
+            }
+            Some(Some(result)) => result,
+        };
+        record_step_check(trace, report, step, &name, result);
+        false
+    }
+}
+
+fn record_step_check(
+    trace: &mut Option<ScenarioTrace>,
+    report: &mut ScenarioReport,
+    step: usize,
+    name: &str,
+    outcome: Outcome,
+) {
+    if let Some(trace) = trace.as_mut() {
+        trace.add_check(
+            step,
+            TraceCheck {
+                name: name.to_owned(),
+                outcome: outcome.clone(),
+            },
+        );
+    }
+    record_check(report, name, CheckKind::Step, outcome.clone());
+    if let Outcome::Fail(message) = outcome {
+        fail_step(report, step, message);
+    }
+}
+
+pub(super) fn move_targets(trace: &mut Option<ScenarioTrace>, run: &mut Running) {
+    let Some(trace) = trace.as_mut() else {
+        return;
+    };
+    for (step, found) in run.resolved.drain(..) {
+        trace.add_target(step, found);
+    }
+    for (step, captured) in run.captured.drain(..) {
+        trace.add_captured(step, captured);
+    }
+}
+
+impl Running {
+    fn reach_traced(
+        &mut self,
+        world: &World,
+        step: usize,
+        target: &Target,
+        action: Action,
+        forced: bool,
+    ) -> Result<ResolvedTarget, NotActionable> {
+        let result = reach(world, target, action, forced, self.detail);
+        if self.tracing {
+            let found = match &result {
+                Ok(to) => Ok(format!(
+                    "at ({:.0}, {:.0}){}",
+                    to.position.x,
+                    to.position.y,
+                    if to.widget.is_some() {
+                        ", a widget"
+                    } else {
+                        ""
+                    }
+                )),
+                Err(NotActionable::Yet(message) | NotActionable::Never(message)) => {
+                    Err(message.clone())
+                }
+            };
+            self.resolved.push((
+                step,
+                TargetTrace {
+                    target: format!("{target:?}"),
+                    found,
+                },
+            ));
+        }
+        result
+    }
+
+    pub(super) fn abort(&mut self, report: &mut ScenarioReport, step: usize, message: String) {
+        fail_step(report, step, message);
+        self.ops.clear();
+        self.next_step = self.plan.len();
+        self.aborted = true;
+    }
+
+    pub(super) fn apply(
+        &mut self,
+        world: &mut World,
+        report: &mut ScenarioReport,
+        step: usize,
+        events: Vec<SyntheticEvent>,
+    ) {
+        let Some(mut input) = world.get_resource_mut::<SyntheticInput>() else {
+            self.abort(
+                report,
+                step,
+                "there is no SyntheticInput; add SyntheticInputPlugin".into(),
+            );
+            return;
+        };
+        for event in events {
+            match event {
+                SyntheticEvent::MoveCursor(position) => self.cursor = position,
+                SyntheticEvent::Touch {
+                    finger,
+                    phase: TouchPhase::Started | TouchPhase::Moved,
+                    position,
+                } => {
+                    if let Ok(finger) = u8::try_from(finger) {
+                        self.touches.insert(finger, position);
+                    }
+                }
+                SyntheticEvent::Touch { finger, .. } => {
+                    if let Ok(finger) = u8::try_from(finger) {
+                        self.touches.remove(&finger);
+                    }
+                }
+                _ => {}
+            }
+            input.push(event);
+        }
+    }
+
+    pub(super) fn expand(&mut self, world: &World, report: &mut ScenarioReport, index: usize) {
+        let Some(step) = self.plan.get(index).cloned() else {
+            return;
+        };
+        if let Some(record) = report.steps.get_mut(index) {
+            record.outcome = Outcome::Pass;
+            record.frame = report.frames;
+        }
+        if let Some(events) = key_events(&step) {
+            self.frame(index, events);
+            return;
+        }
+        let (step, timeout, forced) = unwrapped(step, self.scenario.action_timeout_frames());
+        match step {
+            Step::MoveTo(_)
+            | Step::Glide { .. }
+            | Step::Drag { .. }
+            | Step::TouchDown { .. }
+            | Step::TouchMove { .. }
+            | Step::TouchTap(_)
+            | Step::TouchDrag { .. }
+            | Step::Click(_)
+            | Step::Press(_)
+            | Step::Type { into: Some(_), .. }
+                if !forced =>
+            {
+                self.ops.push_back(Op::Act {
+                    step: index,
+                    action: step,
+                    timeout,
+                    waited: 0,
+                });
+            }
+            Step::MoveTo(_)
+            | Step::Glide { .. }
+            | Step::Drag { .. }
+            | Step::TouchDown { .. }
+            | Step::TouchMove { .. }
+            | Step::TouchTap(_)
+            | Step::TouchDrag { .. }
+            | Step::Click(_)
+            | Step::Press(_)
+            | Step::Type { into: Some(_), .. } => {
+                if let Err(NotActionable::Yet(message) | NotActionable::Never(message)) =
+                    self.act(world, index, &step, true)
+                {
+                    self.abort(report, index, message);
+                }
+            }
+            Step::TouchUp { finger } => self.lift(report, index, finger, TouchPhase::Ended),
+            Step::TouchCancel { finger } => self.lift(report, index, finger, TouchPhase::Canceled),
+            Step::Release(button) => self.frame(
+                index,
+                vec![SyntheticEvent::Button(button, ButtonState::Released)],
+            ),
+            Step::Wheel { x, y } => self.frame(
+                index,
+                vec![SyntheticEvent::Wheel {
+                    unit: MouseScrollUnit::Pixel,
+                    x,
+                    y,
+                }],
+            ),
+            Step::MoveBurst(positions) => {
+                // Positions name no widget, so a press right after checks none.
+                self.aim = None;
+                let events = positions
+                    .iter()
+                    .map(|position| SyntheticEvent::MoveCursor(*position))
+                    .collect();
+                self.frame(index, events);
+            }
+            Step::Type { text, into: None } => self.type_frames(index, &text),
+            Step::Wait(frames) => {
+                for _ in 0..frames {
+                    self.frame(index, Vec::new());
+                }
+            }
+            Step::Key { .. }
+            | Step::KeyUp { .. }
+            | Step::Tap { .. }
+            | Step::Timeout(..)
+            | Step::Force(_)
+            | Step::Group { .. } => {
+                self.abort(report, index, format!("{step:?} cannot be played wrapped"));
+            }
+            Step::Check(check) => self.ops.push_back(Op::Check {
+                step: index,
+                check,
+                waited: 0,
+            }),
+            Step::Capture { name, value } => self.capture(world, report, index, name, &value),
+            Step::Caption(text) => self.ops.push_back(Op::Caption(text)),
+        }
+    }
+
+    fn capture(
+        &mut self,
+        world: &World,
+        report: &mut ScenarioReport,
+        index: usize,
+        name: String,
+        value: &Measure,
+    ) {
+        match value.read(world) {
+            Ok(read) => {
+                if self.tracing {
+                    self.captured.push((
+                        index,
+                        TraceCaptured {
+                            name: name.clone(),
+                            measured: value.to_string(),
+                            value: read.ron().to_owned(),
+                            type_name: read.type_name().to_owned(),
+                        },
+                    ));
+                }
+                self.captures.insert(name, read);
+            }
+            Err(message) => self.abort(
+                report,
+                index,
+                format!("cannot capture {name:?} ({value}): {message}"),
+            ),
+        }
+    }
+
+    /// A trace keeps every miss; otherwise only the one that ends the wait is shown.
+    pub(super) fn attempt(
+        &mut self,
+        world: &World,
+        index: usize,
+        step: &Step,
+        may_wait: bool,
+    ) -> Result<(), NotActionable> {
+        if may_wait && !self.tracing {
+            self.detail = Detail::Omitted;
+        }
+        let result = self.act(world, index, step, false);
+        self.detail = Detail::Full;
+        result
+    }
+
+    /// A `forced` step skips the checks and the hover check after it.
+    fn act(
+        &mut self,
+        world: &World,
+        index: usize,
+        step: &Step,
+        forced: bool,
+    ) -> Result<(), NotActionable> {
+        match step {
+            Step::MoveTo(target) => {
+                let to = self.reach_traced(world, index, target, Action::Point, forced)?;
+                self.move_ops(index, core::iter::once(to.position), to, target, !forced);
+                self.aim_at(to, target, forced);
+            }
+            Step::Glide { target, frames } => {
+                let to = self.reach_traced(world, index, target, Action::Point, forced)?;
+                self.glide_ops(index, to, *frames, target, !forced);
+                self.aim_at(to, target, forced);
+            }
+            Step::Drag { from, to, frames } => {
+                // Check both ends on the same frame, before anything moves.
+                let start = self.reach_traced(world, index, from, Action::Press, forced)?;
+                let end = self.reach_traced(world, index, to, Action::Point, forced)?;
+                self.move_ops(
+                    index,
+                    core::iter::once(start.position),
+                    start,
+                    from,
+                    !forced,
+                );
+                self.frame(
+                    index,
+                    vec![SyntheticEvent::Button(
+                        MouseButton::Left,
+                        ButtonState::Pressed,
+                    )],
+                );
+                self.cursor = start.position;
+                self.glide_ops(index, end, *frames, to, !forced);
+                self.frame(
+                    index,
+                    vec![SyntheticEvent::Button(
+                        MouseButton::Left,
+                        ButtonState::Released,
+                    )],
+                );
+                self.aim = None;
+            }
+            Step::TouchDown { .. }
+            | Step::TouchMove { .. }
+            | Step::TouchTap(_)
+            | Step::TouchDrag { .. } => self.act_touch(world, index, step, forced)?,
+            Step::Click(button) | Step::Press(button) => {
+                if !forced && let Some(aim) = &self.aim {
+                    pressable(world, aim.widget, self.cursor, &aim.label)?;
+                }
+                self.aim = None;
+                let mut events = vec![SyntheticEvent::Button(*button, ButtonState::Pressed)];
+                if matches!(step, Step::Click(_)) {
+                    events.push(SyntheticEvent::Button(*button, ButtonState::Released));
+                }
+                self.frame(index, events);
+            }
+            Step::Type {
+                text,
+                into: Some(target),
+            } => {
+                // Click on the frame after the move so a text field is focused before the first character.
+                let to = self.reach_traced(world, index, target, Action::Press, forced)?;
+                self.move_ops(index, core::iter::once(to.position), to, target, !forced);
+                self.aim = None;
+                self.frame(
+                    index,
+                    vec![
+                        SyntheticEvent::Button(MouseButton::Left, ButtonState::Pressed),
+                        SyntheticEvent::Button(MouseButton::Left, ButtonState::Released),
+                    ],
+                );
+                self.type_frames(index, text);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The finger is checked first so a script mistake fails at once.
+    fn act_touch(
+        &mut self,
+        world: &World,
+        index: usize,
+        step: &Step,
+        forced: bool,
+    ) -> Result<(), NotActionable> {
+        match step {
+            Step::TouchDown { at, finger } => {
+                self.finger_ready(*finger, false)?;
+                let to = self.reach_traced(world, index, at, Action::Press, forced)?;
+                self.frame(
+                    index,
+                    vec![touch_event(*finger, TouchPhase::Started, to.position)],
+                );
+            }
+            Step::TouchMove { to, finger } => {
+                self.finger_ready(*finger, true)?;
+                let to = self.reach_traced(world, index, to, Action::Point, forced)?;
+                self.frame(
+                    index,
+                    vec![touch_event(*finger, TouchPhase::Moved, to.position)],
+                );
+            }
+            Step::TouchTap(target) => {
+                self.finger_ready(0, false)?;
+                let at = self.reach_traced(world, index, target, Action::Press, forced)?;
+                // Lift a frame later: Bevy clicks only an entity the pointer hovered the frame before.
+                self.frame(
+                    index,
+                    vec![touch_event(0, TouchPhase::Started, at.position)],
+                );
+                self.frame(index, vec![touch_event(0, TouchPhase::Ended, at.position)]);
+            }
+            Step::TouchDrag { from, to, frames } => {
+                self.finger_ready(0, false)?;
+                let start = self.reach_traced(world, index, from, Action::Press, forced)?;
+                let end = self.reach_traced(world, index, to, Action::Point, forced)?;
+                self.frame(
+                    index,
+                    vec![touch_event(0, TouchPhase::Started, start.position)],
+                );
+                let frames = (*frames).max(1);
+                for frame in 1..=frames {
+                    let position = start
+                        .position
+                        .lerp(end.position, ease(f32::from(frame) / f32::from(frames)));
+                    self.frame(index, vec![touch_event(0, TouchPhase::Moved, position)]);
+                }
+                self.frame(index, vec![touch_event(0, TouchPhase::Ended, end.position)]);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn finger_ready(&self, finger: u8, must_be_down: bool) -> Result<(), NotActionable> {
+        match (self.touches.contains_key(&finger), must_be_down) {
+            (true, false) => Err(NotActionable::Never(format!(
+                "finger {finger} is already down"
+            ))),
+            (false, true) => Err(NotActionable::Never(finger_not_down(finger))),
+            _ => Ok(()),
+        }
+    }
+
+    fn lift(&mut self, report: &mut ScenarioReport, index: usize, finger: u8, phase: TouchPhase) {
+        match self.touches.get(&finger).copied() {
+            Some(position) => self.frame(index, vec![touch_event(finger, phase, position)]),
+            None => self.abort(report, index, finger_not_down(finger)),
+        }
+    }
+
+    fn type_frames(&mut self, step: usize, text: &str) {
+        for character in text.chars() {
+            self.frame(step, character_events(character));
+        }
+    }
+
+    fn aim_at(&mut self, to: ResolvedTarget, target: &Target, forced: bool) {
+        self.aim = to.widget.filter(|_| !forced).map(|widget| Aim {
+            widget,
+            label: format!("{target:?}"),
+        });
+    }
+
+    fn frame(&mut self, step: usize, events: Vec<SyntheticEvent>) {
+        self.ops.push_back(Op::Frame(step, events));
+    }
+
+    fn move_ops(
+        &mut self,
+        step: usize,
+        positions: impl IntoIterator<Item = Vec2>,
+        to: ResolvedTarget,
+        target: &Target,
+        confirm: bool,
+    ) {
+        for position in positions {
+            self.frame(step, vec![SyntheticEvent::MoveCursor(position)]);
+        }
+        if let Some(widget) = to.widget.filter(|_| confirm) {
+            self.ops.push_back(Op::CheckHover {
+                step,
+                widget,
+                label: format!("{target:?}"),
+            });
+        }
+    }
+
+    fn glide_ops(
+        &mut self,
+        step: usize,
+        to: ResolvedTarget,
+        frames: u16,
+        target: &Target,
+        confirm: bool,
+    ) {
+        let frames = frames.max(1);
+        let from = self.cursor;
+        let positions: Vec<Vec2> = (1..=frames)
+            .map(|frame| from.lerp(to.position, ease(f32::from(frame) / f32::from(frames))))
+            .collect();
+        self.move_ops(step, positions, to, target, confirm);
+    }
+
+    /// Returns whether it finished; otherwise a frame passes and it runs again.
+    pub(super) fn finish(&mut self, world: &mut World, report: &mut ScenarioReport) -> bool {
+        let expects = self.scenario.expects();
+        let waited = self.expect_waited;
+        let mut outcomes = self
+            .expected
+            .take()
+            .unwrap_or_else(|| vec![None; expects.len()]);
+        let mut pictured = Vec::new();
+        for (expect, outcome) in expects.iter().zip(outcomes.iter_mut()) {
+            if outcome.is_some() {
+                continue;
+            }
+            if self.aborted {
+                *outcome = Some(Outcome::Skipped);
+            } else if expect.has_screenshot() {
+                pictured.push((expect, outcome));
+            } else {
+                *outcome = expect.poll(world, &self.captures, waited);
+            }
+        }
+        let checks: Vec<&Check> = pictured.iter().map(|(expect, _)| *expect).collect();
+        let Some(polled) = self.poll_checks(world, report, &checks, waited) else {
+            // A picture is on its way: the other expectations keep their place.
+            self.expected = Some(outcomes);
+            return false;
+        };
+        for ((_, outcome), result) in pictured.into_iter().zip(polled) {
+            *outcome = result;
+        }
+        if outcomes.iter().any(Option::is_none) {
+            self.expect_waited += 1;
+            self.expected = Some(outcomes);
+            return false;
+        }
+        self.expected = Some(outcomes);
+        self.record_expects(report);
+        report.finished = true;
+        true
+    }
+}
+
+impl Running {
+    pub(super) fn record_expects(&self, report: &mut ScenarioReport) {
+        let outcomes = self.expected.as_deref().unwrap_or_default();
+        record_expects(report, &self.scenario, outcomes);
+    }
+
+    /// `None` while the picture is on its way: poll again after a frame, without
+    /// counting it as waiting for a check to hold.
+    fn poll_checks(
+        &self,
+        world: &mut World,
+        report: &mut ScenarioReport,
+        checks: &[&Check],
+        waited: u32,
+    ) -> Option<Vec<Option<Outcome>>> {
+        let readiness = screenshot::prepare(
+            world,
+            checks,
+            waited,
+            self.scenario.base_dir(),
+            self.scenario.name(),
+            &mut report.screenshots,
+        );
+        let Readiness::Ready(held) = readiness else {
+            return None;
+        };
+        let mut outcomes = checks
+            .iter()
+            .zip(held)
+            .map(|(check, held)| {
+                if held {
+                    None
+                } else {
+                    check.poll(world, &self.captures, waited)
+                }
+            })
+            .collect::<Vec<_>>();
+        screenshot::conclude(world, &mut outcomes, &mut report.screenshots);
+        Some(outcomes)
+    }
+}
+
+/// Returns the frames it may wait and whether it is forced.
+fn unwrapped(step: Step, timeout: u16) -> (Step, u16, bool) {
+    match step {
+        Step::Timeout(frames, inner) => (*inner, frames, false),
+        Step::Force(inner) => (*inner, timeout, true),
+        other => (other, timeout, false),
+    }
+}
+
+fn finger_not_down(finger: u8) -> String {
+    format!("finger {finger} is not down")
+}
+
+fn touch_event(finger: u8, phase: TouchPhase, position: Vec2) -> SyntheticEvent {
+    SyntheticEvent::Touch {
+        finger: u64::from(finger),
+        phase,
+        position,
+    }
+}
+
+fn reach(
+    world: &World,
+    target: &Target,
+    action: Action,
+    forced: bool,
+    detail: Detail,
+) -> Result<ResolvedTarget, NotActionable> {
+    if forced {
+        resolve(world, target)
+            .map(|resolved| ResolvedTarget::at(resolved.position))
+            .map_err(NotActionable::Never)
+    } else {
+        actionable(world, target, action, detail)
+    }
+}
+
+fn key_events(step: &Step) -> Option<Vec<SyntheticEvent>> {
+    let press = |code: KeyCode| SyntheticEvent::Key(code, ButtonState::Pressed);
+    let release = |code: KeyCode| SyntheticEvent::Key(code, ButtonState::Released);
+    match step {
+        Step::Key { key, modifiers } => Some(
+            modifiers
+                .keys()
+                .into_iter()
+                .chain(core::iter::once(*key))
+                .map(press)
+                .collect(),
+        ),
+        Step::KeyUp { key, modifiers } => Some(
+            core::iter::once(*key)
+                .chain(modifiers.keys().into_iter().rev())
+                .map(release)
+                .collect(),
+        ),
+        Step::Tap { key, modifiers } => {
+            let held = modifiers.keys();
+            let mut events: Vec<_> = held.iter().copied().map(press).collect();
+            events.push(press(*key));
+            events.push(release(*key));
+            events.extend(held.iter().rev().copied().map(release));
+            Some(events)
+        }
+        _ => None,
+    }
+}
+
+fn ease(t: f32) -> f32 {
+    t * t * 2.0f32.mul_add(-t, 3.0)
+}

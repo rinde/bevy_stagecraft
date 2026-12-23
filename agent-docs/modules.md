@@ -24,6 +24,11 @@ the tooling modules fit together is in
 | `files` | `run_ron_tests`: one test per `.ron` file in a directory. | `files.rs` |
 | `variant` | A runner's environment for a scenario (window size, scale factor, rem size). | `variant.rs` |
 | `player` | Plays a scenario frame by frame into a `ScenarioReport`. | `player.rs`, `player/` |
+| `player::report` | What a run records (`ScenarioReport`, `ScenarioStatus`). | `player/report.rs` |
+| `player::scenes` | Waits for the queued scenes before the first step. | `player/scenes.rs` |
+| `player::steps` | Plays the steps and the expectations of a run. | `player/steps.rs` |
+| `player::run` | The `Scenario::run_in` family and `run_headless`. | `player/run.rs` |
+| `player::catch` | Keeps the app's panics so they fail the step. | `player/catch.rs` |
 | `targets` | `Target` and how it resolves to one entity or position. | `targets.rs`, `targets/` |
 | `targets::actionable` | Playwright-style auto-waiting: is a target ready for the pointer. | `targets/actionable.rs` |
 | `probe` | `Probe`: generic helpers over the `World`. | `probe.rs` |
