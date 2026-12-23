@@ -107,17 +107,21 @@ impl Measure {
         }
     }
 
-    pub(crate) fn problem(&self, types: &TypeRegistry) -> Result<(), Problem> {
+    pub(crate) fn shape_problem(&self) -> Result<(), Problem> {
         match self {
-            Self::Count { with } => {
-                if with.is_empty() {
-                    return Err(Problem::Other(
-                        "a count needs at least one component".into(),
-                    ));
-                }
-                with.iter()
-                    .try_for_each(|name| find_type(types, name, Role::Counted).map(|_| ()))
-            }
+            Self::Count { with } if with.is_empty() => Err(Problem::Other(
+                "a count needs at least one component".into(),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn problem(&self, types: &TypeRegistry) -> Result<(), Problem> {
+        self.shape_problem()?;
+        match self {
+            Self::Count { with } => with
+                .iter()
+                .try_for_each(|name| find_type(types, name, Role::Counted).map(|_| ())),
             Self::Resource { path, unit } => {
                 let field = field_registration(types, path, Role::Resource)?;
                 if unit.is_logical() {

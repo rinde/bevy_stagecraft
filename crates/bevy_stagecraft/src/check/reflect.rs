@@ -328,10 +328,6 @@ pub(super) fn check_count(comparison: &Comparison) -> Result<(), Problem> {
             message,
         })?;
     }
-    check_count_bounds(comparison)
-}
-
-pub(super) fn check_count_bounds(comparison: &Comparison) -> Result<(), Problem> {
     if let Comparison::Between(low, high) = comparison
         && let (Ok(low_count), Ok(high_count)) = (Counted::read(low), Counted::read(high))
         && low_count > high_count
