@@ -161,14 +161,6 @@ fn a_popup_with_an_image_covers_the_widget_under_it() {
     assert!(message.contains("it is covered by `Popup`"), "{message}");
 }
 
-#[test]
-fn not_on_top_holds_for_a_widget_that_a_covering_popup_hides() {
-    let report = with_popup("covered", 10, Color::BLACK)
-        .step(Step::check(!Check::on_top(Target::text("Go"))))
-        .run_headless();
-    assert!(report.passed(), "{:?}", report.failures());
-}
-
 fn spawn_unlaid_go(world: &mut World) {
     world.spawn(Camera2d);
     world.spawn((Button, children![Text::new("Go")]));

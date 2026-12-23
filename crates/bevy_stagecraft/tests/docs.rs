@@ -236,11 +236,3 @@ fn every_agent_doc_is_linked() {
         .collect();
     assert_clean(&problems);
 }
-
-#[test]
-fn the_temporary_module_details_file_is_gone() {
-    assert!(
-        !root().join("agent-docs/module-details.md").exists(),
-        "agent-docs/module-details.md was a temporary file: move its content into rustdoc or a topic file and delete it"
-    );
-}

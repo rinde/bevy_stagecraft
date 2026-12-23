@@ -5,17 +5,20 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod common;
+
 use bevy::{
     input_focus::InputFocus,
     prelude::*,
     state::app::StatesPlugin,
     ui::{Checked, InteractionDisabled, px},
-    ui_widgets::{Activate, Button, Checkbox},
+    ui_widgets::{Activate, Checkbox},
 };
 use bevy_stagecraft::{
-    Check, Comparison, HeadlessPlugins, LoadError, Outcome, Registry, Scenario, ScenarioReport,
-    Step, Target, TextMatch, Value, WidgetRole,
+    Check, Comparison, HeadlessPlugins, LoadError, Outcome, Registry, Scenario, Step, Target,
+    TextMatch, Value, WidgetRole,
 };
+use common::{click, labeled_button, load_steps, outcomes, registry_of};
 
 #[derive(Component, Reflect, Debug)]
 #[reflect(Component)]
@@ -83,22 +86,6 @@ fn app() -> App {
     app
 }
 
-fn registry() -> Registry {
-    Registry::default().with_types_of(app().world())
-}
-
-fn button(label: &str) -> impl Bundle {
-    (
-        Button,
-        Node {
-            width: px(120),
-            height: px(30),
-            ..Node::default()
-        },
-        children![Text::new(label)],
-    )
-}
-
 fn spawn(world: &mut World) {
     world.insert_resource(Editor {
         tool: Tool::Draw,
@@ -114,20 +101,20 @@ fn spawn(world: &mut World) {
         })
         .id();
     let lay = world
-        .spawn((button("Lay"), ChildOf(column)))
+        .spawn((labeled_button("Lay"), ChildOf(column)))
         .observe(|_: On<Activate>, mut editor: ResMut<Editor>| editor.tool = Tool::Lay)
         .id();
-    world.spawn((button("Edit"), ChildOf(column))).observe(
-        |_: On<Activate>, mut next: ResMut<NextState<Mode>>| {
+    world
+        .spawn((labeled_button("Edit"), ChildOf(column)))
+        .observe(|_: On<Activate>, mut next: ResMut<NextState<Mode>>| {
             next.set(Mode::Editing);
-        },
-    );
-    world.spawn((button("Later"), ChildOf(column))).observe(
-        |_: On<Activate>, mut commands: Commands| {
+        });
+    world
+        .spawn((labeled_button("Later"), ChildOf(column)))
+        .observe(|_: On<Activate>, mut commands: Commands| {
             commands.insert_resource(Countdown(SAVE_DELAY));
-        },
-    );
-    world.spawn((button("Save"), InteractionDisabled, ChildOf(column)));
+        });
+    world.spawn((labeled_button("Save"), InteractionDisabled, ChildOf(column)));
     world.spawn((
         Checkbox,
         Checked,
@@ -161,35 +148,18 @@ fn spawn(world: &mut World) {
     world.insert_resource(InputFocus::from_entity(lay));
 }
 
-fn run(scenario: &Scenario) -> ScenarioReport {
-    scenario.run_in(&mut app())
-}
-
-fn outcomes(report: &ScenarioReport) -> Vec<Outcome> {
-    report
-        .steps
-        .iter()
-        .map(|record| record.outcome.clone())
-        .collect()
-}
-
-fn click(label: &str) -> [Step; 3] {
-    [
-        Step::move_to(Target::text(label)),
-        Step::click(),
-        Step::wait(1),
-    ]
-}
-
 #[test]
 fn count_says_how_many_entities_have_the_components_and_what_it_found() {
-    let report = run(&Scenario::new("count").setup(spawn).steps([
-        Step::check(Check::count::<Ghost>().eq(2)),
-        Step::check(Check::count::<Ghost>().and::<Selected>().eq(1)),
-        Step::check(Check::count::<Ghost>().between(1, 3)),
-        Step::check(Check::count::<Ghost>().eq(1)),
-        Step::check(Check::count::<Selected>().gt(1)),
-    ]));
+    let report = Scenario::new("count")
+        .setup(spawn)
+        .steps([
+            Step::check(Check::count::<Ghost>().eq(2)),
+            Step::check(Check::count::<Ghost>().and::<Selected>().eq(1)),
+            Step::check(Check::count::<Ghost>().between(1, 3)),
+            Step::check(Check::count::<Ghost>().eq(1)),
+            Step::check(Check::count::<Selected>().gt(1)),
+        ])
+        .run_in(&mut app());
     assert_eq!(
         outcomes(&report),
         [
@@ -208,18 +178,21 @@ fn count_says_how_many_entities_have_the_components_and_what_it_found() {
 
 #[test]
 fn a_resource_field_compares_with_a_typed_value() {
-    let report = run(&Scenario::new("resource").setup(spawn).steps(
-        [
-            vec![
-                Step::check(Check::resource::<Editor>("tool").eq(Tool::Draw)),
-                Step::check(Check::resource::<Editor>("zoom").gt(1.0_f32)),
-                Step::check(Check::resource::<Editor>("zoom").lt(1.0_f32)),
-            ],
-            click("Lay").to_vec(),
-            vec![Step::check(Check::resource::<Editor>("tool").eq(Tool::Lay))],
-        ]
-        .concat(),
-    ));
+    let report = Scenario::new("resource")
+        .setup(spawn)
+        .steps(
+            [
+                vec![
+                    Step::check(Check::resource::<Editor>("tool").eq(Tool::Draw)),
+                    Step::check(Check::resource::<Editor>("zoom").gt(1.0_f32)),
+                    Step::check(Check::resource::<Editor>("zoom").lt(1.0_f32)),
+                ],
+                click(Target::text("Lay")).to_vec(),
+                vec![Step::check(Check::resource::<Editor>("tool").eq(Tool::Lay))],
+            ]
+            .concat(),
+        )
+        .run_in(&mut app());
     assert_eq!(
         outcomes(&report),
         [
@@ -236,11 +209,14 @@ fn a_resource_field_compares_with_a_typed_value() {
 
 #[test]
 fn a_component_field_is_read_on_the_node_or_the_nearest_one_above_it() {
-    let report = run(&Scenario::new("component").setup(spawn).steps([
-        Step::check(Check::component::<Gauge>(Target::text("Speed"), "value").gt(0.5_f32)),
-        Step::check(Check::component::<Gauge>(Target::text("Speed"), "value").eq(0.5_f32)),
-        Step::check(Check::component::<Gauge>(Target::text("Lay"), "value").eq(0.5_f32)),
-    ]));
+    let report = Scenario::new("component")
+        .setup(spawn)
+        .steps([
+            Step::check(Check::component::<Gauge>(Target::text("Speed"), "value").gt(0.5_f32)),
+            Step::check(Check::component::<Gauge>(Target::text("Speed"), "value").eq(0.5_f32)),
+            Step::check(Check::component::<Gauge>(Target::text("Lay"), "value").eq(0.5_f32)),
+        ])
+        .run_in(&mut app());
     assert_eq!(
         outcomes(&report),
         [
@@ -253,17 +229,20 @@ fn a_component_field_is_read_on_the_node_or_the_nearest_one_above_it() {
 
 #[test]
 fn in_state_reads_the_current_state() {
-    let report = run(&Scenario::new("state").setup(spawn).steps(
-        [
-            vec![
-                Step::check(Check::in_state(Mode::Menu)),
-                Step::check(Check::in_state(Mode::Editing)),
-            ],
-            click("Edit").to_vec(),
-            vec![Step::check(Check::in_state(Mode::Editing))],
-        ]
-        .concat(),
-    ));
+    let report = Scenario::new("state")
+        .setup(spawn)
+        .steps(
+            [
+                vec![
+                    Step::check(Check::in_state(Mode::Menu)),
+                    Step::check(Check::in_state(Mode::Editing)),
+                ],
+                click(Target::text("Edit")).to_vec(),
+                vec![Step::check(Check::in_state(Mode::Editing))],
+            ]
+            .concat(),
+        )
+        .run_in(&mut app());
     assert_eq!(
         outcomes(&report),
         [
@@ -279,22 +258,25 @@ fn in_state_reads_the_current_state() {
 
 #[test]
 fn widget_states_read_bevys_interaction_components() {
-    let report = run(&Scenario::new("widgets").setup(spawn).steps([
-        Step::check(Check::disabled(Target::text("Save"))),
-        Step::check(!Check::disabled(Target::text("Lay"))),
-        Step::check(Check::checked(Target::text("Dark"))),
-        Step::check(Check::focused(Target::text("Lay"))),
-        Step::check(Check::exists(Target::text("Lay"))),
-        Step::check(!Check::exists(Target::text("Nope"))),
-        Step::check(Check::visible(Target::text("Lay"))),
-        Step::check(!Check::visible(Target::text("Hidden"))),
-        Step::check(!Check::pressed(Target::text("Edit"))),
-        Step::move_to(Target::text("Edit")),
-        Step::press(),
-        Step::check(Check::pressed(Target::text("Edit"))),
-        Step::release(),
-        Step::check(Check::checked(Target::text("Lay"))),
-    ]));
+    let report = Scenario::new("widgets")
+        .setup(spawn)
+        .steps([
+            Step::check(Check::disabled(Target::text("Save"))),
+            Step::check(!Check::disabled(Target::text("Lay"))),
+            Step::check(Check::checked(Target::text("Dark"))),
+            Step::check(Check::focused(Target::text("Lay"))),
+            Step::check(Check::exists(Target::text("Lay"))),
+            Step::check(!Check::exists(Target::text("Nope"))),
+            Step::check(Check::visible(Target::text("Lay"))),
+            Step::check(!Check::visible(Target::text("Hidden"))),
+            Step::check(!Check::pressed(Target::text("Edit"))),
+            Step::move_to(Target::text("Edit")),
+            Step::press(),
+            Step::check(Check::pressed(Target::text("Edit"))),
+            Step::release(),
+            Step::check(Check::checked(Target::text("Lay"))),
+        ])
+        .run_in(&mut app());
     let mut expected = vec![Outcome::Pass; 13];
     expected.push(Outcome::Fail("Text(\"Lay\") is not checked".into()));
     assert_eq!(outcomes(&report), expected);
@@ -302,9 +284,10 @@ fn widget_states_read_bevys_interaction_components() {
 
 #[test]
 fn a_widget_state_of_a_bare_position_cannot_run_even_inside_not() {
-    let report = run(&Scenario::new("position")
+    let report = Scenario::new("position")
         .setup(spawn)
-        .step(Step::check(!Check::disabled(Target::screen(Vec2::ZERO)))));
+        .step(Step::check(!Check::disabled(Target::screen(Vec2::ZERO))))
+        .run_in(&mut app());
     assert_eq!(
         outcomes(&report),
         [Outcome::Fail(
@@ -315,24 +298,27 @@ fn a_widget_state_of_a_bare_position_cannot_run_even_inside_not() {
 
 #[test]
 fn text_of_matches_the_text_the_widget_shows_spans_included() {
-    let report = run(&Scenario::new("text").setup(spawn).steps([
-        Step::check(Check::text_of(
-            Target::text("Score: 3"),
-            TextMatch::exact("Score: 3"),
-        )),
-        Step::check(Check::text_of(
-            Target::text("Speed"),
-            TextMatch::exact("Speed (m/s)"),
-        )),
-        Step::check(Check::text_of(
-            Target::text("Score: 3"),
-            TextMatch::starts_with("Score: "),
-        )),
-        Step::check(Check::text_of(
-            Target::text("Score: 3"),
-            TextMatch::contains("4"),
-        )),
-    ]));
+    let report = Scenario::new("text")
+        .setup(spawn)
+        .steps([
+            Step::check(Check::text_of(
+                Target::text("Score: 3"),
+                TextMatch::exact("Score: 3"),
+            )),
+            Step::check(Check::text_of(
+                Target::text("Speed"),
+                TextMatch::exact("Speed (m/s)"),
+            )),
+            Step::check(Check::text_of(
+                Target::text("Score: 3"),
+                TextMatch::starts_with("Score: "),
+            )),
+            Step::check(Check::text_of(
+                Target::text("Score: 3"),
+                TextMatch::contains("4"),
+            )),
+        ])
+        .run_in(&mut app());
     assert_eq!(
         outcomes(&report),
         [
@@ -350,17 +336,20 @@ fn text_of_matches_the_text_the_widget_shows_spans_included() {
 
 #[test]
 fn all_holds_when_every_check_does_and_any_when_one_does() {
-    let report = run(&Scenario::new("all and any").setup(spawn).steps([
-        Step::check(Check::all([
-            Check::shows("Lay"),
-            Check::count::<Ghost>().eq(2),
-        ])),
-        Step::check(Check::all([Check::shows("Lay"), Check::shows("Nope")])),
-        Step::check(Check::any([Check::shows("Nope"), Check::shows("Lay")])),
-        Step::check(Check::any([Check::shows("Nope"), Check::shows("Gone")])),
-        Step::check(Check::all(Vec::<Check>::new())),
-        Step::check(Check::any(Vec::<Check>::new())),
-    ]));
+    let report = Scenario::new("all and any")
+        .setup(spawn)
+        .steps([
+            Step::check(Check::all([
+                Check::shows("Lay"),
+                Check::count::<Ghost>().eq(2),
+            ])),
+            Step::check(Check::all([Check::shows("Lay"), Check::shows("Nope")])),
+            Step::check(Check::any([Check::shows("Nope"), Check::shows("Lay")])),
+            Step::check(Check::any([Check::shows("Nope"), Check::shows("Gone")])),
+            Step::check(Check::all(Vec::<Check>::new())),
+            Step::check(Check::any(Vec::<Check>::new())),
+        ])
+        .run_in(&mut app());
     assert_eq!(
         outcomes(&report),
         [
@@ -378,12 +367,15 @@ fn all_holds_when_every_check_does_and_any_when_one_does() {
 
 #[test]
 fn within_waits_for_a_check_to_hold_and_takes_only_the_frames_it_waits() {
-    let report = run(&Scenario::new("within").setup(spawn).steps([
-        Step::move_to(Target::text("Later")),
-        Step::click(),
-        Step::check(Check::within(30, Check::shows("Saved"))),
-        Step::wait(1),
-    ]));
+    let report = Scenario::new("within")
+        .setup(spawn)
+        .steps([
+            Step::move_to(Target::text("Later")),
+            Step::click(),
+            Step::check(Check::within(30, Check::shows("Saved"))),
+            Step::wait(1),
+        ])
+        .run_in(&mut app());
     assert!(report.passed(), "{:?}", report.failures());
     let waited = report.steps[3].frame - report.steps[2].frame;
     assert!(
@@ -394,12 +386,15 @@ fn within_waits_for_a_check_to_hold_and_takes_only_the_frames_it_waits() {
 
 #[test]
 fn within_fails_once_its_frames_are_up_saying_what_it_last_saw() {
-    let report = run(&Scenario::new("too soon").setup(spawn).steps([
-        Step::move_to(Target::text("Later")),
-        Step::click(),
-        Step::check(Check::within(2, Check::shows("Saved"))),
-        Step::wait(1),
-    ]));
+    let report = Scenario::new("too soon")
+        .setup(spawn)
+        .steps([
+            Step::move_to(Target::text("Later")),
+            Step::click(),
+            Step::check(Check::within(2, Check::shows("Saved"))),
+            Step::wait(1),
+        ])
+        .run_in(&mut app());
     assert_eq!(
         report.steps[2].outcome,
         Outcome::Fail("no UI node shows \"Saved\" (still after 2 frames)".into())
@@ -409,23 +404,27 @@ fn within_fails_once_its_frames_are_up_saying_what_it_last_saw() {
 
 #[test]
 fn an_expectation_can_wait_too() {
-    let report = run(&Scenario::new("expect within")
+    let report = Scenario::new("expect within")
         .setup(spawn)
-        .steps(click("Later"))
+        .steps(click(Target::text("Later")))
         .expect_check(Check::within(30, Check::shows("Saved")))
-        .expect_check(Check::count::<Ghost>().eq(2)));
+        .expect_check(Check::count::<Ghost>().eq(2))
+        .run_in(&mut app());
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(report.checks.len(), 2);
 }
 
 #[test]
 fn not_within_holds_only_if_the_check_never_holds_in_time() {
-    let report = run(&Scenario::new("never").setup(spawn).steps([
-        Step::check(!Check::within(3, Check::shows("Saved"))),
-        Step::move_to(Target::text("Later")),
-        Step::click(),
-        Step::check(!Check::within(30, Check::shows("Saved"))),
-    ]));
+    let report = Scenario::new("never")
+        .setup(spawn)
+        .steps([
+            Step::check(!Check::within(3, Check::shows("Saved"))),
+            Step::move_to(Target::text("Later")),
+            Step::click(),
+            Step::check(!Check::within(30, Check::shows("Saved"))),
+        ])
+        .run_in(&mut app());
     assert_eq!(report.steps[0].outcome, Outcome::Pass);
     assert_eq!(
         report.steps[3].outcome,
@@ -480,16 +479,13 @@ fn every_reflected_check_is_spelled_out_in_ron() {
     }
 }
 
-fn load(steps: &str) -> Result<Scenario, LoadError> {
-    Scenario::from_ron_with(
-        &format!("(format_version: 3, name: \"x\", steps: [Wait(1), {steps}])"),
-        &registry(),
-    )
-}
-
 #[test]
 fn an_unknown_type_is_a_load_error_naming_the_step_and_close_names() {
-    let error = load("Check(Count(with: [\"Gost\"], is: Eq(1)))").unwrap_err();
+    let error = load_steps(
+        "Check(Count(with: [\"Gost\"], is: Eq(1)))",
+        &registry_of(&app()),
+    )
+    .unwrap_err();
     // The app registers every `Reflect` type, Bevy's own included, so other
     // close names may follow; the closest comes first.
     assert!(
@@ -510,7 +506,11 @@ fn an_unknown_type_is_a_load_error_naming_the_step_and_close_names() {
 
 #[test]
 fn an_unknown_field_is_a_load_error_suggesting_close_fields() {
-    let error = load("Check(Not(Resource(path: \"Editor.tol\", is: Eq(Lay))))").unwrap_err();
+    let error = load_steps(
+        "Check(Not(Resource(path: \"Editor.tol\", is: Eq(Lay))))",
+        &registry_of(&app()),
+    )
+    .unwrap_err();
     assert_eq!(
         error.to_string(),
         "step 1: `Editor` has no field `tol`; did you mean `tool`?"
@@ -519,18 +519,30 @@ fn an_unknown_field_is_a_load_error_suggesting_close_fields() {
 
 #[test]
 fn a_value_that_does_not_fit_the_field_is_a_load_error() {
-    let error = load("Check(Resource(path: \"Editor.tool\", is: Eq(Lya)))").unwrap_err();
+    let error = load_steps(
+        "Check(Resource(path: \"Editor.tool\", is: Eq(Lya)))",
+        &registry_of(&app()),
+    )
+    .unwrap_err();
     assert!(
         matches!(&error, LoadError::BadValue { value, used_by, .. } if value == "Lya" && used_by == "step 1"),
         "{error:?}"
     );
-    let error = load("Check(Within(5, InState(state: \"Mode\", value: \"Editing\")))").unwrap_err();
+    let error = load_steps(
+        "Check(Within(5, InState(state: \"Mode\", value: \"Editing\")))",
+        &registry_of(&app()),
+    )
+    .unwrap_err();
     assert!(matches!(&error, LoadError::BadValue { .. }), "{error:?}");
 }
 
 #[test]
 fn ordering_values_that_have_no_order_is_a_load_error() {
-    let error = load("Check(Resource(path: \"Editor.tool\", is: Lt(Lay)))").unwrap_err();
+    let error = load_steps(
+        "Check(Resource(path: \"Editor.tool\", is: Lt(Lay)))",
+        &registry_of(&app()),
+    )
+    .unwrap_err();
     assert_eq!(
         error.to_string(),
         "step 1: `Tool` values have no order; compare them with `Eq` or `Ne`"
@@ -539,7 +551,11 @@ fn ordering_values_that_have_no_order_is_a_load_error() {
 
 #[test]
 fn a_type_of_the_wrong_kind_is_a_load_error() {
-    let error = load("Check(Resource(path: \"Ghost\", is: Eq(())))").unwrap_err();
+    let error = load_steps(
+        "Check(Resource(path: \"Ghost\", is: Eq(())))",
+        &registry_of(&app()),
+    )
+    .unwrap_err();
     assert_eq!(
         error.to_string(),
         "step 1: `Ghost` is not a reflected resource; add `#[reflect(Resource)]`"
@@ -551,9 +567,10 @@ fn a_type_the_app_never_registered_fails_when_the_check_runs() {
     #[derive(Component, Reflect, Debug)]
     #[reflect(no_auto_register)]
     struct Unregistered;
-    let report = run(&Scenario::new("unregistered")
+    let report = Scenario::new("unregistered")
         .setup(spawn)
-        .step(Step::check(!Check::count::<Unregistered>().eq(0))));
+        .step(Step::check(!Check::count::<Unregistered>().eq(0)))
+        .run_in(&mut app());
     assert_eq!(
         outcomes(&report),
         [Outcome::Fail("no type `Unregistered` is registered".into())]
@@ -563,14 +580,15 @@ fn a_type_the_app_never_registered_fails_when_the_check_runs() {
 #[test]
 fn the_same_scenario_gives_the_same_report_every_time() {
     let scenario = every_kind().setup(spawn);
-    assert_eq!(run(&scenario), run(&scenario));
+    assert_eq!(scenario.run_in(&mut app()), scenario.run_in(&mut app()));
 }
 
 #[test]
 fn a_misspelt_field_in_rust_cannot_run_even_inside_not() {
-    let report = run(&Scenario::new("misspelt")
+    let report = Scenario::new("misspelt")
         .setup(spawn)
-        .step(Step::check(!Check::resource::<Editor>("tol").eq(Tool::Lay))));
+        .step(Step::check(!Check::resource::<Editor>("tol").eq(Tool::Lay)))
+        .run_in(&mut app());
     assert_eq!(
         outcomes(&report),
         [Outcome::Fail(
@@ -706,7 +724,7 @@ fn assert_outcomes(cases: Vec<(String, Check, bool)>) {
         Scenario::new("comparisons").setup(spawn),
         |scenario, (_, check, _)| scenario.expect_check(check.clone()),
     );
-    let report = run(&scenario);
+    let report = scenario.run_in(&mut app());
     assert_eq!(report.checks.len(), cases.len(), "{:?}", report.failures());
     let wrong: Vec<_> = cases
         .iter()

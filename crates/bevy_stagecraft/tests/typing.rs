@@ -5,6 +5,8 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod common;
+
 use bevy::{
     input::keyboard::KeyboardInput,
     input_focus::{FocusCause, FocusedInput, InputFocus, tab_navigation::TabIndex},
@@ -13,7 +15,8 @@ use bevy::{
     ui::px,
     ui_widgets::TextInput,
 };
-use bevy_stagecraft::{HeadlessPlugins, Outcome, Scenario, Step, Target, keystroke};
+use bevy_stagecraft::{Outcome, Scenario, Step, Target, keystroke};
+use common::headless_app;
 
 #[derive(Resource, Default)]
 struct Typed(String);
@@ -49,16 +52,8 @@ fn value_of(app: &mut App, name: &str) -> String {
         .expect("the field exists")
 }
 
-fn headless() -> App {
-    let mut app = App::new();
-    app.add_plugins(HeadlessPlugins::default());
-    app.finish();
-    app.cleanup();
-    app
-}
-
 fn run(scenario: Scenario) -> (bevy_stagecraft::ScenarioReport, App) {
-    let mut app = headless();
+    let mut app = headless_app();
     let report = scenario.setup(spawn_fields).run_in(&mut app);
     (report, app)
 }
@@ -155,7 +150,7 @@ fn typing_into_a_missing_target_fails_naming_it() {
 
 #[test]
 fn an_observer_on_keyboard_input_receives_one_event_per_character() {
-    let mut app = headless();
+    let mut app = headless_app();
     app.init_resource::<Typed>();
     let report = Scenario::new("observer")
         .setup(|world| {

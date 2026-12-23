@@ -5,8 +5,10 @@
     reason = "tests may panic on a broken setup, and the app under test panics on purpose"
 )]
 
+mod app_types;
 mod common;
 
+use app_types::UiSetup;
 use bevy::{
     ecs::{
         change_detection::Tick,
@@ -24,7 +26,6 @@ use bevy_stagecraft::{
     ReflectAppTarget, Registry, ResolvedTarget, Scenario, ScenarioPlayer, ScenarioReport,
     ScenarioStatus, Step, Target, files::run_ron_files,
 };
-use common::UiSetup;
 
 fn spawn_panicking_button(world: &mut World) {
     world.spawn(Camera2d);

@@ -6,18 +6,18 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod common;
+
 use bevy::{
     prelude::*,
     ui::{InteractionDisabled, px},
-    ui_widgets::{Activate, Button},
+    ui_widgets::Button,
 };
 use bevy_stagecraft::{
     Check, DEFAULT_ACTION_TIMEOUT, Outcome, Registry, Scenario, ScenarioPlayer, ScenarioReport,
     Script, Step, Target, TargetDescriptions, describe_step,
 };
-
-#[derive(Resource, Default)]
-struct Activations(u32);
+use common::{Activations, count_activation, failure, play};
 
 #[derive(Resource, Clone, Copy)]
 struct AtFrame(u32);
@@ -38,19 +38,15 @@ fn go_button() -> impl Bundle {
     )
 }
 
-fn count(_: On<Activate>, mut activations: ResMut<Activations>) {
-    activations.0 += 1;
-}
-
 fn spawn_go(world: &mut World) {
     world.init_resource::<Activations>();
     world.spawn(Camera2d);
-    world.spawn(go_button()).observe(count);
+    world.spawn(go_button()).observe(count_activation);
 }
 
 fn spawn_late(mut commands: Commands, report: Res<ScenarioReport>, on: Res<AtFrame>) {
     if report.frames == on.0 {
-        commands.spawn(go_button()).observe(count);
+        commands.spawn(go_button()).observe(count_activation);
     }
 }
 
@@ -95,22 +91,8 @@ fn play_with<M>(
     (report, activations)
 }
 
-fn play(scenario: &Scenario) -> (ScenarioReport, u32) {
-    let mut app = scenario.headless_app();
-    let report = scenario.run_in(&mut app);
-    let activations = app.world().get_resource::<Activations>().map_or(0, |a| a.0);
-    (report, activations)
-}
-
 fn click_go(name: &str) -> Scenario {
     Scenario::new(name).steps([Step::move_to(Target::text("Go")), Step::click()])
-}
-
-fn failure(report: &ScenarioReport, index: usize) -> String {
-    match &report.steps[index].outcome {
-        Outcome::Fail(message) => message.clone(),
-        other => panic!("step {index} should fail, but: {other:?}"),
-    }
 }
 
 #[test]
@@ -184,7 +166,7 @@ fn a_button_inside_a_disabled_panel_is_disabled_too() {
         world
             .spawn((Name::new("Panel"), Node::default(), InteractionDisabled))
             .with_children(|panel| {
-                panel.spawn(go_button()).observe(count);
+                panel.spawn(go_button()).observe(count_activation);
             });
     });
     let (report, _) = play(&scenario);
