@@ -98,6 +98,12 @@ pub fn dir(name: &str) -> PathBuf {
     dir
 }
 
+pub fn only_scenario_in(dir: &std::path::Path) -> PathBuf {
+    let mut files = bevy_stagecraft::ron_files(dir).expect("the directory is read");
+    assert_eq!(files.len(), 1, "{files:?}");
+    files.remove(0)
+}
+
 pub fn play(scenario: &Scenario) -> (ScenarioReport, u32) {
     let mut app = scenario.headless_app();
     let report = scenario.run_in(&mut app);

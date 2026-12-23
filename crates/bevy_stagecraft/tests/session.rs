@@ -23,6 +23,7 @@ use bevy::{
     time::TimeUpdateStrategy,
     ui::{ComputedNode, ScrollPosition, UiGlobalTransform, px},
     ui_widgets::{Activate, Button, ScrollArea, TextInput},
+    window::ExitSystems,
 };
 use bevy_stagecraft::{
     AppSetup, AppTarget, AppView, Check, HeadlessPlugins, Modifiers, ReflectAppSetup,
@@ -33,8 +34,8 @@ use bevy_stagecraft::{
     session::{self, SessionConfig},
 };
 use common::{
-    button_center, dir, primary, real_button, real_click, real_key, real_move, real_touch,
-    write_window_input,
+    button_center, dir, only_scenario_in, primary, real_button, real_click, real_key, real_move,
+    real_touch, write_window_input,
 };
 
 #[derive(Resource, Default, Reflect)]
@@ -218,6 +219,34 @@ fn a_recorded_session_plays_back_to_the_same_end_state() {
     );
 
     let (report, count) = play(&saved.path).expect("the file plays");
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(count, 3, "playback reaches the same end state");
+}
+
+#[derive(Resource)]
+struct Closing;
+
+fn close(mut exit: MessageWriter<AppExit>) {
+    exit.write(AppExit::Success);
+}
+
+#[test]
+fn an_app_that_exits_during_a_recording_saves_it() {
+    let dir = dir("session-exit");
+    let mut app = app(&dir);
+    // Bevy writes a closed window's exit in `ExitSystems`, so the save must run after that set.
+    app.add_systems(
+        Last,
+        close.in_set(ExitSystems).run_if(resource_exists::<Closing>),
+    );
+    session::start(app.world_mut(), "Three clicks").expect("recording starts");
+    use_the_app(&mut app);
+    app.insert_resource(Closing);
+    app.update();
+    assert!(app.should_exit().is_some());
+    assert!(!app.world().resource::<SessionRecorder>().is_recording());
+
+    let (report, count) = play(&only_scenario_in(&dir)).expect("the file plays");
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(count, 3, "playback reaches the same end state");
 }
