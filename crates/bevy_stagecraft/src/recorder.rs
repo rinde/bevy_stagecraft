@@ -46,7 +46,7 @@ use crate::{
         suggest::NoiseFilter,
     },
     headless::{DEFAULT_SCALE_FACTOR, DEFAULT_WINDOW_SIZE, HeadlessPlugins, RenderCameraSupport},
-    index::{self, Reduced, Reel},
+    index::{self, Reel},
     input::SyntheticInput,
     overlay::{CursorOverlayPlugin, OverlayRoot},
     player::{
@@ -91,6 +91,8 @@ pub struct Captures {
     requested: u32,
     received: u32,
     last_requested: Option<u32>,
+    /// The frame of each picture still to come.
+    awaited: Vec<u32>,
     done: BTreeMap<u32, Capture>,
 }
 
@@ -98,6 +100,24 @@ impl Captures {
     #[must_use]
     pub const fn outstanding(&self) -> u32 {
         self.requested.saturating_sub(self.received)
+    }
+
+    fn expect(&mut self, frame: u32) {
+        self.requested += 1;
+        self.awaited.push(frame);
+    }
+
+    fn store(&mut self, capture: Capture) {
+        let frame = capture.meta.frame;
+        if let Some(at) = self.awaited.iter().position(|&awaited| awaited == frame) {
+            self.awaited.swap_remove(at);
+        }
+        self.received += 1;
+        self.done.insert(frame, capture);
+    }
+
+    fn first_awaited(&self) -> Option<u32> {
+        self.awaited.iter().copied().min()
     }
 
     /// A [`Recorder`] takes them out while it plays.
@@ -396,7 +416,7 @@ fn request_frames(
         failed: has_failed(&report),
     };
     captures.last_requested = Some(frame);
-    captures.requested += 1;
+    captures.expect(frame);
     let scale_factor = windows
         .iter()
         .next()
@@ -425,10 +445,7 @@ fn store_capture(
         return;
     };
     match Frame::from_image(&event.image) {
-        Ok(frame) => {
-            captures.received += 1;
-            captures.done.insert(meta.frame, Capture { meta, frame });
-        }
+        Ok(frame) => captures.store(Capture { meta, frame }),
         Err(error) => {
             bevy::log::error!("a recorded frame could not be read: {error}");
         }
@@ -441,7 +458,7 @@ pub fn request_capture(world: &mut World, meta: CaptureMeta) {
         return;
     };
     if let Some(mut captures) = world.get_resource_mut::<Captures>() {
-        captures.requested += 1;
+        captures.expect(meta.frame);
     }
     let scale_factor = world
         .query_filtered::<&Window, With<PrimaryWindow>>()
@@ -945,7 +962,7 @@ impl Recorder {
         }
         // A panic in the first update should be caught too.
         sync_error_handler(app.world_mut());
-        let mut pictures = Reel::new();
+        let mut pictures = Reel::default();
         let mut frames = 0;
         while app
             .world()
@@ -1015,9 +1032,10 @@ fn reduce_pictures(app: &mut App, pictures: &mut Reel) {
     let Some(mut captures) = app.world_mut().get_resource_mut::<Captures>() else {
         return;
     };
-    for (frame, capture) in core::mem::take(&mut captures.done) {
-        pictures.insert(frame, Reduced::new(&capture));
+    for capture in core::mem::take(&mut captures.done).into_values() {
+        pictures.insert(&capture);
     }
+    pictures.encode_before(captures.first_awaited());
 }
 
 fn unique_slug(name: &str, used: &mut Vec<String>) -> String {
@@ -1077,6 +1095,29 @@ mod tests {
             "scenario",
             "nothing usable left"
         );
+    }
+
+    #[test]
+    fn the_first_awaited_frame_is_the_lowest_one_still_to_come() {
+        let mut captures = Captures::default();
+        for frame in [0, 6, 6, 12] {
+            captures.expect(frame);
+        }
+        let arrive = |captures: &mut Captures, frame| {
+            captures.store(Capture {
+                meta: CaptureMeta {
+                    frame,
+                    failed: false,
+                },
+                frame: Frame::filled(1, 1, [0; 4]),
+            });
+            captures.first_awaited()
+        };
+        assert_eq!(arrive(&mut captures, 12), Some(0));
+        assert_eq!(arrive(&mut captures, 0), Some(6));
+        assert_eq!(arrive(&mut captures, 6), Some(6), "asked for twice");
+        assert_eq!(arrive(&mut captures, 6), None);
+        assert_eq!(captures.outstanding(), 0);
     }
 
     #[test]

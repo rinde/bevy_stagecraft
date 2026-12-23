@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 
 use crate::{
     annotation::Disabled,
-    capture::{CaptureError, FilmstripCell, Frame, Mark, encode_gif, filmstrip},
+    capture::{CaptureError, FilmstripCell, Frame, GifStream, Mark, filmstrip},
     check::{ScreenshotRecord, ScreenshotResult, suggest::SnapshotChange},
     player::{CheckKind, Outcome, ScenarioReport, ScenarioStatus, StepRecord},
     recorder::{Capture, RecordError, RecordingOutcome, ScenarioRecording, create_dir, write_file},
@@ -37,26 +37,103 @@ pub fn picture_file(frame: u32) -> String {
 
 /// Holds no full-size pixels, so that a long run's pictures fit in memory.
 #[derive(Debug)]
-pub(crate) struct Reduced {
+struct Reduced {
     failed: bool,
     png: Vec<u8>,
     thumbnail: Frame,
-    gif: Frame,
+    /// `None` once it is in the GIF.
+    gif: Option<Frame>,
 }
 
 impl Reduced {
-    pub(crate) fn new(capture: &Capture) -> Result<Self, CaptureError> {
+    fn new(capture: &Capture) -> Result<Self, CaptureError> {
         Ok(Self {
             failed: capture.meta.failed,
             png: capture.frame.to_png()?,
             thumbnail: capture.frame.scaled_to_width(FILMSTRIP_THUMB_WIDTH),
-            gif: capture.frame.scaled_to_width(GIF_WIDTH),
+            gif: Some(capture.frame.scaled_to_width(GIF_WIDTH)),
         })
     }
 }
 
+/// The GIF so far. A picture's delay is known only from the next one, so one is held back.
+#[derive(Debug, Default)]
+struct Gif {
+    stream: Option<GifStream>,
+    held: Option<(u32, Frame)>,
+    error: Option<CaptureError>,
+}
+
+impl Gif {
+    fn push(&mut self, frame: u32, picture: Frame) {
+        if let Some((before, held)) = self.held.replace((frame, picture)) {
+            self.encode(held, delay_ms(before, Some(frame)));
+        }
+    }
+
+    fn encode(&mut self, picture: Frame, delay: u32) {
+        if self.error.is_some() {
+            return;
+        }
+        let stream = self.stream.take().map_or_else(GifStream::new, Ok);
+        match stream.and_then(|mut stream| stream.push(picture, delay).map(|()| stream)) {
+            Ok(stream) => self.stream = Some(stream),
+            Err(error) => self.error = Some(error),
+        }
+    }
+
+    fn finish(mut self) -> Result<Option<Vec<u8>>, CaptureError> {
+        if let Some((frame, picture)) = self.held.take() {
+            self.encode(picture, delay_ms(frame, None));
+        }
+        match self.error {
+            Some(error) => Err(error),
+            None => Ok(self.stream.map(GifStream::finish)),
+        }
+    }
+}
+
 /// A scenario's pictures by frame number.
-pub(crate) type Reel = BTreeMap<u32, Result<Reduced, CaptureError>>;
+#[derive(Debug, Default)]
+pub(crate) struct Reel {
+    pictures: BTreeMap<u32, Result<Reduced, CaptureError>>,
+    gif: Gif,
+    encoded_to: Option<u32>,
+    /// A picture came for a place the GIF is already past.
+    stale: bool,
+}
+
+impl Reel {
+    pub(crate) fn insert(&mut self, capture: &Capture) {
+        let frame = capture.meta.frame;
+        self.stale |= self.encoded_to.is_some_and(|encoded| frame <= encoded);
+        self.pictures.insert(frame, Reduced::new(capture));
+    }
+
+    /// Adds to the GIF the pictures before `awaited`, the first one still to come.
+    pub(crate) fn encode_before(&mut self, awaited: Option<u32>) {
+        if self.stale {
+            return;
+        }
+        let from = self.encoded_to.map_or(0, |frame| frame.saturating_add(1));
+        for (&frame, reduced) in self.pictures.range_mut(from..) {
+            if awaited.is_some_and(|awaited| frame >= awaited) {
+                break;
+            }
+            let Ok(reduced) = reduced else {
+                break;
+            };
+            if let Some(picture) = reduced.gif.take() {
+                self.gif.push(frame, picture);
+            }
+            self.encoded_to = Some(frame);
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.pictures.len()
+    }
+}
 
 pub(crate) fn write_scenario(
     folder: &Path,
@@ -64,17 +141,32 @@ pub(crate) fn write_scenario(
     recording: &ScenarioRecording,
 ) -> Result<(), RecordError> {
     create_dir(folder)?;
-    let mut frames = Vec::with_capacity(reel.len());
-    let mut cells = Vec::with_capacity(reel.len());
-    let mut pictures = Vec::with_capacity(reel.len());
-    for (frame, reduced) in reel {
+    let Reel {
+        pictures,
+        mut gif,
+        stale,
+        ..
+    } = reel;
+    if stale {
+        gif = Gif::default();
+    }
+    let mut frames = Vec::with_capacity(pictures.len());
+    let mut cells = Vec::with_capacity(pictures.len());
+    for (frame, reduced) in pictures {
         let Reduced {
             failed,
             png,
             thumbnail,
-            gif,
+            gif: mut small,
         } = reduced?;
         write_file(&folder.join(picture_file(frame)), &png)?;
+        // The GIF starts over, and the pictures already in it are only here as PNGs.
+        if stale && small.is_none() {
+            small = Some(Frame::from_png(&png)?.scaled_to_width(GIF_WIDTH));
+        }
+        if let Some(small) = small {
+            gif.push(frame, small);
+        }
         let mark = if frame == 0 {
             Mark::Neutral
         } else if failed {
@@ -87,21 +179,14 @@ pub(crate) fn write_scenario(
             mark,
             number: frame,
         });
-        pictures.push(gif);
         frames.push(frame);
     }
     if let Some(strip) = filmstrip(&cells, FILMSTRIP_COLUMNS) {
         write_file(&folder.join(FILMSTRIP_FILE), &strip.to_png()?)?;
     }
     drop(cells);
-    if !pictures.is_empty() {
-        let next = frames.iter().skip(1).copied().map(Some).chain([None]);
-        let delays = frames
-            .iter()
-            .zip(next)
-            .map(|(&frame, next)| delay_ms(frame, next));
-        let gif_frames = pictures.into_iter().zip(delays);
-        write_file(&folder.join(GIF_FILE), &encode_gif(gif_frames)?)?;
+    if let Some(bytes) = gif.finish()? {
+        write_file(&folder.join(GIF_FILE), &bytes)?;
     }
     if let Some(report) = recording.report() {
         copy_snapshots(folder, &report.screenshots)?;
@@ -659,6 +744,7 @@ pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::capture::encode_gif;
     use crate::{CaptureMeta, ScenarioError, Step};
     use bevy::prelude::{Reflect, ReflectResource, Resource};
 
@@ -1063,6 +1149,68 @@ mod tests {
         }
     }
 
+    fn capture(frame: u32, shade: u8) -> Capture {
+        Capture {
+            meta: CaptureMeta {
+                frame,
+                failed: false,
+            },
+            frame: Frame::filled(800, 10, [shade, 0, 0, 255]),
+        }
+    }
+
+    /// The GIF of pictures in frame order, encoded all at once.
+    fn gif_of(taken: &[Capture]) -> Result<Vec<u8>, CaptureError> {
+        let next = taken.iter().skip(1).map(|capture| Some(capture.meta.frame));
+        encode_gif(taken.iter().zip(next.chain([None])).map(|(capture, next)| {
+            (
+                capture.frame.scaled_to_width(GIF_WIDTH),
+                delay_ms(capture.meta.frame, next),
+            )
+        }))
+    }
+
+    fn written_gif(reel: Reel, name: &str) -> Result<Vec<u8>, Box<dyn core::error::Error>> {
+        let folder = std::env::temp_dir().join(format!("rin-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        write_scenario(&folder, reel, &traced_failure())?;
+        let gif = fs::read(folder.join(GIF_FILE))?;
+        fs::remove_dir_all(&folder)?;
+        Ok(gif)
+    }
+
+    #[test]
+    fn a_picture_is_put_in_the_gif_once_no_earlier_one_is_awaited()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let taken = [capture(0, 10), capture(6, 90), capture(36, 180)];
+        let mut reel = Reel::default();
+        reel.insert(&taken[0]);
+        reel.insert(&taken[2]);
+        reel.encode_before(Some(6));
+        assert_eq!(reel.encoded_to, Some(0), "frame 36 waits for frame 6");
+        reel.insert(&taken[1]);
+        reel.encode_before(None);
+        assert_eq!(reel.encoded_to, Some(36));
+        assert!(!reel.stale);
+        assert_eq!(written_gif(reel, "streamed")?, gif_of(&taken)?);
+        Ok(())
+    }
+
+    #[test]
+    fn a_picture_for_an_encoded_place_still_gets_into_the_gif()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let taken = [capture(0, 10), capture(6, 90), capture(36, 180)];
+        let mut reel = Reel::default();
+        reel.insert(&capture(0, 250));
+        reel.insert(&taken[2]);
+        reel.encode_before(None);
+        reel.insert(&taken[1]);
+        reel.insert(&taken[0]);
+        reel.encode_before(None);
+        assert_eq!(written_gif(reel, "stale")?, gif_of(&taken)?);
+        Ok(())
+    }
+
     #[test]
     fn a_scenario_folder_holds_the_pictures_filmstrip_gif_and_trace()
     -> Result<(), Box<dyn core::error::Error>> {
@@ -1077,11 +1225,10 @@ mod tests {
             meta: CaptureMeta { frame, failed },
             frame: Frame::filled(800, 10, color),
         });
-        let reel = taken
-            .iter()
-            .rev()
-            .map(|capture| (capture.meta.frame, Reduced::new(capture)))
-            .collect();
+        let mut reel = Reel::default();
+        for capture in taken.iter().rev() {
+            reel.insert(capture);
+        }
         let recording = traced_failure();
 
         write_scenario(&folder, reel, &recording)?;
@@ -1102,11 +1249,11 @@ mod tests {
             .collect();
         let strip = filmstrip(&cells, FILMSTRIP_COLUMNS).ok_or("no filmstrip")?;
         assert_eq!(fs::read(folder.join(FILMSTRIP_FILE))?, strip.to_png()?);
-        let small = taken
-            .iter()
-            .map(|capture| capture.frame.scaled_to_width(GIF_WIDTH));
-        let gif = encode_gif(small.zip([100, 500, LAST_FRAME_MS]))?;
-        assert_eq!(fs::read(folder.join(GIF_FILE))?, gif, "in frame order");
+        assert_eq!(
+            fs::read(folder.join(GIF_FILE))?,
+            gif_of(&taken)?,
+            "in frame order"
+        );
         let trace = recording.trace().ok_or("no trace")?;
         let html = fs::read_to_string(folder.join(TRACE_FILE))?;
         assert_eq!(html, trace_html(&recording, trace, &[0, 6, 36]));
