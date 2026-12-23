@@ -53,3 +53,17 @@ the tooling modules fit together is in
 | `scene_file` | Loads a saved world, for `save` and file setups (`SaveError`). | `scene_file.rs` |
 | `save` | Saves a checkpoint as a setup other scenarios load. | `save.rs` |
 | `gallery` | The window that plays, records and edits scenarios (feature `gallery`). | `gallery/` |
+| `gallery::ui` | The Scenarios window, its status line and labels. | `gallery/ui.rs`, `gallery/ui/` |
+| `gallery::ui::window` | The window, its camera, root and place on the screen. | `gallery/ui/window.rs` |
+| `gallery::ui::widgets` | The look of the panels and the parts they are built from. | `gallery/ui/widgets.rs` |
+| `gallery::ui::controls` | The buttons: their words, actions and shades. | `gallery/ui/controls.rs` |
+| `gallery::ui::catalog` | The scenario list and which entries show. | `gallery/ui/catalog.rs` |
+| `gallery::ui::layout` | The catalog and details panels: room and scrolling. | `gallery/ui/layout.rs` |
+| `gallery::ui::details` | The details panel: the Scenario tab and the checklist. | `gallery/ui/details.rs` |
+| `gallery::ui::trace` | The Trace tab. | `gallery/ui/trace.rs` |
+| `gallery::ui::pick` | The pick panel. | `gallery/ui/pick.rs` |
+| `gallery::control` | Applies the requests and runs the frame loop. | `gallery/control.rs`, `gallery/control/` |
+| `gallery::control::playback` | Selects, plays, steps, jumps and hands the app to the user. | `gallery/control/playback.rs` |
+| `gallery::control::recording` | Starts and stops a recording and its suggested checks. | `gallery/control/recording.rs` |
+| `gallery::control::pick` | Pick mode and placing a picked check. | `gallery/control/pick.rs` |
+| `gallery::control::run_all` | Plays every entry once and ends the app. | `gallery/control/run_all.rs` |
