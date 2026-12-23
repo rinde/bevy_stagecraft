@@ -1,15 +1,15 @@
 //! Draw filmstrip marks and digits from shapes; do not add a font rasterizer.
 
-use alloc::vec::Vec;
-use core::fmt;
-use std::io::Cursor;
+use alloc::{rc::Rc, vec::Vec};
+use core::{cell::RefCell, fmt};
+use std::io::{self, Write};
 
 use bevy::{
     image::{Image, TextureFormatPixelInfo},
     render::render_resource::TextureFormat,
 };
 use image::{
-    ColorType, Delay, ImageEncoder, RgbaImage,
+    ColorType, Delay, ImageEncoder, ImageFormat, RgbaImage,
     codecs::{
         gif::{GifEncoder, Repeat},
         png::PngEncoder,
@@ -200,6 +200,14 @@ impl Frame {
         }
     }
 
+    pub(crate) fn from_png(png: &[u8]) -> Result<Self, CaptureError> {
+        let image = image::load_from_memory_with_format(png, ImageFormat::Png)
+            .map_err(|error| CaptureError::Encode(error.to_string()))?
+            .into_rgba8();
+        let (width, height) = image.dimensions();
+        Self::new(width, height, image.into_raw()).ok_or(CaptureError::BadSize)
+    }
+
     /// Returns the frame unchanged if it is not wider than `width`.
     #[must_use]
     pub fn scaled_to_width(&self, width: u32) -> Self {
@@ -257,26 +265,68 @@ impl Frame {
 ///
 /// Fails if a frame does not fit the first one's size, or the encoder fails.
 pub fn encode_gif(frames: impl IntoIterator<Item = (Frame, u32)>) -> Result<Vec<u8>, CaptureError> {
-    let mut bytes = Vec::new();
-    {
-        let mut encoder = GifEncoder::new_with_speed(Cursor::new(&mut bytes), GIF_SPEED);
+    let mut stream = GifStream::new()?;
+    for (frame, delay_ms) in frames {
+        stream.push(frame, delay_ms)?;
+    }
+    Ok(stream.finish())
+}
+
+/// The encoder cannot give its writer back.
+#[derive(Debug, Clone, Default)]
+struct SharedBytes(Rc<RefCell<Vec<u8>>>);
+
+impl Write for SharedBytes {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(buffer);
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// [`encode_gif`] a frame at a time.
+pub(crate) struct GifStream {
+    encoder: GifEncoder<SharedBytes>,
+    bytes: SharedBytes,
+}
+
+impl fmt::Debug for GifStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GifStream").finish_non_exhaustive()
+    }
+}
+
+impl GifStream {
+    pub(crate) fn new() -> Result<Self, CaptureError> {
+        let bytes = SharedBytes::default();
+        let mut encoder = GifEncoder::new_with_speed(bytes.clone(), GIF_SPEED);
         encoder
             .set_repeat(Repeat::Infinite)
             .map_err(|error| CaptureError::Encode(error.to_string()))?;
-        for (frame, delay_ms) in frames {
-            let image = RgbaImage::from_raw(frame.width, frame.height, frame.rgba)
-                .ok_or(CaptureError::BadSize)?;
-            encoder
-                .encode_frame(image::Frame::from_parts(
-                    image,
-                    0,
-                    0,
-                    Delay::from_numer_denom_ms(delay_ms, 1),
-                ))
-                .map_err(|error| CaptureError::Encode(error.to_string()))?;
-        }
+        Ok(Self { encoder, bytes })
     }
-    Ok(bytes)
+
+    pub(crate) fn push(&mut self, frame: Frame, delay_ms: u32) -> Result<(), CaptureError> {
+        let image = RgbaImage::from_raw(frame.width, frame.height, frame.rgba)
+            .ok_or(CaptureError::BadSize)?;
+        self.encoder
+            .encode_frame(image::Frame::from_parts(
+                image,
+                0,
+                0,
+                Delay::from_numer_denom_ms(delay_ms, 1),
+            ))
+            .map_err(|error| CaptureError::Encode(error.to_string()))
+    }
+
+    pub(crate) fn finish(self) -> Vec<u8> {
+        // Dropping the encoder writes the trailer.
+        drop(self.encoder);
+        self.bytes.0.take()
+    }
 }
 
 /// `1` (best) to `30` (fastest).
@@ -414,6 +464,8 @@ mod tests {
         asset::RenderAssetUsages,
         render::render_resource::{Extent3d, TextureDimension},
     };
+    use std::io::Cursor;
+
     use image::{AnimationDecoder, codecs::gif::GifDecoder};
 
     use super::*;
