@@ -63,6 +63,14 @@ frame and release them on the next, so the app sees them held: a system that
 asks for Control held and S just pressed sees it, and a text field deletes a
 word on Control+Backspace. A `Tap` takes two frames.
 
+`Tap`, `Key` and `KeyUp` send the logical key of a US keyboard: letters, digits
+and punctuation of the main block arrive as `Key::Character`, shifted while
+Shift is held (`A`, `!`). They carry no text, so they type nothing; that is
+what `Type` is for. A text field selects all, copies, cuts and pastes on
+Control with A, C, X and V, but on macOS Bevy uses Cmd (`Super`) instead. In an
+app with Bevy's `system_clipboard` feature, copy, cut and paste use the real
+clipboard during a test.
+
 ## Several pointer moves in one frame
 
 A real mouse can report several moves before the app reads them. A handler
