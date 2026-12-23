@@ -25,7 +25,10 @@ use bevy::{
 
 use super::{
     Checkpoint, CheckpointTaken, RecordedEvent, RecordedKind, SavedSession, SessionConfig,
-    SessionError, primary_window, read_log, saved::with_checks, setup_files::SetupFiles, target,
+    SessionError, primary_window, read_log,
+    saved::{file_text, with_checks},
+    setup_files::SetupFiles,
+    target,
 };
 use crate::{
     check::Check,
@@ -624,8 +627,10 @@ impl SessionRecorder {
             expect: candidates.clone(),
         };
         let path = config.dir.join(format!("{}.ron", active.stem));
+        let written = file_text(&script).ok();
         let saved = SavedSession {
             path,
+            written,
             script,
             candidates,
             checkpoints,

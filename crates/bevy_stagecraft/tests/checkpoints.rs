@@ -21,7 +21,7 @@ use bevy::{
 };
 use bevy_stagecraft::{
     Check, CheckKind, CursorOverlayPlugin, HeadlessPlugins, Registry, SavedSession, Scenario,
-    Script, SessionHooks, SessionPlugin, Step, flatten,
+    Script, SessionError, SessionHooks, SessionPlugin, Step, flatten,
     overlay::{
         CHECKPOINT_CAPTION_FRAMES, CHECKPOINT_FLASH_FRAMES, OverlayCaptionStrip,
         OverlayCheckpointFlash, OverlayCheckpointText, naming_text,
@@ -745,6 +745,29 @@ fn saving_the_checks_again_keeps_the_groups() {
     );
     let report = play_file(&saved.path, spawn_ui, bare_app());
     assert!(report.passed(), "{:#?}", report.failures());
+}
+
+#[test]
+fn saving_the_checks_leaves_an_edited_file_until_it_is_restored() {
+    let (mut saved, _) = record_with_two_checkpoints("checkpoints-edited");
+    let original = fs::read_to_string(&saved.path).expect("the file");
+    let edited = format!("{original}// mine\n");
+    fs::write(&saved.path, &edited).expect("edited");
+
+    let refused = saved.save_checks(&[], Vec::new());
+    assert!(
+        matches!(&refused, Err(SessionError::Edited { path }) if *path == saved.path),
+        "{refused:?}"
+    );
+    assert!(saved.save_expect(Vec::new()).is_err());
+    assert_eq!(fs::read_to_string(&saved.path).expect("the file"), edited);
+
+    fs::write(&saved.path, original).expect("restored");
+    saved.save_checks(&[], Vec::new()).expect("written again");
+
+    "renamed".clone_into(&mut saved.script.name);
+    saved.save().expect("saved");
+    saved.save_expect(Vec::new()).expect("its own write");
 }
 
 fn clicks_in(steps: &[Step]) -> usize {

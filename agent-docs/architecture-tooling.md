@@ -96,7 +96,8 @@ primary window's keyboard messages before `InputSystems` while recording
 (`SessionSystems::Checkpoint`), so the app never sees it.
 
 The gallery's **Record** button drives the session; its ticking of suggested
-checks rewrites the file through `SavedSession::save_checks` and `save_expect`.
+checks rewrites the file through `SavedSession::save_checks` and `save_expect`,
+which leave a file alone that was edited since it was written.
 A session whose file cannot be written stays in `SessionRecorder` for **Retry save**.
 The files its setup capture wrote are held with it (`session/setup_files.rs`).
 Pick mode adds a check chosen by hand with `session::add_check`. `save`
