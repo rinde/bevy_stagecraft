@@ -745,6 +745,7 @@ pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
 mod tests {
     use super::*;
     use crate::capture::encode_gif;
+    use crate::test_dir::TestDir;
     use crate::{CaptureMeta, ScenarioError, Step};
     use bevy::prelude::{Reflect, ReflectResource, Resource};
 
@@ -771,9 +772,8 @@ mod tests {
     #[test]
     fn snapshot_links_point_at_the_copied_files_whatever_the_name()
     -> Result<(), Box<dyn core::error::Error>> {
-        let root = std::env::temp_dir().join(format!("rin-links-{}", std::process::id()));
+        let root = TestDir::new("index-links");
         let source = root.join("baselines");
-        let _ = fs::remove_dir_all(&root);
         create_dir(&source)?;
         let names = [
             "menu#open",
@@ -817,7 +817,6 @@ mod tests {
             });
             assert!(found, "no link for {name:?} in {hrefs:?}");
         }
-        let _ = fs::remove_dir_all(&root);
         Ok(())
     }
 
@@ -1171,12 +1170,9 @@ mod tests {
     }
 
     fn written_gif(reel: Reel, name: &str) -> Result<Vec<u8>, Box<dyn core::error::Error>> {
-        let folder = std::env::temp_dir().join(format!("rin-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
+        let folder = TestDir::new(&format!("index-{name}"));
         write_scenario(&folder, reel, &traced_failure())?;
-        let gif = fs::read(folder.join(GIF_FILE))?;
-        fs::remove_dir_all(&folder)?;
-        Ok(gif)
+        Ok(fs::read(folder.join(GIF_FILE))?)
     }
 
     #[test]
@@ -1214,8 +1210,7 @@ mod tests {
     #[test]
     fn a_scenario_folder_holds_the_pictures_filmstrip_gif_and_trace()
     -> Result<(), Box<dyn core::error::Error>> {
-        let folder = std::env::temp_dir().join(format!("rin-reel-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
+        let folder = TestDir::new("index-reel");
         let taken = [
             (0, false, [200, 0, 0, 255]),
             (6, false, [0, 200, 0, 255]),
@@ -1258,7 +1253,6 @@ mod tests {
         let html = fs::read_to_string(folder.join(TRACE_FILE))?;
         assert_eq!(html, trace_html(&recording, trace, &[0, 6, 36]));
         assert!(html.contains("<img src=\"frame-"), "{html}");
-        fs::remove_dir_all(&folder)?;
         Ok(())
     }
 
