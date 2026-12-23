@@ -33,7 +33,7 @@ use bevy::{
 
 use super::{
     Gallery, GalleryAction, GalleryEntry, GalleryState, Speed,
-    input::{ScenariosScroll, scenarios_pointer},
+    input::{self, ScenariosScroll, scenarios_pointer},
     pick::spelled,
     state::{GalleryPhase, GalleryTab, NoisePreset, ScenarioResult, Suggestions, TraceWorld},
 };
@@ -534,6 +534,7 @@ pub(super) fn spawn_window(
             },
             BackgroundColor(BACKGROUND),
         ))
+        .observe(input::keep_app_focus)
         .with_children(|root| {
             label(root, "Scenarios", TEXT);
             if recording_only {

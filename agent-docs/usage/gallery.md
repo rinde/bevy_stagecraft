@@ -93,7 +93,9 @@ Bevy's own mouse picking is off, and the script's cursor position is put on the
 window for each update and the real one put back afterwards (so the operating
 system's pointer is never moved; an app reading `Window::cursor_position` in
 `First` or `Last` sees the real one). The Scenarios window keeps working: its
-mouse drives a pointer of its own. The app's clock follows the script, as in the other runners: each script frame
+mouse drives a pointer of its own. A click in it leaves the app's keyboard focus and
+focus ring (`InputFocusVisible`) as they were.
+The app's clock follows the script, as in the other runners: each script frame
 an update plays moves it 1/60 s, so a paused script stops the app's time,
 timers and animations.
 
