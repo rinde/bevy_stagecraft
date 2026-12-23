@@ -21,6 +21,7 @@ use bevy_stagecraft::{
     AppCheck, AppTarget, Check, CheckResult, CheckpointTaken, HeadlessPlugins, Probe,
     ReflectAppCheck, ReflectAppTarget, ResolvedTarget, Scenario, ScenarioPlayer,
     ScenarioPlayerPlugin, Step, SyntheticInput, Target, TargetDescriptions, describe_step,
+    last_pointer_target,
     overlay::{
         CursorOverlayPlugin, OverlayCamera, OverlayCaptionStrip, OverlayChecksText, OverlayCursor,
         OverlayFinger, OverlayHeld, OverlayPickTagText, OverlayRing, OverlayRoot, OverlayStepText,
@@ -228,18 +229,35 @@ fn the_caption_strip_names_the_step_and_marks_each_check() {
 fn steps_read_in_words() {
     let words = TargetDescriptions::default();
     let glide = Step::glide(Target::screen(Vec2::new(5.0, 0.0)), 10);
-    assert_eq!(describe_step(&glide, &[], &words), "Glide to (5, 0)");
+    assert_eq!(describe_step(&glide, None, &words), "Glide to (5, 0)");
     let tap = Step::tap(KeyCode::Equal);
-    assert_eq!(describe_step(&tap, &[], &words), "Tap =");
+    assert_eq!(describe_step(&tap, None, &words), "Tap =");
     let burst = Step::move_burst([Vec2::new(1.0, 2.0), Vec2::new(3.0, 4.0)]);
     assert_eq!(
-        describe_step(&burst, &[], &words),
+        describe_step(&burst, None, &words),
         "Move burst of 2 positions"
     );
-    let before = [Step::move_to(Target::text("Rail"))];
     assert_eq!(
-        describe_step(&Step::click(), &before, &words),
+        describe_step(&Step::click(), Some(&Target::text("Rail")), &words),
         "Click: Rail"
+    );
+}
+
+#[test]
+fn a_click_after_a_move_burst_names_where_the_burst_ended() {
+    let steps = [
+        Step::move_to(Target::text("Rail")),
+        Step::move_burst([Vec2::new(1.0, 2.0), Vec2::new(3.0, 4.0)]),
+        Step::move_burst([]),
+    ];
+    let last = last_pointer_target(&steps);
+    assert_eq!(
+        describe_step(
+            &Step::click(),
+            last.as_deref(),
+            &TargetDescriptions::default()
+        ),
+        "Click: (3, 4)"
     );
 }
 
@@ -259,7 +277,7 @@ impl AppTarget for LatticeTarget {
 fn an_apps_target_reads_as_its_ron_unless_the_app_words_it() {
     let step = Step::glide(Target::app(LatticeTarget::Point(3, 4)), 5);
     assert_eq!(
-        describe_step(&step, &[], &TargetDescriptions::default()),
+        describe_step(&step, None, &TargetDescriptions::default()),
         "Glide to Point(3,4)"
     );
     let mut words = TargetDescriptions::default();
@@ -271,11 +289,22 @@ fn an_apps_target_reads_as_its_ron_unless_the_app_words_it() {
         _ => None,
     });
     assert_eq!(
-        describe_step(&step, &[], &words),
+        describe_step(&step, None, &words),
         "Glide to lattice point 3, 4"
     );
     let other = Step::glide(Target::text("Rail"), 5);
-    assert_eq!(describe_step(&other, &[], &words), "Glide to Rail");
+    assert_eq!(describe_step(&other, None, &words), "Glide to Rail");
+    let point = || Target::app(LatticeTarget::Point(3, 4));
+    let nth = Step::glide(Target::Nth(1, Box::new(point())), 5);
+    assert_eq!(
+        describe_step(&nth, None, &words),
+        "Glide to lattice point 3, 4 #1"
+    );
+    let within = Target::Within(Box::new(Target::text("Rail")), Box::new(point()));
+    assert_eq!(
+        describe_step(&Step::glide(within, 5), None, &words),
+        "Glide to lattice point 3, 4"
+    );
 }
 
 #[test]

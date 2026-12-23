@@ -48,7 +48,7 @@ use crate::{
     headless::{DEFAULT_SCALE_FACTOR, DEFAULT_WINDOW_SIZE, HeadlessPlugins, RenderCameraSupport},
     index,
     input::SyntheticInput,
-    overlay::{CursorOverlayPlugin, OverlayRoot, TargetDescriptions, current_step_text},
+    overlay::{CursorOverlayPlugin, OverlayRoot},
     player::{
         Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, ScenarioStatus,
         ScenarioSystems, catch_panics, fail_with_panics, sync_error_handler, with_panics,
@@ -56,6 +56,7 @@ use crate::{
     scenario::Scenario,
     trace::ScenarioTrace,
     variant::Variant,
+    wording::{TargetDescriptions, current_step_text},
 };
 
 pub const DEFAULT_EVERY: u32 = 10;

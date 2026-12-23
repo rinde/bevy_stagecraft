@@ -39,12 +39,13 @@ use super::{
 };
 use crate::{
     check::{Check, pick::Picked, suggest::SnapshotChange},
-    overlay::{OverlayTheme, TargetDescriptions, describe_step},
+    overlay::OverlayTheme,
     player::{CheckKind, CheckRecord, Outcome, ScenarioPlayer, ScenarioReport, ScenarioStatus},
-    scenario::{Scenario, Step, flatten, with_group_path},
+    scenario::{Scenario, Step, flatten},
     session::SessionRecorder,
     targets::NotUnderTest,
     trace::{ScenarioTrace, StepView, TargetTrace, TraceCaptured, TraceCheck, step_title},
+    wording::{TargetDescriptions, step_line},
 };
 
 pub const SCENARIOS_WINDOW_SIZE: (u32, u32) = (460, 800);
@@ -1594,18 +1595,21 @@ fn step_lines(
     descriptions: &TargetDescriptions,
 ) -> Vec<String> {
     let flat = flatten(scenario.script());
-    let steps: Vec<Step> = flat.iter().map(|flat| flat.step.clone()).collect();
     flat.iter()
         .enumerate()
-        .map(|(index, flat)| {
+        .map(|(index, step)| {
             let outcome = report
                 .steps
                 .get(index)
                 .map_or(&Outcome::Skipped, |record| &record.outcome);
             let (mark, _) = outcome_mark(outcome, theme);
-            let words = describe_step(flat.step, steps.get(..index).unwrap_or(&[]), descriptions);
-            let group: Vec<String> = flat.group.iter().map(|name| (*name).to_owned()).collect();
-            let title = with_group_path(&group, &format!("{}. {words}", index + 1));
+            let earlier = flat
+                .get(..index)
+                .into_iter()
+                .flatten()
+                .map(|earlier| earlier.step);
+            let group: Vec<String> = step.group.iter().map(|name| (*name).to_owned()).collect();
+            let title = step_line(step.step, earlier, &group, Some(index + 1), descriptions);
             format!("{mark} {title}")
         })
         .collect()

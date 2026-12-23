@@ -1,7 +1,6 @@
 //! Screen-space UI with [`Pickable::IGNORE`], so it never takes a picking hit.
 
-use alloc::{collections::VecDeque, sync::Arc};
-use core::fmt;
+use alloc::collections::VecDeque;
 
 use bevy::{
     app::{App, Plugin, Update},
@@ -19,7 +18,7 @@ use bevy::{
         system::{Commands, Local, Query, Res, ResMut},
     },
     image::Image,
-    input::{ButtonInput, keyboard::KeyCode, mouse::MouseButton, touch::Touches},
+    input::{ButtonInput, mouse::MouseButton, touch::Touches},
     math::Vec2,
     picking::Pickable,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
@@ -35,9 +34,9 @@ use bevy::{
 
 use crate::{
     player::{CheckRecord, Outcome, ScenarioReport},
-    scenario::{Modifiers, Step, flatten, with_group_path},
     session::{CheckpointTaken, SessionRecorder},
-    targets::{NotUnderTest, Target},
+    targets::NotUnderTest,
+    wording::{TargetDescriptions, current_step_text},
 };
 
 pub const CURSOR_WIDTH: u32 = 12;
@@ -129,203 +128,6 @@ impl Default for OverlayTheme {
             skipped_mark: SKIPPED_MARK.into(),
         }
     }
-}
-
-type DescribeFn = dyn Fn(&Target) -> Option<String> + Send + Sync;
-
-#[derive(Resource, Default, Clone)]
-pub struct TargetDescriptions {
-    /// The first to answer wins.
-    describers: Vec<Arc<DescribeFn>>,
-}
-
-impl fmt::Debug for TargetDescriptions {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TargetDescriptions")
-            .field("describers", &self.describers.len())
-            .finish()
-    }
-}
-
-impl TargetDescriptions {
-    pub fn add(
-        &mut self,
-        describer: impl Fn(&Target) -> Option<String> + Send + Sync + 'static,
-    ) -> &mut Self {
-        self.describers.push(Arc::new(describer));
-        self
-    }
-
-    #[must_use]
-    pub fn describe(&self, target: &Target) -> String {
-        self.describers
-            .iter()
-            .find_map(|describer| describer(target))
-            .unwrap_or_else(|| describe_target(target))
-    }
-}
-
-#[must_use]
-pub fn describe_target(target: &Target) -> String {
-    match target {
-        Target::Screen(position) => format!("({}, {})", position.x, position.y),
-        Target::Text(text) => text.clone(),
-        Target::World(position) => format!("({}, {}, {})", position.x, position.y, position.z),
-        Target::App(value) => value.to_string(),
-        Target::Component(name) | Target::Name(name) => name.clone(),
-        Target::Role {
-            label: Some(label), ..
-        } => label.clone(),
-        Target::Role { role, label: None } => format!("{role:?}"),
-        Target::Within(_, inner) => describe_target(inner),
-        Target::Nth(index, inner) => format!("{} #{index}", describe_target(inner)),
-    }
-}
-
-fn key_label(key: KeyCode) -> String {
-    match key {
-        KeyCode::Equal => "=".into(),
-        KeyCode::Minus => "-".into(),
-        KeyCode::Space => "Space".into(),
-        KeyCode::Comma => ",".into(),
-        KeyCode::Period => ".".into(),
-        KeyCode::Slash => "/".into(),
-        other => {
-            let name = format!("{other:?}");
-            name.strip_prefix("Key")
-                .or_else(|| name.strip_prefix("Digit"))
-                .unwrap_or(&name)
-                .to_owned()
-        }
-    }
-}
-
-fn chord(key: KeyCode, modifiers: Modifiers) -> String {
-    let mut text = String::new();
-    for held in modifiers.keys() {
-        let name = format!("{held:?}");
-        let name = name
-            .strip_suffix("Left")
-            .or_else(|| name.strip_suffix("Right"))
-            .unwrap_or(&name);
-        text.push_str(name);
-        text.push('+');
-    }
-    text.push_str(&key_label(key));
-    text
-}
-
-const fn button_name(button: MouseButton) -> &'static str {
-    match button {
-        MouseButton::Left => "Click",
-        MouseButton::Right => "Right-click",
-        MouseButton::Middle => "Middle-click",
-        MouseButton::Back | MouseButton::Forward | MouseButton::Other(_) => "Click button",
-    }
-}
-
-fn finger_suffix(finger: u8) -> String {
-    if finger == 0 {
-        String::new()
-    } else {
-        format!(" (finger {finger})")
-    }
-}
-
-fn last_target(steps: &[Step]) -> Option<&Target> {
-    steps.iter().rev().find_map(|step| match step.inner() {
-        Step::MoveTo(target)
-        | Step::Glide { target, .. }
-        | Step::Type {
-            into: Some(target), ..
-        }
-        | Step::Drag { to: target, .. } => Some(target),
-        _ => None,
-    })
-}
-
-/// `before` is every step that ran earlier, oldest first; it tells a click where
-/// it landed.
-#[must_use]
-pub fn describe_step(step: &Step, before: &[Step], descriptions: &TargetDescriptions) -> String {
-    let with_target = |verb: &str| {
-        last_target(before).map_or_else(
-            || verb.to_owned(),
-            |target| format!("{verb}: {}", descriptions.describe(target)),
-        )
-    };
-    match step {
-        Step::MoveTo(target) => format!("Move to {}", descriptions.describe(target)),
-        Step::Glide { target, .. } => format!("Glide to {}", descriptions.describe(target)),
-        Step::Press(_) => with_target("Press"),
-        Step::Release(_) => with_target("Release"),
-        Step::Click(button) => with_target(button_name(*button)),
-        Step::Drag { from, to, .. } => format!(
-            "Drag {} to {}",
-            descriptions.describe(from),
-            descriptions.describe(to)
-        ),
-        Step::TouchDown { at, finger } => format!(
-            "Touch down on {}{}",
-            descriptions.describe(at),
-            finger_suffix(*finger)
-        ),
-        Step::TouchMove { to, finger } => format!(
-            "Touch move to {}{}",
-            descriptions.describe(to),
-            finger_suffix(*finger)
-        ),
-        Step::TouchUp { finger } => format!("Touch up{}", finger_suffix(*finger)),
-        Step::TouchCancel { finger } => format!("Touch cancel{}", finger_suffix(*finger)),
-        Step::TouchTap(target) => format!("Tap {}", descriptions.describe(target)),
-        Step::TouchDrag { from, to, .. } => format!(
-            "Touch drag {} to {}",
-            descriptions.describe(from),
-            descriptions.describe(to)
-        ),
-        Step::Wheel { x, y } => format!("Scroll ({x}, {y})"),
-        Step::MoveBurst(positions) => format!("Move burst of {} positions", positions.len()),
-        Step::Key { key, modifiers } => format!("Hold {}", chord(*key, *modifiers)),
-        Step::KeyUp { key, modifiers } => format!("Release {}", chord(*key, *modifiers)),
-        Step::Tap { key, modifiers } => format!("Tap {}", chord(*key, *modifiers)),
-        Step::Type { text, into: None } => format!("Type {text:?}"),
-        Step::Type {
-            text,
-            into: Some(target),
-        } => format!("Type {text:?} into {}", descriptions.describe(target)),
-        Step::Wait(frames) => format!("Wait {frames} frames"),
-        Step::Check(check) => format!("Check: {check}"),
-        Step::Capture { name, value } => format!("Capture {name:?}: {value}"),
-        Step::Caption(text) => text.clone(),
-        Step::Timeout(frames, inner) => format!(
-            "{} (waits up to {frames} frames)",
-            describe_step(inner, before, descriptions)
-        ),
-        Step::Force(inner) => format!("{} (forced)", describe_step(inner, before, descriptions)),
-        Step::Group { name, steps } => format!("{name} ({} steps)", flatten(steps).len()),
-    }
-}
-
-#[must_use]
-pub fn current_step_text(
-    report: &ScenarioReport,
-    descriptions: &TargetDescriptions,
-) -> Option<String> {
-    let index = report
-        .steps
-        .iter()
-        .rposition(|record| !matches!(record.outcome, Outcome::Skipped))?;
-    let record = report.steps.get(index)?;
-    let before: Vec<Step> = report
-        .steps
-        .iter()
-        .take(index)
-        .map(|record| record.step.clone())
-        .collect();
-    Some(with_group_path(
-        &record.group,
-        &describe_step(&record.step, &before, descriptions),
-    ))
 }
 
 #[must_use]
