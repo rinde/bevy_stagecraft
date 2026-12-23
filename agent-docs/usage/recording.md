@@ -107,7 +107,10 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   `Home [dark mode]` and `Home [dark-mode]`) would share a directory, so each
   directory records the exact scenario name that owns it in `.scenario` (commit
   it with the baselines). Another name finds it taken and its screenshot checks
-  are broken, naming both: rename one of them. Migration: baselines made before
+  are broken, naming both: rename one of them. A scenario renamed only in
+  capitals, spaces or punctuation is refused the same way, also when updating:
+  write its new name into that `.scenario` file, and its baselines are used as
+  they are. Migration: baselines made before
   this have no `.scenario` file; the first scenario to use the directory adopts
   it, so nothing moves, but if two scenarios were already sharing one, give them
   distinct names and move or regenerate the baselines
