@@ -935,14 +935,14 @@ fn a_straight_finger_drag_is_one_touch_drag() {
         vec![Step::touch_drag(
             at_point(0.0, 0.0),
             at_point(100.0, 40.0),
-            19
+            20
         )]
     );
 }
 
 #[test]
-fn a_very_short_straight_finger_drag_is_spelt_out_so_it_plays_no_longer_than_recorded() {
-    for held in 1_u32..=2 {
+fn a_straight_finger_drag_with_no_frame_to_move_in_is_spelt_out() {
+    for held in 0_u32..=1 {
         let events = [
             touch(10, 0, TouchPhase::Started, 0.0, 0.0, at_point(0.0, 0.0)),
             touch(
@@ -965,6 +965,23 @@ fn a_very_short_straight_finger_drag_is_spelt_out_so_it_plays_no_longer_than_rec
             "held {held} frames"
         );
     }
+}
+
+#[test]
+fn a_straight_finger_drag_lifting_two_frames_after_it_lands_moves_for_one() {
+    let events = [
+        touch(10, 0, TouchPhase::Started, 0.0, 0.0, at_point(0.0, 0.0)),
+        touch(12, 0, TouchPhase::Ended, 100.0, 40.0, at_point(100.0, 40.0)),
+    ];
+    let steps = without_waits(convert(&events));
+    assert_eq!(
+        steps,
+        vec![Step::touch_drag(
+            at_point(0.0, 0.0),
+            at_point(100.0, 40.0),
+            1
+        )]
+    );
 }
 
 #[test]
