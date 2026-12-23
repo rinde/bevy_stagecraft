@@ -21,7 +21,6 @@ use bevy::{
     time::TimeUpdateStrategy,
     ui::{ComputedNode, UiGlobalTransform, px},
     ui_widgets::{Activate, Button},
-    window::WindowEvent,
 };
 use bevy_stagecraft::{
     AppSetup, AppTarget, AppView, Check, HeadlessPlugins, ReflectAppSetup, ReflectAppTarget,
@@ -31,7 +30,7 @@ use bevy_stagecraft::{
     script::{Setup, View},
     session::{self, SessionConfig},
 };
-use common::{button_center, dir, primary, real_button, real_click, real_move};
+use common::{button_center, dir, primary, real_button, real_click, real_move, write_window_input};
 
 #[derive(Resource, Default, Reflect)]
 #[reflect(Resource)]
@@ -219,23 +218,12 @@ fn a_recorded_session_plays_back_to_the_same_end_state() {
 }
 
 fn real_drag(app: &mut App, from: Vec2, to: Vec2) {
-    let window = primary(app);
-    let button = |app: &mut App, state| {
-        let input = MouseButtonInput {
-            button: MouseButton::Left,
-            state,
-            window,
-        };
-        app.world_mut().write_message(WindowEvent::from(input));
-        app.world_mut().write_message(input);
-        app.update();
-    };
     real_move(app, from);
-    button(app, ButtonState::Pressed);
+    real_button(app, ButtonState::Pressed);
     for frame in 1..=10_u8 {
         real_move(app, from.lerp(to, f32::from(frame) / 10.0));
     }
-    button(app, ButtonState::Released);
+    real_button(app, ButtonState::Released);
 }
 
 #[test]
@@ -875,9 +863,7 @@ fn real_key(app: &mut App, key_code: KeyCode, logical_key: Key, state: ButtonSta
         repeat: false,
         window,
     };
-    app.world_mut()
-        .write_message(WindowEvent::from(input.clone()));
-    app.world_mut().write_message(input);
+    write_window_input(app, input);
     app.update();
 }
 
@@ -931,8 +917,7 @@ fn real_touch(app: &mut App, phase: TouchPhase, position: Vec2) {
         force: None,
         id: 7,
     };
-    app.world_mut().write_message(WindowEvent::from(input));
-    app.world_mut().write_message(input);
+    write_window_input(app, input);
     app.update();
 }
 

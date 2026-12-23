@@ -8,7 +8,11 @@
     reason = "each test target uses some of this, and may panic on a broken setup"
 )]
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs, io,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 use bevy::{
     ecs::{
@@ -16,6 +20,7 @@ use bevy::{
         schedule::{ScheduleLabel, SingleThreadedExecutor},
     },
     input::{ButtonState, mouse::MouseButtonInput},
+    log::{tracing, tracing_subscriber},
     prelude::*,
     ui::{ComputedNode, UiGlobalTransform, px},
     ui_widgets::{Activate, Button},
@@ -258,4 +263,29 @@ pub fn near(pixel: [u8; 4], wanted: [u8; 3]) -> bool {
         .iter()
         .zip(wanted)
         .all(|(have, want)| have.abs_diff(want) <= 6)
+}
+
+#[derive(Clone, Default)]
+struct Logged(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Logged {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().expect("the log").extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What this thread logs while `run` runs.
+pub fn logged_during(run: impl FnOnce()) -> String {
+    let logged = Logged::default();
+    let writer = logged.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, run);
+    String::from_utf8_lossy(&logged.0.lock().expect("the log")).into_owned()
 }

@@ -20,7 +20,7 @@ use bevy_stagecraft::{
     RecordedEvent, RecordedKind, Step, StepOptions, Target, TextMatch, WidgetRole, WorldSnapshot,
     app_check_forms, checks_that_hold, node_at, read_log, subject_of, target_alternatives,
 };
-use common::{Activations, center, spawn_ui, text_node};
+use common::{Activations, button_entity, center, spawn_ui, text_node};
 
 #[derive(Component, Reflect, Debug, Clone, Copy)]
 #[reflect(Component)]
@@ -89,18 +89,10 @@ fn form_app() -> App {
     app
 }
 
-fn button_with(app: &mut App, text: &str) -> Entity {
-    let label = text_node(app, text);
-    app.world()
-        .get::<ChildOf>(label)
-        .expect("a label sits in a button")
-        .parent()
-}
-
 #[test]
 fn the_node_under_a_position_is_the_apps_topmost_and_never_the_toolings() {
     let mut app = form_app();
-    let save = button_with(&mut app, "Save");
+    let save = button_entity(&mut app, "Save");
     let hit = node_at(app.world(), center(&app, save)).expect("something is there");
     assert!(
         hit == save || hit == text_node(&mut app, "Save"),
@@ -112,7 +104,7 @@ fn the_node_under_a_position_is_the_apps_topmost_and_never_the_toolings() {
         "the widget it belongs to"
     );
 
-    let pause = button_with(&mut app, "Pause");
+    let pause = button_entity(&mut app, "Pause");
     let under_tooling = node_at(app.world(), center(&app, pause)).expect("the app's node");
     assert_eq!(
         subject_of(app.world(), under_tooling),
@@ -125,7 +117,7 @@ fn the_node_under_a_position_is_the_apps_topmost_and_never_the_toolings() {
 #[test]
 fn role_and_label_come_before_a_unique_label_and_the_screen_position_is_last() {
     let mut app = form_app();
-    let save = button_with(&mut app, "Save");
+    let save = button_entity(&mut app, "Save");
     let targets = target_alternatives(app.world(), Some(save), None);
     assert_eq!(
         targets,
@@ -146,7 +138,7 @@ fn role_and_label_come_before_a_unique_label_and_the_screen_position_is_last() {
 #[test]
 fn picking_a_disabled_button_offers_disabled_through_its_label() {
     let mut app = form_app();
-    let save = button_with(&mut app, "Save");
+    let save = button_entity(&mut app, "Save");
     let checks = checks_that_hold(
         app.world(),
         save,
@@ -166,7 +158,7 @@ fn picking_a_disabled_button_offers_disabled_through_its_label() {
         !checks.contains(&!Check::disabled(save_target())),
         "only what holds: {checks:?}"
     );
-    let pause = button_with(&mut app, "Pause");
+    let pause = button_entity(&mut app, "Pause");
     let checks = checks_that_hold(
         app.world(),
         pause,
@@ -182,7 +174,7 @@ fn picking_a_disabled_button_offers_disabled_through_its_label() {
 #[test]
 fn through_a_screen_target_only_the_texts_shown_are_offered() {
     let mut app = form_app();
-    let save = button_with(&mut app, "Save");
+    let save = button_entity(&mut app, "Save");
     let checks = checks_that_hold(
         app.world(),
         save,
@@ -225,7 +217,7 @@ fn app_check_forms_fill_the_target_and_a_number_from_the_picked_node() {
 #[test]
 fn a_picked_node_works_out_which_app_checks_hold_and_a_stepped_field_changes_them() {
     let mut app = form_app();
-    let pause = button_with(&mut app, "Pause");
+    let pause = button_entity(&mut app, "Pause");
     let mut picked = Picked::new(app.world(), pause, &NoiseFilter::default(), None);
     assert_eq!(picked.subject(), pause);
     assert_eq!(
@@ -264,7 +256,7 @@ fn a_picked_node_works_out_which_app_checks_hold_and_a_stepped_field_changes_the
 #[test]
 fn choosing_another_target_works_the_checks_out_through_it() {
     let mut app = form_app();
-    let save = button_with(&mut app, "Save");
+    let save = button_entity(&mut app, "Save");
     let mut picked = Picked::new(app.world(), save, &NoiseFilter::default(), None);
     assert!(
         picked
@@ -289,7 +281,7 @@ fn choosing_another_target_works_the_checks_out_through_it() {
 #[test]
 fn picking_reads_the_world_and_changes_nothing_in_it() {
     let mut app = form_app();
-    let save = button_with(&mut app, "Save");
+    let save = button_entity(&mut app, "Save");
     let before = WorldSnapshot::take(app.world(), &NoiseFilter::default());
     let picked = Picked::new(app.world(), save, &NoiseFilter::default(), None);
     assert_ne!(picked.checks(), []);

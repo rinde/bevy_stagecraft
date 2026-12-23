@@ -126,12 +126,7 @@ fn the_tag_filter_limits_a_run_to_the_entries_carrying_the_tag() {
             .with_tag("bridge")
             .with_run_all(),
     );
-    for _ in 0..4_000 {
-        if exit_asked(&app).is_some() {
-            break;
-        }
-        app.update();
-    }
+    update_until_exit(&mut app);
     let report = app.world().resource::<GalleryRunReport>();
     let skipped: Vec<_> = report
         .outcomes
@@ -323,13 +318,7 @@ fn a_starting_filter_with_one_match_plays_it_at_once() {
 #[test]
 fn run_all_with_a_filter_plays_only_the_matches() {
     let mut app = app_with(filtered("counting").with_run_all());
-    for _ in 0..2_000 {
-        if exit_asked(&app).is_some() {
-            break;
-        }
-        app.update();
-    }
-    assert_eq!(exit_asked(&app), Some(AppExit::Success));
+    assert_eq!(update_until_exit(&mut app), Some(AppExit::Success));
     let report = app.world().resource::<GalleryRunReport>();
     let names: Vec<_> = report.outcomes.iter().map(|o| o.name.as_str()).collect();
     assert_eq!(names, ["add 2", "add 3"]);
@@ -338,12 +327,6 @@ fn run_all_with_a_filter_plays_only_the_matches() {
 #[test]
 fn run_all_with_a_filter_matching_nothing_exits_with_an_error() {
     let mut app = app_with(filtered("zzz").with_run_all());
-    for _ in 0..200 {
-        if exit_asked(&app).is_some() {
-            break;
-        }
-        app.update();
-    }
-    assert_eq!(exit_asked(&app), Some(AppExit::error()));
+    assert_eq!(update_until_exit(&mut app), Some(AppExit::error()));
     assert_eq!(app.world().resource::<GalleryRunReport>().outcomes, []);
 }

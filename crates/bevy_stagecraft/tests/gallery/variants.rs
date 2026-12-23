@@ -60,12 +60,7 @@ fn running_everything_plays_each_scenario_in_each_variant() {
         .with_reset(reset_app)
         .with_run_all(),
     );
-    for _ in 0..4_000 {
-        if exit_asked(&app).is_some() {
-            break;
-        }
-        app.update();
-    }
+    update_until_exit(&mut app);
     let report = app.world().resource::<GalleryRunReport>();
     assert!(report.passed(), "{}", report.summary());
     let names: Vec<_> = report.outcomes.iter().map(|o| o.name.as_str()).collect();
@@ -87,12 +82,7 @@ fn a_screen_step_in_a_variant_fails_the_run_naming_the_step() {
         .with_reset(reset_app)
         .with_run_all(),
     );
-    for _ in 0..2_000 {
-        if exit_asked(&app).is_some() {
-            break;
-        }
-        app.update();
-    }
+    update_until_exit(&mut app);
     let report = app.world().resource::<GalleryRunReport>();
     let failed: Vec<_> = report.failed().collect();
     assert_eq!(failed.len(), 1, "{}", report.summary());
@@ -133,12 +123,7 @@ fn running_everything_skips_a_scenario_that_does_not_name_the_variant() {
         .with_reset(reset_app)
         .with_run_all(),
     );
-    for _ in 0..4_000 {
-        if exit_asked(&app).is_some() {
-            break;
-        }
-        app.update();
-    }
+    update_until_exit(&mut app);
     let report = app.world().resource::<GalleryRunReport>();
     assert!(report.passed(), "{}", report.summary());
     let names: Vec<_> = report.outcomes.iter().map(|o| o.name.as_str()).collect();

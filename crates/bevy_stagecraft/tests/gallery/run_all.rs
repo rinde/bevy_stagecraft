@@ -23,12 +23,7 @@ fn run_everything(gallery: Gallery) -> GalleryRunReport {
             .with_reset(reset_app)
             .with_run_all(),
     );
-    for _ in 0..4_000 {
-        if exit_asked(&app).is_some() {
-            break;
-        }
-        app.update();
-    }
+    update_until_exit(&mut app);
     app.world().resource::<GalleryRunReport>().clone()
 }
 

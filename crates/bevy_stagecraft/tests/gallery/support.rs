@@ -312,19 +312,24 @@ pub fn exit_asked(app: &App) -> Option<AppExit> {
         .cloned()
 }
 
+pub fn update_until_exit(app: &mut App) -> Option<AppExit> {
+    for _ in 0..4_000 {
+        if let Some(exit) = exit_asked(app) {
+            return Some(exit);
+        }
+        app.update();
+    }
+    None
+}
+
 pub fn run_all(scenarios: impl IntoIterator<Item = Scenario>) -> (App, AppExit) {
     let mut app = app_with(
         GalleryPlugin::new(Gallery::new().group("All", scenarios))
             .with_reset(reset_app)
             .with_run_all(),
     );
-    for _ in 0..2_000 {
-        if let Some(exit) = exit_asked(&app) {
-            return (app, exit);
-        }
-        app.update();
-    }
-    panic!("the run never ended");
+    let exit = update_until_exit(&mut app).expect("the run ends");
+    (app, exit)
 }
 
 pub fn text_of(app: &App, entity: Entity) -> String {
@@ -365,14 +370,9 @@ pub fn variant_app(scenarios: impl IntoIterator<Item = Scenario>, variants: [Var
 /// The exit and the status line of a run-all that is expected to end by itself.
 pub fn run_to_exit(plugin: GalleryPlugin) -> (AppExit, String) {
     let mut app = app_with(plugin.with_reset(reset_app).with_run_all());
-    for _ in 0..2_000 {
-        if let Some(exit) = exit_asked(&app) {
-            let status = app.world().resource::<GalleryState>().status().to_owned();
-            return (exit, status);
-        }
-        app.update();
-    }
-    panic!("the run never ended");
+    let exit = update_until_exit(&mut app).expect("the run ends");
+    let status = app.world().resource::<GalleryState>().status().to_owned();
+    (exit, status)
 }
 
 pub fn settle(app: &mut App) {
