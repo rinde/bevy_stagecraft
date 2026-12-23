@@ -14,18 +14,18 @@ use bevy::{
     input::{
         ButtonState,
         keyboard::{Key, KeyCode, KeyboardInput},
-        mouse::MouseButtonInput,
+        mouse::{MouseButtonInput, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel},
         touch::{TouchInput, TouchPhase},
     },
     prelude::*,
     time::TimeUpdateStrategy,
-    ui::{ComputedNode, UiGlobalTransform, px},
-    ui_widgets::{Activate, Button},
+    ui::{ComputedNode, ScrollPosition, UiGlobalTransform, px},
+    ui_widgets::{Activate, Button, ScrollArea},
 };
 use bevy_stagecraft::{
-    AppSetup, AppTarget, AppView, Check, HeadlessPlugins, ReflectAppSetup, ReflectAppTarget,
-    ReflectAppView, Registry, ResolvedTarget, Scenario, Script, SessionError, SessionPlugin,
-    SessionRecorder, Step, Target, WidgetRole,
+    AppSetup, AppTarget, AppView, Check, HeadlessPlugins, Modifiers, ReflectAppSetup,
+    ReflectAppTarget, ReflectAppView, Registry, ResolvedTarget, Scenario, Script, SessionError,
+    SessionPlugin, SessionRecorder, Step, Target, WidgetRole,
     headless::FRAME_STEP,
     script::{Setup, View},
     session::{self, SessionConfig},
@@ -908,6 +908,57 @@ fn a_recorded_typing_session_exports_a_single_type_step() {
     assert!(text.contains("text: \"Hi5\","), "{text}");
 }
 
+#[derive(Resource, Default)]
+struct Saves(u32);
+
+fn save_on_shortcut(keys: Res<ButtonInput<KeyCode>>, mut saves: ResMut<Saves>) {
+    if keys.pressed(KeyCode::ControlLeft) && keys.just_pressed(KeyCode::KeyS) {
+        saves.0 += 1;
+    }
+}
+
+#[test]
+fn a_recorded_quick_shortcut_saves_once_when_replayed() {
+    let dir = dir("session-shortcut");
+    let mut app = app(&dir);
+    app.init_resource::<Saves>()
+        .add_systems(Update, save_on_shortcut);
+    session::start(app.world_mut(), "Shortcut").expect("recording starts");
+    let s = || Key::Character("s".into());
+    real_key(
+        &mut app,
+        KeyCode::ControlLeft,
+        Key::Control,
+        ButtonState::Pressed,
+    );
+    real_key(&mut app, KeyCode::KeyS, s(), ButtonState::Pressed);
+    real_key(&mut app, KeyCode::KeyS, s(), ButtonState::Released);
+    real_key(
+        &mut app,
+        KeyCode::ControlLeft,
+        Key::Control,
+        ButtonState::Released,
+    );
+    assert_eq!(app.world().resource::<Saves>().0, 1);
+    let saved = session::stop(app.world_mut()).expect("the session is saved");
+    let tap = Step::tap_with(KeyCode::KeyS, Modifiers::CTRL);
+    assert!(
+        saved.script.steps.contains(&tap),
+        "{:?}",
+        saved.script.steps
+    );
+
+    let registry = Registry::default();
+    let scenario = Scenario::from_script(saved.script, &registry).expect("the script loads");
+    let mut replayed = scenario.headless_app();
+    replayed
+        .init_resource::<Saves>()
+        .add_systems(Update, save_on_shortcut);
+    let report = scenario.run_in(&mut replayed);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(replayed.world().resource::<Saves>().0, 1);
+}
+
 fn real_touch(app: &mut App, phase: TouchPhase, position: Vec2) {
     let window = primary(app);
     let input = TouchInput {
@@ -966,5 +1017,95 @@ fn a_played_touch_drag_records_back_with_the_same_frames() {
             "{:?}",
             saved.script.steps
         );
+    }
+}
+
+fn spawn_scroll_area(world: &mut World) {
+    world.spawn(Camera2d);
+    let area = world
+        .spawn((
+            ScrollArea,
+            Node {
+                width: px(200),
+                height: px(200),
+                overflow: Overflow::scroll_y(),
+                ..Node::default()
+            },
+        ))
+        .id();
+    world.spawn((
+        Node {
+            width: px(200),
+            height: px(2000),
+            flex_shrink: 0.0,
+            ..Node::default()
+        },
+        ChildOf(area),
+    ));
+}
+
+fn scroll_app(line_pixels: Option<f32>) -> App {
+    let mut app = App::new();
+    app.add_plugins(HeadlessPlugins::default().with_window_size(640, 480));
+    if let Some(line_pixels) = line_pixels {
+        let mut ratio = MouseScrollPixelsPerLine::default();
+        *ratio = line_pixels;
+        app.insert_resource(ratio);
+    }
+    app
+}
+
+fn scrolled(app: &mut App) -> f32 {
+    let world = app.world_mut();
+    let mut query = world.query_filtered::<&ScrollPosition, With<ScrollArea>>();
+    query.single(world).expect("one scroll area").y
+}
+
+#[test]
+fn recorded_wheel_notches_replay_to_the_same_scroll_position() {
+    for (name, line_pixels, expected) in [("default", None, 500.0), ("changed", Some(40.0), 200.0)]
+    {
+        let dir = dir(&format!("session-wheel-{name}"));
+        let mut app = scroll_app(line_pixels);
+        app.add_plugins(SessionPlugin::new(&dir));
+        spawn_scroll_area(app.world_mut());
+        app.finish();
+        app.cleanup();
+        for _ in 0..3 {
+            app.update();
+        }
+        session::start(app.world_mut(), "Five notches").expect("recording starts");
+        real_move(&mut app, Vec2::new(100.0, 100.0));
+        let window = primary(&mut app);
+        for _ in 0..5 {
+            let notch = MouseWheel {
+                unit: MouseScrollUnit::Line,
+                x: 0.0,
+                y: -1.0,
+                phase: TouchPhase::Moved,
+                window,
+            };
+            write_window_input(&mut app, notch);
+            app.update();
+        }
+        for _ in 0..3 {
+            app.update();
+        }
+        let saved = session::stop(app.world_mut()).expect("the session is saved");
+        let recorded = scrolled(&mut app);
+        assert!((recorded - expected).abs() < 0.1, "{name}: {recorded}");
+
+        let text = fs::read_to_string(&saved.path).expect("the file was written");
+        let script = Script::from_ron(&text).expect("the file reads back");
+        let scenario = Scenario::from_script(script, &Registry::default())
+            .expect("the script loads")
+            .setup(spawn_scroll_area);
+        let mut replay = scroll_app(line_pixels);
+        replay.finish();
+        replay.cleanup();
+        let report = scenario.run_in(&mut replay);
+        assert!(report.passed(), "{name}: {:?}", report.failures());
+        let replayed = scrolled(&mut replay);
+        assert!((replayed - expected).abs() < 0.1, "{name}: {replayed}");
     }
 }

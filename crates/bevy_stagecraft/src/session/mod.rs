@@ -22,7 +22,9 @@ use bevy::{
     input::{
         ButtonState, InputSystems,
         keyboard::{KeyCode, KeyboardInput},
-        mouse::{MouseButton, MouseButtonInput, MouseScrollUnit, MouseWheel},
+        mouse::{
+            MouseButton, MouseButtonInput, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel,
+        },
         touch::{TouchInput, TouchPhase},
     },
     math::Vec2,
@@ -51,9 +53,6 @@ use crate::{
 
 /// More is not taken, so a stuck key cannot fill the caption.
 const MAX_NAME_CHARS: usize = 60;
-
-/// Scripts turn the wheel in pixels.
-pub const LINE_PIXELS: f32 = 24.0;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SessionSystems {
@@ -697,6 +696,10 @@ impl SessionRecorder {
         let delta = world
             .get_resource::<Time<Real>>()
             .map_or(FRAME_STEP, Time::delta);
+        let line_pixels = world
+            .get_resource::<MouseScrollPixelsPerLine>()
+            .copied()
+            .unwrap_or_default();
         let Some((window, _)) = primary_window(world) else {
             return;
         };
@@ -745,15 +748,16 @@ impl SessionRecorder {
             let Some(position) = active.cursor else {
                 continue;
             };
-            let scale = match turn.unit {
-                MouseScrollUnit::Line => LINE_PIXELS,
-                MouseScrollUnit::Pixel => 1.0,
+            let turned = Vec2::new(turn.x, turn.y);
+            let pixels = match turn.unit {
+                MouseScrollUnit::Line => turned * line_pixels,
+                MouseScrollUnit::Pixel => turned,
             };
             active.events.push(RecordedEvent {
                 frame,
                 kind: RecordedKind::Wheel {
-                    x: turn.x * scale,
-                    y: turn.y * scale,
+                    x: pixels.x,
+                    y: pixels.y,
                     position,
                 },
             });

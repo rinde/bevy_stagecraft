@@ -426,7 +426,10 @@ fn the_session_ends_with_a_settling_wait() {
         key(3, KeyCode::KeyA, ButtonState::Pressed),
         key(4, KeyCode::KeyA, ButtonState::Released),
     ];
-    assert!(matches!(convert(&events).last(), Some(Step::Wait(wait)) if *wait >= 10));
+    let steps = convert(&events);
+    assert!(matches!(steps.last(), Some(Step::Wait(_))), "{steps:?}");
+    let settled = 4 + StepOptions::default().settle_frames;
+    assert_eq!(played_frames(&steps), settled, "{steps:?}");
 }
 
 #[test]
