@@ -9,6 +9,8 @@ frame, step to the next step, restart, speed (1/4x, 1/2x, 1x, 2x), loop on and
 off, **Take over**, **Export RON**, **Save as setup**, **Record**, **New: empty world** / **New: current state**, **Pick**, the live list of
 the selected scenario's checks, and its steps (see below). Space plays and pauses, Right steps a frame, Down steps to the next
 step and Left restarts, read from the Scenarios window only.
+A button that is on has a light border: the selected scenario, variant, tag, tab and speed, a
+ticked check, and Play, Loop, Record or another button whose mode is on.
 A name that several entries have is followed, in the catalog and in the run-all log, by
 the entry's path below its watched directory (`shop/buy.ron`), where it has a file.
 With loop on a finished run stays for a second before it starts again (`with_loop_pause`), and with

@@ -10,15 +10,12 @@ use bevy::{
     },
     picking::{events::PointerClick, pointer::PointerButton},
     prelude::On,
-    ui::{
-        AlignItems, BackgroundColor, BorderRadius, Display, FlexDirection, Node, UiRect, px,
-        widget::Text,
-    },
+    ui::{AlignItems, BorderRadius, Display, FlexDirection, Node, UiRect, px, widget::Text},
 };
 
 use super::{
     controls::{Control, TagFilterRow, spawn_tag_buttons, tag_row_node},
-    widgets::{BUTTON, DIM, ERROR, GAP, PADDING, TEXT, label},
+    widgets::{BORDER, DIM, ERROR, GAP, PADDING, TEXT, label, shade},
 };
 use crate::{
     gallery::{Gallery, GalleryAction, GalleryState, state::ScenarioResult},
@@ -84,11 +81,12 @@ pub(super) fn spawn_catalog(list: &mut ChildSpawnerCommands<'_>, gallery: &Galle
                 NotUnderTest,
                 Node {
                     flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(px(PADDING)),
+                    padding: UiRect::all(px(PADDING - BORDER)),
+                    border: UiRect::all(px(BORDER)),
                     border_radius: BorderRadius::all(px(4)),
                     ..Node::default()
                 },
-                BackgroundColor(BUTTON),
+                shade(false),
             ))
             .observe(
                 move |click: On<PointerClick>, mut state: ResMut<GalleryState>| {

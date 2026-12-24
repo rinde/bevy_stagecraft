@@ -13,7 +13,7 @@ use bevy::{
     picking::{events::PointerClick, pointer::PointerButton},
     prelude::On,
     text::TextColor,
-    ui::{BackgroundColor, BorderRadius, Node, UiRect, px, widget::Text},
+    ui::{BorderRadius, Node, UiRect, px, widget::Text},
 };
 
 use super::{
@@ -21,7 +21,7 @@ use super::{
     outcomes,
     pick::spawn_pick_panel,
     trace::{TraceKey, noise_types, shown_step, spawn_trace_panel, step_titles, trace_key},
-    widgets::{BUTTON, BUTTON_ON, DIM, PADDING, TEXT, label, outcome_mark},
+    widgets::{BORDER, DIM, PADDING, TEXT, label, outcome_mark, shade},
 };
 use crate::{
     check::{Check, pick::Picked},
@@ -356,11 +356,12 @@ fn spawn_rows<'a>(
                 control,
                 NotUnderTest,
                 Node {
-                    padding: UiRect::axes(px(PADDING), px(1)),
+                    padding: UiRect::axes(px(PADDING - BORDER), px(0)),
+                    border: UiRect::all(px(BORDER)),
                     border_radius: BorderRadius::all(px(3)),
                     ..Node::default()
                 },
-                BackgroundColor(if ticked { BUTTON_ON } else { BUTTON }),
+                shade(ticked),
             ))
             .observe(
                 move |click: On<PointerClick>, mut state: ResMut<GalleryState>| {

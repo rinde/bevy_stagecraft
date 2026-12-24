@@ -27,6 +27,7 @@ mod recording;
 mod resize;
 mod run_all;
 mod run_listed;
+mod shades;
 mod speeds;
 mod support;
 mod trace;

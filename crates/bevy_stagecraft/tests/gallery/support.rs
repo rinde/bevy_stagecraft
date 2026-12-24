@@ -247,6 +247,19 @@ pub fn run_until(app: &mut App, limit: usize, done: impl Fn(&World) -> bool) {
     assert!(done(app.world()), "gave up after {limit} updates");
 }
 
+/// Whether the button that says `text` has the border of one that is on.
+pub fn bordered(app: &mut App, text: &str) -> bool {
+    let button = button_entity(app, text);
+    has_border(app, button)
+}
+
+pub fn has_border(app: &App, button: Entity) -> bool {
+    let world = app.world();
+    let node = world.get::<Node>(button).expect("a button");
+    let color = world.get::<BorderColor>(button);
+    node.border != UiRect::ZERO && color.is_some_and(|color| !color.is_fully_transparent())
+}
+
 pub fn finished(world: &World) -> bool {
     world.resource::<ScenarioReport>().finished
 }
