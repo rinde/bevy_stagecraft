@@ -87,8 +87,18 @@ with a `KeyUp` whose `key` is that modifier, or with the `KeyUp` matching the
 `Tap`, `Key` and `KeyUp` send the logical key of a US keyboard: letters,
 digits and punctuation of the main block arrive as `Key::Character`, shifted
 while Shift is held (`A`, `!`). Numpad keys send their characters as with Num
-Lock on (`1`, `+`, `.`), with or without Shift. These keys carry no text, so
-they type nothing; that is what `Type` is for. A text field selects all,
-copies, cuts and pastes on Control with A, C, X and V, but on macOS Bevy uses
-Cmd (`Super`) instead. In an app with Bevy's `system_clipboard` feature, copy,
-cut and paste use the real clipboard during a test.
+Lock on (`1`, `+`, `.`), with or without Shift. Other keys send the named key
+of the same name (`F1`, `Insert`, `CapsLock`, `MediaPlayPause`), except that
+`NumpadClear` and `NumpadClearEntry` send `Clear`, `Sleep` sends `Standby`,
+`LaunchApp1` and `LaunchApp2` send `LaunchApplication1` and
+`LaunchApplication2`, and `MediaSelect` sends `LaunchMediaPlayer`. `Turbo`,
+`Abort`, `Resume`, `Suspend`, `Lang1` to `Lang5`, `IntlBackslash`, `IntlRo`,
+`IntlYen` and the `NumpadMemory*` keys send `Key::Unidentified`.
+
+No key that `Tap`, `Key` or `KeyUp` sends carries text, so none types a
+character; that is what `Type` is for. A text field selects all, copies, cuts
+and pastes on Control with A, C, X and V, but on macOS Bevy uses Cmd (`Super`)
+instead. It also copies, cuts and pastes on the `Copy`, `Cut` and `Paste` keys
+with no modifier, so `Tap(key: Paste)` inserts the clipboard's text. In an app
+with Bevy's `system_clipboard` feature, copy, cut and paste use the real
+clipboard during a test.

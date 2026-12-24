@@ -337,6 +337,27 @@ fn cut_empties_the_field_and_paste_brings_the_text_back() {
 }
 
 #[test]
+fn the_copy_cut_and_paste_keys_edit_the_field_without_a_modifier() {
+    let select_all = shortcut(KeyCode::KeyA);
+    let cut = select_all
+        .clone()
+        .into_iter()
+        .chain([Step::tap(KeyCode::Cut)]);
+    assert_eq!(greeting_after("cut-key", cut.clone()), "");
+    let pasted = cut.chain([Step::tap(KeyCode::Paste), Step::tap(KeyCode::Paste)]);
+    assert_eq!(
+        greeting_after("paste-key", pasted),
+        "hello worldhello world"
+    );
+    let copied = select_all.into_iter().chain([
+        Step::tap(KeyCode::Copy),
+        Step::tap(KeyCode::End),
+        Step::tap(KeyCode::Paste),
+    ]);
+    assert_eq!(greeting_after("copy-key", copied), "hello worldhello world");
+}
+
+#[test]
 fn tapping_a_letter_types_nothing() {
     let tap = [Step::tap(KeyCode::KeyA)];
     assert_eq!(greeting_after("tap-letter", tap), GREETING);
