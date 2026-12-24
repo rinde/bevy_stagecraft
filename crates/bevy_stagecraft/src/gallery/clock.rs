@@ -97,7 +97,9 @@ fn set_last_update(clock: &mut Time<Real>, at: Instant) {
     let mut moved = Time::<Real>::new(clock.startup());
     moved.set_wrap_period(clock.wrap_period());
     moved.update_with_instant(at);
-    moved.advance_by(clock.elapsed());
+    // In two steps: a system in `First` may read `delta` before `time_system` overwrites it.
+    moved.advance_by(clock.elapsed().saturating_sub(clock.delta()));
+    moved.advance_by(clock.delta());
     *clock = moved;
 }
 
@@ -113,7 +115,12 @@ pub(super) fn time_clicks(
 mod tests {
     use core::time::Duration;
 
-    use super::{Pace, Speed};
+    use bevy::{
+        platform::time::Instant,
+        time::{Real, Time},
+    };
+
+    use super::{Pace, Speed, set_last_update};
     use crate::headless::FRAME_STEP;
 
     fn frames(mut pace: Pace, speed: Speed, updates: &[Duration]) -> (Pace, u32) {
@@ -123,6 +130,20 @@ mod tests {
             frames += u32::from(pace.due());
         }
         (pace, frames)
+    }
+
+    #[test]
+    fn setting_the_last_update_keeps_delta_and_elapsed() {
+        let start = Instant::now();
+        let mut clock = Time::<Real>::new(start);
+        clock.update_with_instant(start);
+        clock.update_with_duration(FRAME_STEP * 3);
+        clock.update_with_duration(FRAME_STEP);
+        let at = start + Duration::from_secs(1);
+        set_last_update(&mut clock, at);
+        assert_eq!(clock.delta(), FRAME_STEP);
+        assert_eq!(clock.elapsed(), FRAME_STEP * 4);
+        assert_eq!(clock.last_update(), Some(at));
     }
 
     #[test]
