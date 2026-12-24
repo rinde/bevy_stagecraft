@@ -110,6 +110,11 @@ required-features = ["gallery"]
 name = "gallery_panic_log"
 required-features = ["gallery"]
 
+# Alone in its process for the same reason.
+[[test]]
+name = "gallery_exit_log"
+required-features = ["gallery"]
+
 # A small plain-UI app in the gallery. Needs a display.
 [[example]]
 name = "gallery"
