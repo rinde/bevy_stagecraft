@@ -158,6 +158,7 @@ mod tests {
             slug: slug.into(),
             tags: Vec::new(),
             should_fail: None,
+            folder: false,
             outcome,
         }
     }

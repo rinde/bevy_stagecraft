@@ -122,6 +122,9 @@ pub struct ScenarioRecording {
     pub slug: String,
     pub tags: Vec<String>,
     pub should_fail: Option<String>,
+    /// [`crate::Recorder::record`] wrote the folder `slug` names;
+    /// [`crate::index::index_html`] links into it only then.
+    pub folder: bool,
     pub outcome: RecordingOutcome,
 }
 

@@ -364,18 +364,29 @@ fn card_header(
     }
 }
 
-pub(crate) fn has_folder(scenario: &ScenarioRecording, keep_only_failed: bool) -> bool {
-    !keep_only_failed
-        || scenario.failed()
-        || scenario.report().is_some_and(|report| {
-            report
-                .screenshots
-                .iter()
-                .any(|record| record.result == ScreenshotResult::Created)
-        })
+fn check_list(out: &mut String, report: &ScenarioReport) {
+    for check in &report.checks {
+        let (mark, class) = match check.outcome {
+            Outcome::Pass => ("\u{2714}", "pass"),
+            Outcome::Fail(_) => ("\u{2718}", "fail"),
+            Outcome::Skipped => ("-", "skipped"),
+        };
+        let when = match check.kind {
+            CheckKind::Step => "",
+            CheckKind::Expect => " (at the end)",
+        };
+        let _ = write!(
+            out,
+            "<li class=\"{class}\">{mark} {}{when}</li>",
+            escape(&check.name)
+        );
+    }
+    for failure in report.failures() {
+        let _ = write!(out, "<li class=\"fail\">{}</li>", escape(&failure));
+    }
 }
 
-fn card(out: &mut String, scenario: &ScenarioRecording, keep_only_failed: bool) {
+fn card(out: &mut String, scenario: &ScenarioRecording) {
     let (class, verdict) = match &scenario.outcome {
         RecordingOutcome::Disabled(Disabled::Fixme(_)) => ("fixme", "FIXME"),
         RecordingOutcome::Disabled(Disabled::Skip(_)) | RecordingOutcome::Skipped => {
@@ -424,7 +435,12 @@ fn card(out: &mut String, scenario: &ScenarioRecording, keep_only_failed: bool) 
         };
         let _ = write!(out, "<p>should fail: {} ({note})</p>", escape(reason));
     }
-    if !has_folder(scenario, keep_only_failed) {
+    if !scenario.folder {
+        if scenario.failed() {
+            out.push_str("<ul>");
+            check_list(out, report);
+            out.push_str("</ul>");
+        }
         out.push_str("</article>");
         return;
     }
@@ -435,25 +451,7 @@ fn card(out: &mut String, scenario: &ScenarioRecording, keep_only_failed: bool) 
         name = escape(&scenario.name),
     );
     out.push_str("<ul>");
-    for check in &report.checks {
-        let (mark, class) = match check.outcome {
-            Outcome::Pass => ("\u{2714}", "pass"),
-            Outcome::Fail(_) => ("\u{2718}", "fail"),
-            Outcome::Skipped => ("-", "skipped"),
-        };
-        let when = match check.kind {
-            CheckKind::Step => "",
-            CheckKind::Expect => " (at the end)",
-        };
-        let _ = write!(
-            out,
-            "<li class=\"{class}\">{mark} {}{when}</li>",
-            escape(&check.name)
-        );
-    }
-    for failure in report.failures() {
-        let _ = write!(out, "<li class=\"fail\">{}</li>", escape(&failure));
-    }
+    check_list(out, report);
     snapshot_pictures(out, &slug, &report.screenshots);
     out.push_str("</ul>");
     if !scenario.passed()
@@ -724,10 +722,6 @@ fn end_section(out: &mut String, report: &ScenarioReport, trace: &ScenarioTrace)
 
 #[must_use]
 pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
-    index_page(scenarios, false)
-}
-
-pub(crate) fn index_page(scenarios: &[ScenarioRecording], keep_only_failed: bool) -> String {
     let mut groups: Vec<(&str, Vec<&ScenarioRecording>)> = Vec::new();
     for scenario in scenarios {
         match groups
@@ -806,7 +800,7 @@ pub(crate) fn index_page(scenarios: &[ScenarioRecording], keep_only_failed: bool
             escape(group)
         );
         for scenario in members {
-            card(&mut out, scenario, keep_only_failed);
+            card(&mut out, scenario);
         }
         out.push_str("</div></section>");
     }
@@ -967,7 +961,11 @@ mod tests {
             with_screenshot("unlike", true, mismatch),
             with_screenshot("updated", true, ScreenshotResult::Updated),
         ];
-        let html = index_page(&scenarios, true);
+        let scenarios = scenarios.map(|mut scenario| {
+            scenario.folder = crate::recorder::worth_keeping(&scenario);
+            scenario
+        });
+        let html = index_html(&scenarios);
         for kept in ["broken", "new-baseline"] {
             assert!(html.contains(&format!("\"{kept}/")), "{kept}: {html}");
         }
@@ -1016,6 +1014,7 @@ mod tests {
             slug: name.into(),
             tags: Vec::new(),
             should_fail: None,
+            folder: true,
             outcome,
         }
     }
@@ -1103,7 +1102,7 @@ mod tests {
         ];
         for (scenario, class, verdict, text) in cases {
             let mut card_html = String::new();
-            card(&mut card_html, &scenario, false);
+            card(&mut card_html, &scenario);
             let name = &scenario.name;
             let header =
                 format!("class=\"card {class}\" id=\"{name}\"><h3>{name} <small>{verdict}</small>");
@@ -1277,6 +1276,19 @@ mod tests {
             html.contains("&quot;a &lt;b&gt;&quot; = 7 (u32), `Tally.0`"),
             "{html}"
         );
+    }
+
+    #[test]
+    fn the_index_links_nothing_for_a_scenario_without_a_folder() {
+        let mut passed = recording("good", "A", true);
+        passed.folder = false;
+        let mut failed = traced_failure();
+        failed.folder = false;
+        let html = index_html(&[passed, failed]);
+        assert!(!html.contains("href="), "{html}");
+        assert!(!html.contains("src="), "{html}");
+        assert!(!html.contains("fine"), "a passed card is only a verdict");
+        assert!(html.contains("Missing"), "a failed card says why: {html}");
     }
 
     #[test]
