@@ -1,7 +1,6 @@
 //! The buttons: what each one says and asks for, and which are on.
 
 use bevy::{
-    color::Color,
     ecs::{
         component::Component,
         hierarchy::ChildSpawnerCommands,
@@ -11,7 +10,7 @@ use bevy::{
     ui::{BackgroundColor, Display, FlexWrap, Node, px},
 };
 
-use super::widgets::{BUTTON, BUTTON_ON, DIM, GAP, clickable, label, row};
+use super::widgets::{BUTTON, BUTTON_OFF, BUTTON_ON, DIM, GAP, clickable, label, row};
 use crate::{
     gallery::{
         Gallery, GalleryAction, GalleryState, Speed,
@@ -20,8 +19,6 @@ use crate::{
     session::SessionRecorder,
     targets::NotUnderTest,
 };
-
-const BUTTON_OFF: Color = Color::srgb(0.14, 0.15, 0.19);
 
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct GalleryToolbar;

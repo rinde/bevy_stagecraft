@@ -3,7 +3,6 @@
 use std::{collections::HashMap, path::Path};
 
 use bevy::{
-    color::Color,
     ecs::{
         component::Component,
         entity::Entity,
@@ -18,14 +17,12 @@ use bevy::{
 
 use super::{
     controls::{Control, TagFilterRow, spawn_tag_buttons, tag_row_node},
-    widgets::{BUTTON, DIM, GAP, PADDING, TEXT, label},
+    widgets::{BUTTON, DIM, ERROR, GAP, PADDING, TEXT, label},
 };
 use crate::{
     gallery::{Gallery, GalleryAction, GalleryState},
     targets::NotUnderTest,
 };
-
-const ERROR: Color = Color::srgb(1.0, 0.4, 0.4);
 
 #[derive(Component, Debug, Clone, Copy)]
 pub(in crate::gallery) struct EntryResult(pub(super) usize);

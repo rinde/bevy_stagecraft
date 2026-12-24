@@ -1,7 +1,6 @@
 //! The catalog and details panels: how they share the window and scroll.
 
 use bevy::{
-    color::Color,
     ecs::{
         component::Component,
         entity::Entity,
@@ -21,7 +20,7 @@ use super::{
     catalog::{Catalogue, spawn_catalogue},
     controls::{Control, button},
     details::Details,
-    widgets::{GAP, PADDING, row_with},
+    widgets::{GAP, PADDING, PANEL, row_with},
 };
 use crate::{
     gallery::{
@@ -95,7 +94,7 @@ pub(super) fn spawn_panels(
                 row_gap: px(2),
                 ..Node::default()
             },
-            BackgroundColor(Color::srgb(0.07, 0.08, 0.1)),
+            BackgroundColor(PANEL),
         ));
     });
 }
