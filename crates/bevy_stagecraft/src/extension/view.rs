@@ -4,10 +4,17 @@ use bevy::{
     ecs::world::World,
     reflect::{CreateTypeData, GetTypeRegistration, Reflect, TypePath, TypeRegistry},
 };
-use serde::{Deserialize, Serialize, de::Error as _};
+use ron::value::RawValue;
+use serde::{
+    Deserialize, Serialize,
+    de::{DeserializeSeed, Error as _},
+};
 
 use super::{AppValue, AppViewValue, ViewPoint};
-use crate::problem::Problem;
+use crate::{
+    problem::Problem,
+    ron_text::{Examples, explain_message, ron_options},
+};
 
 /// A view the app defines, on one reflected enum marked `#[reflect(AppView)]`.
 ///
@@ -108,12 +115,46 @@ enum Written {
     App(AppViewValue),
 }
 
+/// Read from RON only. Refuses a view given by name with a hint to write `App(..)`.
 impl<'de> Deserialize<'de> for View {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Written::deserialize(deserializer)
-            .map_err(|error| D::Error::custom(format!("{error}: {NO_NAMED_VIEW}")))
+        let raw = Box::<RawValue>::deserialize(deserializer)?;
+        parse(raw.trim().get_ron()).map_err(D::Error::custom)
     }
 }
+
+fn parse(text: &str) -> Result<View, String> {
+    #[derive(Debug)]
+    struct WrittenSeed;
+
+    impl<'de> DeserializeSeed<'de> for WrittenSeed {
+        type Value = View;
+
+        fn deserialize<D: serde::Deserializer<'de>>(
+            self,
+            deserializer: D,
+        ) -> Result<View, D::Error> {
+            Written::deserialize(deserializer)
+        }
+    }
+
+    let options = ron_options();
+    options.from_str_seed(text, WrittenSeed).map_err(|error| {
+        let by_name = error.code == ron::Error::ExpectedIdentifier
+            && options.from_str::<String>(text).is_ok();
+        if by_name {
+            format!("{}: {NO_NAMED_VIEW}", error.code)
+        } else {
+            explain_message(error.code.to_string(), &EXAMPLES)
+        }
+    })
+}
+
+const EXAMPLES: Examples<'static> = Examples {
+    before_name: "",
+    name: "App",
+    text: "name",
+};
 
 impl View {
     #[must_use]

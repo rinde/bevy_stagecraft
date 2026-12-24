@@ -13,31 +13,56 @@ pub(crate) fn ron_options() -> Options {
     Options::default().with_default_extension(Extensions::IMPLICIT_SOME)
 }
 
+/// What a hint shows to write.
+pub(crate) struct Examples<'a> {
+    pub(crate) before_name: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) text: &'a str,
+}
+
+const IN_STEPS: Examples<'static> = Examples {
+    before_name: "a target is written as `Text(\"Add\")`, and ",
+    name: "Left",
+    text: "Add",
+};
+
 /// RON's message, with what to write instead where the kind of error tells.
 pub(crate) fn explain(code: &Error) -> String {
-    let message = code.to_string();
-    match code {
-        Error::ExpectedIdentifier => format!(
-            "{message}: text in quotes cannot stand here; a target is written as \
-             `Text(\"Add\")`, and a name such as `Left` has no quotes"
-        ),
-        Error::ExpectedString => format!("{message}: text needs quotes, as in `\"Add\"`"),
-        Error::NoSuchEnumVariant {
-            expected, found, ..
-        }
-        | Error::NoSuchStructField {
-            expected, found, ..
-        } => suggest(message, found, expected),
-        _ => message,
+    explain_message(code.to_string(), &IN_STEPS)
+}
+
+/// Matches on text: reflection and `ReflectDeserialize` hand errors on as messages only.
+pub(crate) fn explain_message(message: String, examples: &Examples<'_>) -> String {
+    let Examples {
+        before_name,
+        name,
+        text,
+    } = examples;
+    if message == Error::ExpectedIdentifier.to_string() {
+        format!(
+            "{message}: a name is expected here (text in quotes cannot stand here); \
+             {before_name}a name such as `{name}` has no quotes"
+        )
+    } else if message == Error::ExpectedString.to_string() {
+        format!("{message}: text needs quotes, as in `\"{text}\"`")
+    } else if message.starts_with("Unexpected ") || message.starts_with("unknown ") {
+        suggest(message)
+    } else {
+        message
     }
 }
 
-fn suggest(message: String, found: &str, expected: &[&str]) -> String {
-    let close = close_names(found, expected.iter().copied());
-    match message.split_once(", expected ") {
-        Some((unknown, list)) if !close.is_empty() => {
-            format!("{unknown}{} Expected {list}", did_you_mean(&close))
-        }
-        _ => message,
-    }
+fn suggest(message: String) -> String {
+    let suggested = message
+        .split_once(", expected ")
+        .and_then(|(unknown, list)| {
+            let close = close_names(backticked(unknown).next()?, backticked(list));
+            (!close.is_empty())
+                .then(|| format!("{unknown}{} Expected {list}", did_you_mean(&close)))
+        });
+    suggested.unwrap_or(message)
+}
+
+fn backticked(text: &str) -> impl Iterator<Item = &str> {
+    text.split('`').skip(1).step_by(2)
 }

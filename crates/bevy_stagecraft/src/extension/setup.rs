@@ -5,10 +5,18 @@ use bevy::{
     ecs::world::World,
     reflect::{CreateTypeData, GetTypeRegistration, Reflect, TypePath, TypeRegistry},
 };
-use serde::{Deserialize, Serialize, de::Error as _};
+use ron::value::RawValue;
+use serde::{
+    Deserialize, Serialize,
+    de::{DeserializeSeed, Error as _},
+};
 
 use super::{AppSetupValue, AppValue, SetupPoint, call_app};
-use crate::{problem::Problem, scene_file::load_scene_file};
+use crate::{
+    problem::Problem,
+    ron_text::{Examples, explain_message, ron_options},
+    scene_file::load_scene_file,
+};
 
 /// A setup the app defines, on one reflected enum marked `#[reflect(AppSetup)]`.
 ///
@@ -145,13 +153,49 @@ enum Written {
     Scene(String),
 }
 
-/// Refuses the old forms with a hint to write `App(..)` or `Scene(..)`.
+/// Read from RON only. Refuses the old forms with a hint to write `App(..)` or `Scene(..)`.
 impl<'de> Deserialize<'de> for Setup {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Written::deserialize(deserializer)
-            .map_err(|error| D::Error::custom(format!("{error}: {NO_NAMED_SETUP}")))
+        let raw = Box::<RawValue>::deserialize(deserializer)?;
+        parse(raw.trim().get_ron()).map_err(D::Error::custom)
     }
 }
+
+fn parse(text: &str) -> Result<Setup, String> {
+    #[derive(Debug)]
+    struct WrittenSeed;
+
+    impl<'de> DeserializeSeed<'de> for WrittenSeed {
+        type Value = Setup;
+
+        fn deserialize<D: serde::Deserializer<'de>>(
+            self,
+            deserializer: D,
+        ) -> Result<Setup, D::Error> {
+            Written::deserialize(deserializer)
+        }
+    }
+
+    let options = ron_options();
+    options.from_str_seed(text, WrittenSeed).map_err(|error| {
+        let old = match &error.code {
+            ron::Error::ExpectedIdentifier => options.from_str::<String>(text).is_ok(),
+            ron::Error::NoSuchEnumVariant { found, .. } => found == "Named" || found == "File",
+            _ => false,
+        };
+        if old {
+            format!("{}: {NO_NAMED_SETUP}", error.code)
+        } else {
+            explain_message(error.code.to_string(), &EXAMPLES)
+        }
+    })
+}
+
+const EXAMPLES: Examples<'static> = Examples {
+    before_name: "",
+    name: "Scene",
+    text: "start.scene.ron",
+};
 
 impl Setup {
     #[must_use]
