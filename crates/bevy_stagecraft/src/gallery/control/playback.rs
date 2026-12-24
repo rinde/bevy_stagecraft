@@ -141,6 +141,10 @@ fn fit_window(world: &mut World, state: &mut GalleryState, scenario: &Scenario) 
 }
 
 pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict {
+    if let Some(why) = world.get_resource::<Gallery>().and_then(Gallery::refusal) {
+        state.status = why;
+        return Verdict::Refused;
+    }
     let Some(entry) = world
         .get_resource::<Gallery>()
         .and_then(|gallery| gallery.get(index))
@@ -170,6 +174,7 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
     }
     fit_window(world, state, &scenario);
     let disabled = entry.scenario.disabled();
+    state.begin_run(index);
     if variant.skips(&entry.scenario) || disabled.is_some() {
         world.insert_resource(ScenarioReport {
             name: scenario.name().into(),

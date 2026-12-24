@@ -196,6 +196,36 @@ fn a_target_that_matches_several_fails_the_step_and_lists_them() {
 }
 
 #[test]
+fn an_ambiguous_target_says_where_each_match_is_in_logical_pixels() {
+    let at = |left: i32| {
+        (
+            Name::new("twin"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(left),
+                top: px(20),
+                width: px(101),
+                height: px(40),
+                ..Node::default()
+            },
+        )
+    };
+    let scenario = Scenario::new("twins")
+        .setup(move |world| {
+            world.spawn(Camera2d);
+            world.spawn(at(100));
+            world.spawn(at(300));
+        })
+        .steps([Step::check(Check::exists(Target::name("twin")))]);
+    let report = scenario.run_headless();
+    let message = failure(&report, 0);
+    assert!(
+        message.contains(") at (150.5, 40)") && message.contains(") at (350.5, 40)"),
+        "{message}"
+    );
+}
+
+#[test]
 fn an_ambiguous_target_fails_a_check_even_inside_not_or_any() {
     let deletes = Target::role(WidgetRole::Button, "Delete");
     let checks = [
@@ -374,6 +404,10 @@ fn a_target_that_matches_nothing_suggests_close_matches() {
         (
             Target::within(Target::name("first row"), Target::text("Pears")),
             "Text(\"Pears\") matches 1 widget, but none below Name(\"first row\")",
+        ),
+        (
+            Target::within(Target::name("first row"), Target::text("Pasue")),
+            "no widget shows \"Pasue\"; did you mean \"Pause\"?, below Name(\"first row\") or anywhere",
         ),
         (
             Target::within(Target::name("frist row"), Target::text("Pears")),

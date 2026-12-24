@@ -1,9 +1,9 @@
 use crate::common::*;
 use crate::support::*;
-use bevy::prelude::*;
+use bevy::{app::AppExit, prelude::*};
 use bevy_stagecraft::{
     Gallery, GalleryAction, GalleryPlugin, GalleryRunReport, GalleryState, Scenario,
-    ScenarioResult, Step, Target, player::ScenarioReport,
+    ScenarioResult, Step, Target, Variant, player::ScenarioReport,
 };
 
 fn window_size_of(app: &mut App) -> Vec2 {
@@ -140,4 +140,41 @@ fn running_everything_skips_a_scenario_that_does_not_name_the_variant() {
         "{summary}"
     );
     assert!(summary.contains("SKIP add 2 [large]"), "{summary}");
+}
+
+fn narrow_twice() -> Gallery {
+    Gallery::new()
+        .group("All", [adds(2)])
+        .variants([Variant::new("narrow"), Variant::new("narrow")])
+}
+
+#[test]
+fn two_variants_with_one_name_fail_a_run_of_everything_before_anything_plays() {
+    let (exit, status) = run_to_exit(GalleryPlugin::new(narrow_twice()).with_reset(reset_app));
+    assert_eq!(exit, AppExit::error());
+    assert!(status.contains("`narrow`"), "{status}");
+}
+
+#[test]
+fn two_variants_with_one_name_leave_nothing_playable_and_say_why() {
+    let mut app = app_with(GalleryPlugin::new(narrow_twice()).with_reset(reset_app));
+    app.update();
+    for action in [
+        None,
+        Some(GalleryAction::Select(0)),
+        Some(GalleryAction::SelectVariant(1)),
+        Some(GalleryAction::RunAll),
+    ] {
+        if let Some(action) = action.clone() {
+            ask(&mut app, action);
+        }
+        let state = app.world().resource::<GalleryState>();
+        assert!(
+            state.status().contains("`narrow`"),
+            "{action:?}: {}",
+            state.status()
+        );
+        assert!(!state.is_playing(), "{action:?}");
+        assert_eq!(app.world().resource::<Resets>().0, 0, "{action:?}");
+    }
 }

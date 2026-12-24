@@ -8,7 +8,10 @@ use std::{
     time::SystemTime,
 };
 
-use bevy::{ecs::resource::Resource, log::warn};
+use bevy::{
+    ecs::resource::Resource,
+    log::{error, warn},
+};
 
 use super::Reload;
 use crate::{
@@ -16,7 +19,7 @@ use crate::{
     files::{load_ron_file, name_below, ron_files},
     scenario::Scenario,
     script::Registry,
-    variant::Variant,
+    variant::{Variant, repeated_name, repeated_name_text},
 };
 
 pub const WATCH_INTERVAL: u32 = 30;
@@ -228,6 +231,12 @@ impl Gallery {
         self
     }
 
+    pub(crate) fn log_refusal(&self) {
+        if let Some(why) = self.refusal() {
+            error!("{why}");
+        }
+    }
+
     pub(crate) fn log_first_scan_errors(&self) {
         for error in &self.first_scan_errors {
             warn!("a gallery directory could not be read: {error}");
@@ -328,12 +337,18 @@ impl Gallery {
         self
     }
 
-    /// List [`Variant::default`] to keep the entries as written. Name variants
-    /// differently ([`Variant::new`]): equal names give identical rows.
+    /// List [`Variant::default`] to keep the entries as written. Two with one
+    /// name ([`Variant::new`]) make the gallery log an error, show it in the
+    /// status line and play nothing; a run of everything fails.
     #[must_use]
     pub fn variants(mut self, variants: impl IntoIterator<Item = Variant>) -> Self {
         self.variants = variants.into_iter().collect();
         self
+    }
+
+    /// Why nothing in this gallery may play.
+    pub(crate) fn refusal(&self) -> Option<String> {
+        repeated_name(&self.variants).map(|name| repeated_name_text(&name))
     }
 
     #[must_use]

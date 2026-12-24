@@ -92,10 +92,14 @@ const fn advance_slot(state: &mut GalleryState) {
 }
 
 pub(super) fn run_next(world: &mut World, state: &mut GalleryState) {
+    let refusal = world.get_resource::<Gallery>().and_then(Gallery::refusal);
     loop {
         let Some(next) = state.run_all.as_ref().map(|run| run.slot) else {
             return;
         };
+        if refusal.is_some() {
+            break;
+        }
         let variants = world
             .get_resource::<Gallery>()
             .map_or(1, Gallery::variant_count);
@@ -160,10 +164,12 @@ pub(super) fn run_next(world: &mut World, state: &mut GalleryState) {
     }
     let report = state.run_all.take().unwrap_or_default().report;
     // A file that does not load is reported as a failure whatever the tag.
-    let nothing = world
-        .get_resource::<Gallery>()
-        .and_then(|gallery| nothing_to_play(gallery, state))
-        .filter(|_| report.passed());
+    let nothing = refusal.or_else(|| {
+        world
+            .get_resource::<Gallery>()
+            .and_then(|gallery| nothing_to_play(gallery, state))
+            .filter(|_| report.passed())
+    });
     let exit = if let Some(why) = nothing {
         error!("{why}");
         state.status = why;
