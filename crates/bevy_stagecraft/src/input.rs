@@ -76,6 +76,8 @@ pub struct SyntheticInput {
     target: Option<NormalizedRenderTarget>,
     cursor: Option<Vec2>,
     cursor_forgotten: bool,
+    /// A release queued before the forget must not be held.
+    forgot_this_update: bool,
     /// As of the last event queued, which is ahead of `ButtonInput`.
     shift_left_held: bool,
 }
@@ -181,7 +183,8 @@ impl SyntheticInput {
     /// happen at the old position and only the update after clears the window's
     /// cursor position; a queued move also delays the pointer until then. A
     /// button released later, with no move in between, sends `PointerCancel` to
-    /// what it pressed, unless that was dragged or is under the pointer again.
+    /// what it pressed, unless that was dragged or is under the pointer again. One
+    /// queued before the pointer is off it waits for that, as does what follows.
     pub fn forget_cursor(&mut self) {
         self.queue.push_back(None);
         self.cursor_forgotten = true;
@@ -200,6 +203,7 @@ impl SyntheticInput {
             self.cursor = None;
             // A move sent just before put the pointer back on a widget.
             self.cursor_forgotten = true;
+            self.forgot_this_update = true;
         }
         None
     }
@@ -554,6 +558,7 @@ fn forget_mouse_pointer(
     mut pointers: Query<(&PointerId, &mut PointerLocation)>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
+    input.forgot_this_update = false;
     if !input.cursor_forgotten {
         return;
     }
@@ -616,9 +621,32 @@ struct LeftPresses<'w> {
     state: Option<Res<'w, PointerState>>,
     hovered: Option<Res<'w, HoverMap>>,
     cancels: Option<ResMut<'w, Messages<PointerCancel>>>,
+    forgotten: Res<'w, ForgottenLocation>,
 }
 
 impl LeftPresses<'_> {
+    /// Bevy releases onto last frame's hover, which still has what is being left.
+    fn next_due(&self, input: &mut SyntheticInput) -> Option<SyntheticEvent> {
+        let event = input.next_event()?;
+        if let SyntheticEvent::Button(button, ButtonState::Released) = event
+            && pointer_button(button).is_some()
+            && input.forgot_this_update
+            && input.cursor.is_none()
+            && self.forgotten.0.is_some()
+            && self
+                .hovered
+                .as_ref()
+                .and_then(|hovered| hovered.get(&PointerId::Mouse))
+                .is_some_and(|hovered| !hovered.is_empty())
+        {
+            input.queue.push_front(Some(event));
+            // The next update must see the release as behind a forget too.
+            input.queue.push_front(None);
+            return None;
+        }
+        Some(event)
+    }
+
     fn cancel_on_release(
         &mut self,
         sent: &PointerInput,
@@ -696,7 +724,7 @@ fn drain_synthetic_input(
     };
 
     let mut shifts = ShiftKeys::new(held.as_deref());
-    while let Some(event) = input.next_event() {
+    while let Some(event) = left_presses.next_due(&mut input) {
         let location = |position: Vec2| Location {
             target: target.clone(),
             position,
