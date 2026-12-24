@@ -49,6 +49,7 @@ is also a newer one.
         MoveTo(Component("PauseButton")),        // locators
         MoveTo(Within(Name("second row"), Role(role: Button, label: "Delete"))),
         MoveTo(Nth(1, Text("Delete"))),
+        ScrollIntoView(Text("Row 40")),             // scroll the list to it
         Timeout(120, MoveTo(Text("Loaded"))),     // wait longer for this one
         Force(Click(Left)),                        // click without the checks
         MoveBurst([(200.0, 305.0), (200.0, 310.0)]), // two moves in one frame

@@ -110,30 +110,39 @@ impl Running {
     ) -> Result<ResolvedTarget, NotActionable> {
         let result = reach(world, target, action, forced, self.detail);
         if self.tracing {
-            let found = match &result {
-                Ok(to) => Ok(format!(
-                    "at ({:.0}, {:.0}){}",
-                    to.position.x,
-                    to.position.y,
-                    if to.widget.is_some() {
-                        ", a widget"
-                    } else {
-                        ""
-                    }
-                )),
-                Err(NotActionable::Yet(message) | NotActionable::Never(message)) => {
-                    Err(message.clone())
-                }
-            };
-            self.resolved.push((
-                step,
-                TargetTrace {
-                    target: format!("{target:?}"),
-                    found,
-                },
-            ));
+            self.trace_target(step, target, result.as_ref().copied());
         }
         result
+    }
+
+    pub(super) fn trace_target(
+        &mut self,
+        step: usize,
+        target: &Target,
+        result: Result<ResolvedTarget, &NotActionable>,
+    ) {
+        let found = match result {
+            Ok(to) => Ok(format!(
+                "at ({:.0}, {:.0}){}",
+                to.position.x,
+                to.position.y,
+                if to.widget.is_some() {
+                    ", a widget"
+                } else {
+                    ""
+                }
+            )),
+            Err(NotActionable::Yet(message) | NotActionable::Never(message)) => {
+                Err(message.clone())
+            }
+        };
+        self.resolved.push((
+            step,
+            TargetTrace {
+                target: format!("{target:?}"),
+                found,
+            },
+        ));
     }
 
     pub(super) fn abort(&mut self, report: &mut ScenarioReport, step: usize, message: String) {
@@ -183,7 +192,7 @@ impl Running {
         }
     }
 
-    pub(super) fn expand(&mut self, world: &World, report: &mut ScenarioReport, index: usize) {
+    pub(super) fn expand(&mut self, world: &mut World, report: &mut ScenarioReport, index: usize) {
         let Some(step) = self.plan.get(index).cloned() else {
             return;
         };
@@ -199,24 +208,8 @@ impl Running {
         }
         let (step, timeout, forced) = unwrapped(step, self.scenario.action_timeout_frames());
         match step {
-            Step::MoveTo(_)
-            | Step::Glide { .. }
-            | Step::Drag { .. }
-            | Step::TouchDown { .. }
-            | Step::TouchMove { .. }
-            | Step::TouchTap(_)
-            | Step::TouchDrag { .. }
-            | Step::Click(_)
-            | Step::Press(_)
-            | Step::Type { into: Some(_), .. }
-                if !forced =>
-            {
-                self.ops.push_back(Op::Act {
-                    step: index,
-                    action: step,
-                    timeout,
-                    waited: 0,
-                });
+            Step::ScrollIntoView(_) => {
+                self.expand_scroll(world, report, index, step, timeout, forced);
             }
             Step::MoveTo(_)
             | Step::Glide { .. }
@@ -228,11 +221,7 @@ impl Running {
             | Step::Click(_)
             | Step::Press(_)
             | Step::Type { into: Some(_), .. } => {
-                if let Err(NotActionable::Yet(message) | NotActionable::Never(message)) =
-                    self.act(world, index, &step, true)
-                {
-                    self.abort(report, index, message);
-                }
+                self.expand_pointer(world, report, index, step, timeout, forced);
             }
             Step::TouchUp { finger } => self.lift(report, index, finger, TouchPhase::Ended),
             Step::TouchCancel { finger } => self.lift(report, index, finger, TouchPhase::Canceled),
@@ -285,6 +274,29 @@ impl Running {
         }
     }
 
+    fn expand_pointer(
+        &mut self,
+        world: &World,
+        report: &mut ScenarioReport,
+        index: usize,
+        step: Step,
+        timeout: u16,
+        forced: bool,
+    ) {
+        if !forced {
+            self.ops.push_back(Op::Act {
+                step: index,
+                action: step,
+                timeout,
+                waited: 0,
+            });
+        } else if let Err(NotActionable::Yet(message) | NotActionable::Never(message)) =
+            self.act(world, index, &step, true)
+        {
+            self.abort(report, index, message);
+        }
+    }
+
     fn capture(
         &mut self,
         world: &World,
@@ -319,7 +331,7 @@ impl Running {
     /// A trace keeps every miss; otherwise only the one that ends the wait is shown.
     pub(super) fn attempt(
         &mut self,
-        world: &World,
+        world: &mut World,
         index: usize,
         step: &Step,
         may_wait: bool,
@@ -327,7 +339,11 @@ impl Running {
         if may_wait && !self.tracing {
             self.detail = Detail::Omitted;
         }
-        let result = self.act(world, index, step, false);
+        let result = if let Step::ScrollIntoView(target) = step {
+            self.scroll_into_view(world, index, target, false)
+        } else {
+            self.act(world, index, step, false)
+        };
         self.detail = Detail::Full;
         result
     }
@@ -504,7 +520,7 @@ impl Running {
         });
     }
 
-    fn frame(&mut self, step: usize, events: Vec<SyntheticEvent>) {
+    pub(super) fn frame(&mut self, step: usize, events: Vec<SyntheticEvent>) {
         self.ops.push_back(Op::Frame(step, events));
     }
 
