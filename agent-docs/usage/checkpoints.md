@@ -56,7 +56,8 @@ checkpoint key still pass. The prompt is drawn only by `CursorOverlayPlugin`
 (the gallery and the recorder add it): an app that adds `SessionPlugin` without
 the overlay would lose its keys after F8 with nothing on screen, so it turns
 the prompt off, as does an app that needs its keys while recording, with
-`SessionHooks::new().checkpoint_names(false)`, and a
+`SessionHooks::new().checkpoint_names(false)` (which also stops the gallery
+[asking for a recording's name](session-recording.md#naming-a-recording)), and a
 checkpoint is then named only from code: `session::checkpoint_named(world,
 "open the menu")` takes a checkpoint that opens no prompt. A blank name is no
 name. `SavedSession::save_checks` keeps the groups.

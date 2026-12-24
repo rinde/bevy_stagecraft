@@ -60,7 +60,8 @@ and through `SessionHooks`:
   leave out (below).
 - `checkpoint_key` picks the key that takes a checkpoint ([checkpoints.md](checkpoints.md)); F8 unless
   set.
-- `checkpoint_names` says whether a checkpoint asks for a name (on unless set;
+- `checkpoint_names` says whether a checkpoint, and the gallery's [stop of a
+  recording](#naming-a-recording), asks for a name (on unless set;
   see [Naming a checkpoint](checkpoints.md#naming-a-checkpoint)). The prompt is drawn by
   `CursorOverlayPlugin` only: an app with `SessionPlugin` and no overlay turns
   it off.
@@ -87,6 +88,19 @@ and through `SessionHooks`:
     ],
 )
 ```
+
+## Naming a recording
+
+The gallery's **Stop recording** saves the file and then asks for a name, with
+the prompt a [checkpoint](checkpoints.md#naming-a-checkpoint) has, shown over
+the app and in the status line. Type in either window. Enter keeps the name,
+which becomes the scenario's `name`; the file keeps its own. Escape, or a blank
+name, leaves it `Recording`. A mouse press, any other `GalleryAction` or an
+`AppExit` keeps what has been typed. A file you edited meanwhile is left as it
+is. **Retry save** asks too once the file is written, and pauses a playing script
+so that it cannot type the name; pressed while another recording is on, it asks
+nothing. `checkpoint_names(false)` turns this prompt off as well, and
+`session::stop` asks nothing.
 
 ## When the file cannot be written
 

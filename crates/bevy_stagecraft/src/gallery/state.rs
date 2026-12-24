@@ -300,6 +300,10 @@ impl Suggestions {
         (ticked, all)
     }
 
+    pub(super) fn name(&mut self, name: String) -> Result<(), SessionError> {
+        self.session.save_name(name)
+    }
+
     #[must_use]
     pub const fn session(&self) -> &SavedSession {
         &self.session

@@ -31,6 +31,7 @@ pub use self::{
         CAPTION_HEIGHT, CAPTION_PADDING, CHECKPOINT_CAPTION_FRAMES, CHECKPOINT_FLASH_FRAMES,
         OverlayCaptionStrip, OverlayCaptionText, OverlayCheckpointFlash, OverlayCheckpointText,
         OverlayChecksText, OverlayStepText, checkpoint_text, checks_text, naming_text,
+        recording_name_text,
     },
     pick::{
         OverlayPickOutline, OverlayPickTag, OverlayPickTagText, PICK_OUTLINE_WIDTH,
