@@ -137,8 +137,18 @@ impl Captures {
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RecorderSystems {
+    /// Stops the clock while a check's picture is awaited, in `First`.
+    StopClock,
+    /// Spawns [`RecorderTarget`], in `Startup`.
+    CreateTarget,
+    /// Applies a step's window change, in `PreUpdate`.
+    FollowWindow,
+    /// Points the cameras at the target, in `PostUpdate`.
     Retarget,
+    /// Asks for the recording's frames, in `Last`.
     Capture,
+    /// Asks for a check's picture, in `Last`.
+    CheckPicture,
 }
 
 /// Do not add [`ScenarioPlayerPlugin`] or [`CursorOverlayPlugin`] again; cameras render to an image
@@ -200,7 +210,7 @@ impl PluginGroup for RecorderPlugins {
 }
 
 #[derive(Debug, Default, Clone, Copy)]
-struct RecorderSupport;
+pub(crate) struct RecorderSupport;
 
 impl Plugin for RecorderSupport {
     fn build(&self, app: &mut App) {
@@ -216,12 +226,21 @@ impl Plugin for RecorderSupport {
             .add_observer(store_capture)
             .add_observer(store_check_picture)
             .add_systems(First, show_overlay_again)
-            .add_systems(First, stop_clock_for_picture.before(TimeSystems))
-            .add_systems(Startup, create_target)
+            .add_systems(
+                First,
+                stop_clock_for_picture
+                    .in_set(RecorderSystems::StopClock)
+                    .before(TimeSystems),
+            )
+            .add_systems(
+                Startup,
+                create_target.in_set(RecorderSystems::CreateTarget),
+            )
             .add_systems(
                 PreUpdate,
                 // In the step's frame, before the pointer is used.
                 follow_window
+                    .in_set(RecorderSystems::FollowWindow)
                     .after(ScenarioSystems::Play)
                     .before(SyntheticInputSystems::Drain),
             )
@@ -252,7 +271,9 @@ impl Plugin for RecorderSupport {
             )
             .add_systems(
                 Last,
-                request_check_picture.after(RecorderSystems::Capture),
+                request_check_picture
+                    .in_set(RecorderSystems::CheckPicture)
+                    .after(RecorderSystems::Capture),
             );
     }
 }

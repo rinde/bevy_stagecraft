@@ -51,6 +51,10 @@ pub enum ScenarioSystems {
     /// Runs before the synthetic input is drained, so what it queues reaches Bevy the same frame.
     Play,
     Trace,
+    /// Fails the run with the errors and panics caught so far, in `Last`.
+    FailCaughtErrors,
+    /// Installs or restores the app's error handler, in `First`.
+    SyncErrorHandler,
 }
 
 /// Needs `SyntheticInputPlugin`, which [`HeadlessPlugins`](crate::HeadlessPlugins) includes.
@@ -74,10 +78,14 @@ impl Plugin for ScenarioPlayerPlugin {
             .add_systems(
                 Last,
                 fail_caught_errors
+                    .in_set(ScenarioSystems::FailCaughtErrors)
                     .after(ScenarioSystems::Trace)
                     .run_if(catching),
             )
-            .add_systems(First, sync_error_handler);
+            .add_systems(
+                First,
+                sync_error_handler.in_set(ScenarioSystems::SyncErrorHandler),
+            );
     }
 }
 
