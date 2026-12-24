@@ -72,6 +72,10 @@ test-gpu-headless:
 gallery-test:
     cargo run --quiet --example gallery --features gallery -- --run-all
 
+# The same on a virtual display and a software GPU (lavapipe), as CI does.
+gallery-test-headless:
+    WGPU_BACKEND=vulkan xvfb-run -a -s "-screen 0 1700x1000x24" just gallery-test
+
 # Check the docs' size budgets and links (also part of `test`).
 docs:
     cargo test --quiet -p bevy_stagecraft --test docs

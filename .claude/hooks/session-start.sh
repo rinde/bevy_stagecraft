@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Brings a fresh Claude Code cloud session up able to run `just ci` and
-# `just test-gpu-headless`. Idempotent: every step is skipped when already done.
+# Brings a fresh Claude Code cloud session up able to run `just ci`,
+# `just test-gpu-headless` and `just gallery-test-headless`. Idempotent: every
+# step is skipped when already done.
 #
 # Runs as the SessionStart hook in cloud sessions only. Run it by hand with
 # `.claude/hooks/session-start.sh --force`.
@@ -87,9 +88,9 @@ if ((${#missing[@]})); then
     fi
 fi
 
-# 3. System packages: lavapipe for the GPU tests, plus the libraries Bevy
-#    needs to build on Linux.
-packages=(mesa-vulkan-drivers libvulkan1 libwayland-dev libx11-dev libxkbcommon-dev)
+# 3. System packages: lavapipe for the GPU tests, a virtual display for the
+#    gallery, plus the libraries Bevy needs to build on Linux.
+packages=(mesa-vulkan-drivers libvulkan1 xvfb libxkbcommon-x11-0 libwayland-dev libx11-dev libxkbcommon-dev)
 if command -v apt-get >/dev/null; then
     to_install=()
     for pkg in "${packages[@]}"; do
