@@ -191,15 +191,21 @@ fn at_double_speed_a_run_gives_the_app_as_much_time_as_it_has_script_frames() {
     assert_eq!(passed, played);
 }
 
-/// The script frames of each of the `updates` updates that follow the run's first frame.
-fn frames_per_update(steps: Vec<Step>, updates: usize) -> Vec<u32> {
-    let scenario = Scenario::new("per update").setup(spawn_app).steps(steps);
+/// A gallery that has played the first frame of `steps` at 2x, each update a sixtieth of a second.
+fn double_speed_app(steps: Vec<Step>) -> App {
+    let scenario = Scenario::new("double speed").setup(spawn_app).steps(steps);
     let mut app =
         app_with(GalleryPlugin::new(Gallery::new().group("All", [scenario])).with_reset(reset_app));
     app.insert_resource(PacedUpdate(FRAME_STEP));
     ask(&mut app, GalleryAction::SetSpeed(Speed::Double));
     ask(&mut app, GalleryAction::Select(0));
     run_until(&mut app, 100, |world| frames(world) >= 1);
+    app
+}
+
+/// The script frames of each of the next `updates` updates.
+fn frames_per_update(steps: Vec<Step>, updates: usize) -> Vec<u32> {
+    let mut app = double_speed_app(steps);
     (0..updates)
         .map(|_| {
             let before = frames(app.world());
@@ -207,6 +213,40 @@ fn frames_per_update(steps: Vec<Step>, updates: usize) -> Vec<u32> {
             frames(app.world()) - before
         })
         .collect()
+}
+
+/// The steps started at each point of the whole run's trace.
+fn traced_at_double_speed(steps: Vec<Step>) -> Vec<usize> {
+    let mut app = double_speed_app(steps);
+    run_until(&mut app, 200, finished);
+    app.update();
+    app.world()
+        .resource::<GalleryState>()
+        .trace()
+        .map_or_else(Vec::new, |trace| {
+            trace.points().iter().map(|point| point.started).collect()
+        })
+}
+
+#[test]
+fn at_double_speed_every_step_of_several_frames_keeps_its_own_trace_point() {
+    // The first update plays one frame, so these start out of phase with the updates.
+    assert_eq!(
+        traced_at_double_speed(vec![Step::wait(2); 4]),
+        [0, 1, 2, 3, 4, 4]
+    );
+    assert_eq!(
+        traced_at_double_speed(vec![Step::wait(3); 4]),
+        [0, 1, 2, 3, 4, 4]
+    );
+}
+
+#[test]
+fn at_double_speed_at_most_two_one_frame_steps_share_a_trace_point() {
+    assert_eq!(
+        traced_at_double_speed(vec![Step::wait(1); 5]),
+        [0, 1, 3, 5, 5]
+    );
 }
 
 #[test]

@@ -127,11 +127,12 @@ The pace comes from the wall clock, whatever the app's `TimeUpdateStrategy` says
 Stepping and jumping do not depend on time.
 
 At 2x an update plays two frames only where both are known before it starts and
-only wait or move the mouse: frames already queued, or those of the `Wait` and
-`MoveBurst` steps that follow with nothing but captions between. A press,
-release, touch, scroll or key gets an update of its own, as does the first
-frame of any other step, so on a 60 Hz monitor such stretches play slower than
-double. Two steps that share an update also share their changes in the Trace tab.
+only wait or move the mouse: two of one step, or the last of a step and that of a
+later one-frame `Wait` or `MoveBurst` step with nothing but captions between. A
+press, release, touch, scroll or key gets an update of its own, as does the
+first frame of a step that reads the app, so on a 60 Hz monitor such stretches
+play slower than double. Two steps that share an update also share their changes
+in the Trace tab.
 While you have taken over, while recording
 and between runs the app runs on its own `TimeUpdateStrategy`. With the default,
 `Automatic`, the first update back gets the real time since the update before

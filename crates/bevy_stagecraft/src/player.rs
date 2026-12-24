@@ -360,8 +360,16 @@ impl ScenarioPlayer {
     /// How many frames, one or two, the next update is sure to play and may share.
     #[cfg(feature = "gallery")]
     pub(crate) fn sure_frames(&self) -> u8 {
-        let two = matches!(&self.phase, Phase::Running(run)
-            if run.scenes_ready && run.frames_known(2));
+        let Phase::Running(run) = &self.phase else {
+            return 1;
+        };
+        let mut ahead = run.frames_ahead();
+        let two = run.scenes_ready
+            && match ahead.next() {
+                // Ending an update inside a later step loses the trace point of this one.
+                Some(1) => ahead.next() == Some(1),
+                first => first.is_some(),
+            };
         if two { 2 } else { 1 }
     }
 
@@ -396,25 +404,30 @@ impl ScenarioPlayer {
 }
 
 impl Running {
-    /// Whether the next `count` frames play whatever the app does, and may share an update.
-    fn frames_known(&self, count: u32) -> bool {
-        let queued = self.ops.iter().filter_map(|op| match op {
-            Op::Caption(_) => None,
-            Op::Frame(_, events) => Some(may_share_update(events).then_some(1)),
-            _ => Some(None),
-        });
-        let planned = self.plan.get(self.next_step..).unwrap_or_default();
-        let mut known = 0;
-        for frames in queued.chain(planned.iter().map(steps::shareable_frames)) {
-            let Some(frames) = frames else {
-                return false;
-            };
-            known += frames;
-            if known >= count {
-                return true;
-            }
-        }
-        false
+    /// The frames of each step to come that play whatever the app does and may share an update,
+    /// up to the first that is not known to.
+    fn frames_ahead(&self) -> impl Iterator<Item = u32> {
+        let ops = self
+            .ops
+            .iter()
+            .filter(|op| !matches!(op, Op::Caption(_)));
+        let queued = ops
+            .clone()
+            .map_while(|op| match op {
+                Op::Frame(_, events) if may_share_update(events) => Some(1),
+                _ => None,
+            })
+            .sum::<u32>();
+        let all_queued = ops.count() == queued as usize;
+        let planned = self.plan.get(self.next_step..).filter(|_| all_queued);
+        core::iter::once(queued)
+            .chain(
+                planned
+                    .unwrap_or_default()
+                    .iter()
+                    .map_while(steps::shareable_frames),
+            )
+            .filter(|frames| *frames > 0)
     }
 }
 
@@ -728,7 +741,7 @@ impl ScenarioPlayer {
         let Phase::Running(run) = &mut self.phase else {
             return;
         };
-        if !settled && !run.frames_known(1) {
+        if !settled && run.frames_ahead().next().is_none() {
             return;
         }
         report.frames += 1;
