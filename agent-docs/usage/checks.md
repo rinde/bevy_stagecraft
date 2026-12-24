@@ -142,7 +142,7 @@ Check(Tree(of: Name("Toolbar"), matches: r#"
       - slider [value=0.5]
   ```
 
-- The tree is read when the script loads, so a misspelt role (`buton`) or a
+- The tree is read when the script loads, so a misspelled role (`buton`) or a
   line that is not indented properly is a load error naming the line. As
   everywhere, a target that matches several nodes is a mistake in the script
   and fails even inside `Not(..)`.
@@ -174,7 +174,7 @@ Text("Delete")))` is the first "Delete" below that row, wherever else one is.
 
 A test id is a unit struct with `#[derive(Component, Reflect)]` and
 `#[reflect(Component)]`, written by its short type path (its full one where
-two registered types share the short one); a misspelt or non-component type is
+two registered types share the short one); a misspelled or non-component type is
 a load error naming the step, with close names. Roles come from the
 components of `bevy_ui_widgets`, not from AccessKit, so they work headless
 (the list is `WidgetRole` in

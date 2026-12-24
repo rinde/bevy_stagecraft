@@ -206,7 +206,7 @@ fn an_older_file_that_names_a_check_is_refused_saying_what_to_write_instead() {
 }
 
 #[test]
-fn a_misspelt_check_is_a_syntax_error_at_its_position() {
+fn a_misspelled_check_is_a_syntax_error_at_its_position() {
     let error = Scenario::from_ron(
         "(format_version: 2, name: \"x\", steps: [Check(Shows(\"a\")), Check(Showz(\"b\"))])",
     )
@@ -261,7 +261,7 @@ fn names_inside_checks_are_resolved_when_the_file_loads() {
 }
 
 #[test]
-fn a_misspelt_check_inside_another_is_reported_on_its_line() {
+fn a_misspelled_check_inside_another_is_reported_on_its_line() {
     let error = Scenario::from_ron(
         "(format_version: 3, name: \"x\", steps: [\n    Wait(1),\n    Check(All([Shows(\"a\"), Not(Showz(\"b\"))])),\n])",
     )

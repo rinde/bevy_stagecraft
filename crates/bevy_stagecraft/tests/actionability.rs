@@ -316,7 +316,7 @@ fn a_node_another_camera_draws_elsewhere_does_not_cover_a_button() {
 
 #[test]
 fn a_target_that_never_appears_fails_after_the_timeout_with_close_matches() {
-    let scenario = Scenario::new("misspelt")
+    let scenario = Scenario::new("misspelled")
         .action_timeout(7)
         .steps([Step::move_to(Target::text("Goo"))])
         .setup(spawn_go);
@@ -334,7 +334,7 @@ fn a_target_that_never_appears_fails_after_the_timeout_with_close_matches() {
 
 #[test]
 fn a_check_that_waited_in_vain_still_names_the_close_matches() {
-    let scenario = Scenario::new("misspelt check")
+    let scenario = Scenario::new("misspelled check")
         .expect_check(Check::within(
             3,
             Check::Any(vec![
