@@ -394,7 +394,7 @@ const fn control_logical_key(key: KeyCode) -> Option<Key> {
         KeyCode::ControlLeft | KeyCode::ControlRight => Some(Key::Control),
         KeyCode::AltLeft | KeyCode::AltRight => Some(Key::Alt),
         KeyCode::SuperLeft | KeyCode::SuperRight => Some(Key::Super),
-        KeyCode::Backspace => Some(Key::Backspace),
+        KeyCode::Backspace | KeyCode::NumpadBackspace => Some(Key::Backspace),
         KeyCode::Delete => Some(Key::Delete),
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Enter),
         KeyCode::Tab => Some(Key::Tab),
@@ -446,10 +446,38 @@ fn character_logical_key(key: KeyCode, shift: bool) -> Option<Key> {
         .map(|character| Key::Character(character.to_string().into()))
 }
 
+/// As with Num Lock on. Shift is ignored: what it does on a numpad differs by system.
+const fn numpad_character(key: KeyCode) -> Option<&'static str> {
+    match key {
+        KeyCode::Numpad0 => Some("0"),
+        KeyCode::Numpad1 => Some("1"),
+        KeyCode::Numpad2 => Some("2"),
+        KeyCode::Numpad3 => Some("3"),
+        KeyCode::Numpad4 => Some("4"),
+        KeyCode::Numpad5 => Some("5"),
+        KeyCode::Numpad6 => Some("6"),
+        KeyCode::Numpad7 => Some("7"),
+        KeyCode::Numpad8 => Some("8"),
+        KeyCode::Numpad9 => Some("9"),
+        KeyCode::NumpadAdd => Some("+"),
+        KeyCode::NumpadSubtract => Some("-"),
+        KeyCode::NumpadMultiply | KeyCode::NumpadStar => Some("*"),
+        KeyCode::NumpadDivide => Some("/"),
+        KeyCode::NumpadDecimal => Some("."),
+        KeyCode::NumpadComma => Some(","),
+        KeyCode::NumpadEqual => Some("="),
+        KeyCode::NumpadHash => Some("#"),
+        KeyCode::NumpadParenLeft => Some("("),
+        KeyCode::NumpadParenRight => Some(")"),
+        _ => None,
+    }
+}
+
 fn key_input(key_code: KeyCode, shift: bool, state: ButtonState, window: Entity) -> KeyboardInput {
     KeyboardInput {
         key_code,
         logical_key: control_logical_key(key_code)
+            .or_else(|| numpad_character(key_code).map(|text| Key::Character(text.into())))
             .or_else(|| character_logical_key(key_code, shift))
             .unwrap_or(Key::Unidentified(NativeKey::Unidentified)),
         state,
