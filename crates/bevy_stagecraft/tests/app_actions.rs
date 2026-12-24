@@ -153,7 +153,7 @@ fn an_action_the_app_does_not_have_is_a_load_error_listing_the_ones_it_has() {
         panic!("{error:?}");
     };
     assert_eq!(*extension, Extension::Action);
-    assert_eq!(used_by, "step 1");
+    assert_eq!(used_by, "step 2");
     assert_eq!(value, "ServerShouts(\"full\")");
     assert_eq!(
         variants,
@@ -176,7 +176,7 @@ fn an_app_has_one_action_type_and_needs_one_to_read_a_file() {
         error,
         LoadError::NoAppType {
             extension: Extension::Action,
-            used_by: "step 1".into()
+            used_by: "step 2".into()
         }
     );
     assert!(

@@ -86,7 +86,8 @@ App(ServerSays("full")),
 Check(Shows("full")),
 ```
 
-- The step takes one frame: the action runs before that frame's systems.
+- The step takes one frame: the action runs in `PreUpdate`, so that frame's
+  `Update` sees it.
 - An error or a panic fails the step and stops the script.
 - It waits for no target, so `Timeout(..)` and `Force(..)` refuse it.
 - As with checks, the value is read when the scenario loads, one type per app,
