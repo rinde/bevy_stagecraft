@@ -26,7 +26,8 @@ same in its `gpu` job. Linux builds also need
 `libwayland-dev libx11-dev libxkbcommon-dev`.
 
 `.claude/hooks/session-start.sh` sets all of this up for cloud sessions; it is
-registered as a `SessionStart` hook in `.claude/settings.json`. It installs the
+registered as a `SessionStart` hook in `.claude/settings.json`, for new and
+resumed sessions only (not after `/clear` or a compaction). It installs the
 pinned toolchain (with `rustfmt` and `clippy`), `just`, `cargo-machete` and
 `cargo-deny` (prebuilt via `cargo-binstall`), the lavapipe and Linux build
 libraries, and warms the build cache in the background. It is idempotent and

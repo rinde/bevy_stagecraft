@@ -10,7 +10,7 @@ use crate::{
 };
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(remote = "Check", rename = "Check")]
+#[serde(remote = "Check", rename = "Check", deny_unknown_fields)]
 enum Spelled {
     App(AppCheckValue),
     Shows(String),

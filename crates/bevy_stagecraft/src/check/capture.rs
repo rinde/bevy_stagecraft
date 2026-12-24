@@ -35,6 +35,7 @@ use crate::targets::{Detail, Target};
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
+#[serde(deny_unknown_fields)]
 pub enum Measure {
     Count {
         with: Vec<String>,

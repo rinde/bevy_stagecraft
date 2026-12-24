@@ -17,6 +17,13 @@ session, so what is read on every task must stay small.
 
 A fact is written in one place and linked from the others, never copied.
 
+## Scenario examples
+
+`crates/bevy_stagecraft/tests/doc_examples.rs` loads every `ron` block of
+`README.md`, `agent-docs/usage/` and the docs in the source. A block is a whole
+scenario, some of its fields, or a list of steps. A type it names is declared in
+that test. Mark a block that cannot load on its own as `ron,ignore`.
+
 ## Budgets
 
 | File | Lines | Size |

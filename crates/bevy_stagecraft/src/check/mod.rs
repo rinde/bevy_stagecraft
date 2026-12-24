@@ -55,7 +55,7 @@ use crate::{
 /// Check(Component(target: Text("Speed"), path: "SliderValue.0", is: Gt(0.5))),
 /// Check(InState(state: "Mode", value: Editing)),
 /// Check(Disabled(Text("Save"))),
-/// Check(TextOf(Text("Score"), StartsWith("Score: "))),
+/// Check(TextOf(Name("Score"), StartsWith("Score: "))),
 /// Check(Tree(of: Name("Toolbar"), matches: r#"
 ///     - panel:
 ///       - button "Pause"
