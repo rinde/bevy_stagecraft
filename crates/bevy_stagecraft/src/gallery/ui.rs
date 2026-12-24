@@ -43,8 +43,9 @@ use super::{
     state::{GalleryPhase, ScenarioResult},
 };
 use crate::{
-    overlay::OverlayTheme,
+    overlay::{OverlayTheme, recording_name_text},
     player::{Outcome, ScenarioReport, ScenarioStatus},
+    session::SessionRecorder,
 };
 
 #[derive(Component, Debug, Clone, Copy)]
@@ -63,6 +64,7 @@ pub(super) fn update_labels(
         (&EntryResult, &mut Text, &mut TextColor),
         (Without<ControlLabel>, Without<StatusLine>),
     >,
+    recorder: Option<Res<SessionRecorder>>,
     mut status: Query<
         &mut Text,
         (
@@ -100,7 +102,13 @@ pub(super) fn update_labels(
         }
         color.0 = tint;
     }
-    let mut line = status_text(&state, &report, &gallery);
+    let mut line = recorder
+        .as_deref()
+        .and_then(SessionRecorder::naming_recording)
+        .map_or_else(
+            || status_text(&state, &report, &gallery),
+            recording_name_text,
+        );
     // Not written to `state.status`, which a restart or the next action replaces.
     if let Some(tag) = state.tag().filter(|tag| !gallery.has_tag(tag)) {
         line = format!("No scenario is tagged #{tag}, showing all. {line}");

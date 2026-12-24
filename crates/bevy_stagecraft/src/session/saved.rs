@@ -58,6 +58,14 @@ impl SavedSession {
         self.rewrite(&before)
     }
 
+    /// The file keeps its name. A file that was edited is left as it is.
+    #[cfg(feature = "gallery")]
+    pub(crate) fn save_name(&mut self, name: String) -> Result<(), SessionError> {
+        let before = file_text(&self.script)?;
+        self.script.name = name;
+        self.rewrite(&before)
+    }
+
     /// A checkpoint with no entry in `at_checkpoints` gets no checks. A file that was edited is
     /// left as it is.
     /// # Errors

@@ -1,5 +1,7 @@
 //! The scenario list: its entries and headings, and which of them show.
 
+use std::{collections::HashMap, path::Path};
+
 use bevy::{
     color::Color,
     ecs::{
@@ -65,6 +67,10 @@ pub(in crate::gallery) fn rebuild_catalogue(
 const MAX_ERROR_LINES: usize = 3;
 
 pub(super) fn spawn_catalogue(list: &mut ChildSpawnerCommands<'_>, gallery: &Gallery) {
+    let mut uses = HashMap::<&str, usize>::new();
+    for (_, entry) in gallery.entries() {
+        *uses.entry(entry.scenario.name()).or_default() += 1;
+    }
     let mut index = 0;
     for (group_index, group) in gallery.groups().iter().enumerate() {
         let heading = label(list, group.name.clone(), DIM);
@@ -106,7 +112,16 @@ pub(super) fn spawn_catalogue(list: &mut ChildSpawnerCommands<'_>, gallery: &Gal
                     head.commands().entity(result).insert(EntryResult(at));
                     let disabled = entry.scenario.disabled();
                     let name_color = if disabled.is_some() { DIM } else { TEXT };
-                    label(head, entry.scenario.name(), name_color);
+                    let name = entry.scenario.name();
+                    let file = entry
+                        .source()
+                        .and_then(Path::file_name)
+                        .filter(|_| uses.get(name).is_some_and(|uses| *uses > 1));
+                    let shown = file.map_or_else(
+                        || name.to_owned(),
+                        |file| format!("{name} ({})", file.display()),
+                    );
+                    label(head, shown, name_color);
                     if !entry.scenario.tag_names().is_empty() {
                         let tags = entry
                             .scenario

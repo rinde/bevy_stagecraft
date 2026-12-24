@@ -26,7 +26,9 @@ use bevy::{
 
 use super::{
     Checkpoint, CheckpointTaken, RecordedEvent, RecordedKind, SavedSession, SessionConfig,
-    SessionError, primary_window, read_log,
+    SessionError,
+    checkpoint_keys::NameEntry,
+    primary_window, read_log,
     saved::{file_text, with_checks},
     setup_files::SetupFiles,
     target,
@@ -56,9 +58,7 @@ pub(super) struct Active {
     before: WorldSnapshot,
     checkpoints: Vec<Vec<Check>>,
     pub(super) names: Vec<Option<String>>,
-    pub(super) naming: Option<String>,
-    /// Keys whose press the name took, so the app sees neither press nor release.
-    pub(super) swallowed: Vec<KeyCode>,
+    pub(super) entry: NameEntry,
     elapsed: Duration,
     events: Vec<RecordedEvent>,
     cursor: Option<Vec2>,
@@ -76,6 +76,9 @@ pub struct SessionRecorder {
     unsaved: Vec<SavedSession>,
     /// Kept after [`Self::take_unsaved`]: a new session must not take a name a retry may write.
     unsaved_stems: Vec<String>,
+    /// The prompt for the name of a finished recording.
+    pub(super) title: NameEntry,
+    entered_title: Option<String>,
     cursors: Cursors,
 }
 
@@ -114,7 +117,39 @@ impl SessionRecorder {
 
     #[must_use]
     pub fn naming(&self) -> Option<&str> {
-        self.active.as_ref()?.naming.as_deref()
+        self.active.as_ref()?.entry.typed.as_deref()
+    }
+
+    /// What is typed so far as the name of a finished recording, while the prompt is open.
+    #[must_use]
+    pub fn naming_recording(&self) -> Option<&str> {
+        self.title.typed.as_deref()
+    }
+
+    #[cfg(feature = "gallery")]
+    pub(crate) fn ask_recording_name(&mut self) {
+        self.title.open();
+    }
+
+    /// Closes the prompt, keeping what is typed.
+    pub(super) fn close_title(&mut self) {
+        let name = self.title.close();
+        self.keep_title(name);
+    }
+
+    pub(super) fn keep_title(&mut self, name: Option<String>) {
+        if name.is_some() {
+            self.entered_title = name;
+        }
+    }
+
+    /// The name a closed prompt was given, once; closes an open one first if `close`.
+    #[cfg(feature = "gallery")]
+    pub(crate) fn take_recording_name(&mut self, close: bool) -> Option<String> {
+        if close {
+            self.close_title();
+        }
+        self.entered_title.take()
     }
 
     #[must_use]
@@ -365,6 +400,18 @@ impl Active {
 }
 
 impl SessionRecorder {
+    fn close_title_on_press(&mut self, buttons: &[MouseButtonInput], touches: &[TouchInput]) {
+        let pressed = buttons
+            .iter()
+            .any(|press| press.state == ButtonState::Pressed)
+            || touches
+                .iter()
+                .any(|touch| touch.phase == TouchPhase::Started);
+        if pressed {
+            self.close_title();
+        }
+    }
+
     fn log(&mut self, world: &mut World) {
         let moves = unread(world, &mut self.cursors.moved);
         let buttons = unread(world, &mut self.cursors.buttons);
@@ -381,6 +428,7 @@ impl SessionRecorder {
         let Some((window, _)) = primary_window(world) else {
             return;
         };
+        self.close_title_on_press(&buttons, &touches);
         let Some(active) = self.active.as_mut() else {
             return;
         };
@@ -505,6 +553,7 @@ impl SessionRecorder {
         drop(unread(world, &mut self.cursors.wheel));
         drop(unread(world, &mut self.cursors.keys));
         drop(unread(world, &mut self.cursors.touches));
+        self.close_title();
         self.active = Some(Active {
             name: name.to_owned(),
             stem,
@@ -515,8 +564,7 @@ impl SessionRecorder {
             before,
             checkpoints: Vec::new(),
             names: Vec::new(),
-            naming: None,
-            swallowed: Vec::new(),
+            entry: NameEntry::default(),
             elapsed: Duration::ZERO,
             events: Vec::new(),
             cursor: cursor.flatten(),

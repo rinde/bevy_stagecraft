@@ -64,7 +64,7 @@ pub(super) fn new_empty(world: &mut World, state: &mut GalleryState) -> Verdict 
 
 pub(super) fn stop_recording(world: &mut World, state: &mut GalleryState) -> Verdict {
     match session::stop(world) {
-        Ok(saved) => show_saved(state, saved),
+        Ok(saved) => show_saved(world, state, saved),
         Err(error @ SessionError::Unsaved { .. }) => state.status = cannot_save(&error),
         Err(error) => {
             state.status = format!("Cannot save the recording: {error}");
@@ -75,8 +75,14 @@ pub(super) fn stop_recording(world: &mut World, state: &mut GalleryState) -> Ver
     Verdict::Accepted
 }
 
-fn show_saved(state: &mut GalleryState, saved: SavedSession) {
+fn show_saved(world: &mut World, state: &mut GalleryState, saved: SavedSession) {
     state.note_written(&saved.path);
+    let asks = world
+        .get_resource::<SessionConfig>()
+        .is_some_and(|config| config.hooks.asks_names());
+    if asks && let Some(mut recorder) = world.get_resource_mut::<SessionRecorder>() {
+        recorder.ask_recording_name();
+    }
     let suggestions = Suggestions::new(saved);
     let (ticked, all) = suggestions.tally();
     state.status = format!(
@@ -85,6 +91,29 @@ fn show_saved(state: &mut GalleryState, saved: SavedSession) {
         suggested(ticked, all)
     );
     state.suggestions = Some(suggestions);
+}
+
+/// Gives the listed recording the name its prompt got; `close` ends an open prompt.
+pub(super) fn name_recording(
+    state: &mut GalleryState,
+    recorder: &mut SessionRecorder,
+    close: bool,
+) {
+    let Some(name) = recorder.take_recording_name(close) else {
+        return;
+    };
+    let Some(suggestions) = state.suggestions.as_mut() else {
+        return;
+    };
+    match suggestions.name(name.clone()) {
+        Ok(()) => {
+            let path = suggestions.session().path.clone();
+            state.note_written(&path);
+        }
+        Err(error) => {
+            state.status = format!("Name not saved: {error}. Paste into `name`: {name:?}");
+        }
+    }
 }
 
 fn cannot_save(error: &SessionError) -> String {
@@ -105,7 +134,7 @@ pub(super) fn retry_save(world: &mut World, state: &mut GalleryState, recording:
             state.status = saved.describe();
         } else {
             state.tab = GalleryTab::Scenario;
-            show_saved(state, saved);
+            show_saved(world, state, saved);
         }
     }
     if let Err(error) = result {

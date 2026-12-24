@@ -33,7 +33,7 @@ use super::{
     ScenariosWindow,
     state::{FilterFocus, GalleryAction, GalleryState},
 };
-use crate::input::SyntheticInput;
+use crate::{input::SyntheticInput, session::SessionRecorder};
 
 const SCENARIOS_POINTER: Uuid = Uuid::from_u128(0x7363_656e_6172_696f_732d_706f_696e_7465);
 
@@ -241,7 +241,12 @@ pub(super) fn route_keys(
     primary: Query<Entity, With<PrimaryWindow>>,
     scenarios: Query<Entity, With<ScenariosWindow>>,
     mut keys: ResMut<Messages<KeyboardInput>>,
+    recorder: Option<Res<SessionRecorder>>,
 ) {
+    // The session takes the keys of an open name prompt, from either window.
+    if recorder.is_some_and(|recorder| recorder.naming_recording().is_some()) {
+        return;
+    }
     let picking = state.is_picking();
     let scripted = state.input_is_scripted() || picking;
     let primary = primary.iter().next();

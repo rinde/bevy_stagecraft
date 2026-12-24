@@ -12,7 +12,12 @@ use std::{
 };
 
 use bevy::{
-    ecs::{system::ResMut, world::World},
+    app::AppExit,
+    ecs::{
+        message::Messages,
+        system::{Res, ResMut},
+        world::World,
+    },
     picking::input::PointerInputSettings,
 };
 
@@ -24,7 +29,7 @@ use self::{
         chosen_variant, jump_to, restart, resume, select, select_variant, set_drive, step,
         take_over, toggle_play,
     },
-    recording::{new_empty, record, retry_save, stop_recording, toggle_suggestion},
+    recording::{name_recording, new_empty, record, retry_save, stop_recording, toggle_suggestion},
     run_all::{record_outcome, run_next},
 };
 use super::{
@@ -280,6 +285,7 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
         "Stop recording first".clone_into(&mut state.status);
         return;
     }
+    finish_naming(world, state);
     if perform(world, state, action, recording) == Verdict::Accepted {
         forget(state, forgets);
     }
@@ -329,6 +335,35 @@ fn perform(
         GalleryAction::SaveAsSetup => save_as_setup(world, state),
     }
     Verdict::Accepted
+}
+
+/// Whatever else is asked of the gallery ends the prompt, keeping what is typed.
+fn finish_naming(world: &mut World, state: &mut GalleryState) {
+    if let Some(mut recorder) = world.get_resource_mut::<SessionRecorder>() {
+        name_recording(state, &mut recorder, true);
+    }
+}
+
+pub(super) fn name_typed_recording(
+    mut state: ResMut<GalleryState>,
+    recorder: Option<ResMut<SessionRecorder>>,
+) {
+    if let Some(mut recorder) = recorder {
+        name_recording(&mut state, &mut recorder, false);
+    }
+}
+
+/// An exit keeps what is typed, as the end of a session does for a checkpoint.
+pub(super) fn name_recording_on_exit(
+    exits: Res<Messages<AppExit>>,
+    mut state: ResMut<GalleryState>,
+    recorder: Option<ResMut<SessionRecorder>>,
+) {
+    if !exits.is_empty()
+        && let Some(mut recorder) = recorder
+    {
+        name_recording(&mut state, &mut recorder, true);
+    }
 }
 
 pub(super) fn apply_requests(world: &mut World) {

@@ -287,7 +287,7 @@ impl Plugin for GalleryPlugin {
         .add_systems(PostUpdate, input::restore_real_cursor)
         .add_systems(Last, control::keep_trace.after(ScenarioSystems::Trace));
         add_clock_systems(app);
-        add_window_exit_systems(app);
+        add_end_systems(app);
     }
 
     fn finish(&self, _app: &mut App) {
@@ -328,6 +328,20 @@ fn add_window_exit_systems(app: &mut App) {
                 // Winit drops every window there on an exit.
                 .before(OnAppExitSystems),
         );
+}
+
+fn add_end_systems(app: &mut App) {
+    add_window_exit_systems(app);
+    app.add_systems(
+        PreUpdate,
+        control::name_typed_recording.after(SessionSystems::Record),
+    )
+    .add_systems(
+        Last,
+        control::name_recording_on_exit
+            .after(input::ignore_app_exit)
+            .before(OnAppExitSystems),
+    );
 }
 
 fn seed_filter(state: &mut GalleryState, gallery: &Gallery, filter: &str, run_all: bool) {

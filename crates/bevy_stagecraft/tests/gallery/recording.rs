@@ -1,7 +1,13 @@
 use crate::common::*;
 use crate::support::*;
 use bevy::{
-    input::{ButtonInput, keyboard::KeyCode, mouse::MouseButton, touch::Touches},
+    app::AppExit,
+    input::{
+        ButtonInput, ButtonState,
+        keyboard::{Key, KeyCode, KeyboardInput, NativeKey},
+        mouse::MouseButton,
+        touch::Touches,
+    },
     prelude::*,
     ui::ScrollPosition,
     window::WindowResolution,
@@ -9,7 +15,7 @@ use bevy::{
 use bevy_stagecraft::gallery::GalleryPhase;
 use bevy_stagecraft::{
     Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Modifiers, RECORDING_WINDOW_SIZE,
-    Registry, Scenario, Script, SessionRecorder, Step, Target, WidgetRole,
+    Registry, Scenario, Script, SessionHooks, SessionRecorder, Step, Target, WidgetRole,
     overlay::OverlayCheckpointFlash, script::Setup,
 };
 
@@ -947,4 +953,175 @@ fn a_recording_only_gallery_shrinks_the_window_and_lists_only_the_record_button(
     for hidden in ["Counting", "Two clicks", "Play", "Filter"] {
         assert!(!texts.iter().any(|text| text == hidden), "{hidden}");
     }
+}
+
+/// Watches its export directory, so what is recorded is listed.
+fn listing_app(dir: &std::path::Path) -> App {
+    app_with(
+        GalleryPlugin::new(Gallery::new().directory("Files", dir, &Registry::default()))
+            .with_reset(reset_app)
+            .with_export_dir(dir),
+    )
+}
+
+fn type_in(app: &mut App, window: Entity, key_code: KeyCode, text: Option<&str>) {
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        write_window_input(
+            app,
+            KeyboardInput {
+                key_code,
+                logical_key: Key::Unidentified(NativeKey::Unidentified),
+                state,
+                text: text.map(Into::into).filter(|_| state.is_pressed()),
+                repeat: false,
+                window,
+            },
+        );
+        app.update();
+    }
+}
+
+fn record_one(app: &mut App) {
+    ask(app, GalleryAction::Record);
+    ask(app, GalleryAction::StopRecording);
+}
+
+fn name_in(path: &std::path::Path) -> String {
+    let text = std::fs::read_to_string(path).expect("the file was written");
+    Script::from_ron(&text).expect("it reads back").name
+}
+
+fn look_at_the_files(app: &mut App) {
+    let_the_gallery_look(app);
+    app.update();
+}
+
+#[test]
+fn a_stopped_recording_takes_the_typed_name_in_the_list_and_in_the_file() {
+    let dir = scenario_dir("record-named");
+    let mut app = listing_app(&dir);
+    record_one(&mut app);
+    let path = dir.join("recording.ron");
+    assert_eq!(
+        name_in(&path),
+        "Recording",
+        "saved before the name is typed"
+    );
+    let prompt = "Name the recording (Enter keeps, Esc skips): _";
+    assert!(shows(&mut app, prompt), "{:?}", texts(&mut app));
+
+    let second = scenarios_window(&mut app);
+    type_in(&mut app, second, KeyCode::KeyA, Some("a"));
+    type_in(&mut app, second, KeyCode::Space, Some(" "));
+    let window = primary(&mut app);
+    type_in(&mut app, window, KeyCode::KeyB, Some("bc"));
+    type_in(&mut app, window, KeyCode::Backspace, None);
+    assert!(
+        app.world()
+            .resource::<ButtonInput<KeyCode>>()
+            .get_just_released()
+            .next()
+            .is_none(),
+        "the app sees nothing of the name"
+    );
+    type_in(&mut app, second, KeyCode::Enter, None);
+
+    assert_eq!(name_in(&path), "a b");
+    assert!(!shows(&mut app, prompt));
+    assert!(status(&app).starts_with("Saved"), "{}", status(&app));
+    look_at_the_files(&mut app);
+    assert!(shows(&mut app, "a b"), "{:?}", texts(&mut app));
+
+    let index = count_suggestion_or_first(&app);
+    ask(&mut app, GalleryAction::ToggleSuggestion(index));
+    assert_eq!(name_in(&path), "a b", "a tick keeps the name");
+}
+
+fn count_suggestion_or_first(app: &App) -> usize {
+    count_suggestion(app.world().resource::<GalleryState>()).unwrap_or(0)
+}
+
+#[test]
+fn recordings_without_a_name_are_told_apart_by_their_files() {
+    let dir = scenario_dir("record-unnamed");
+    let mut app = listing_app(&dir);
+    record_one(&mut app);
+    look_at_the_files(&mut app);
+    assert!(shows(&mut app, "Recording"), "one needs no file name");
+
+    let second = scenarios_window(&mut app);
+    type_in(&mut app, second, KeyCode::KeyA, Some("dropped"));
+    type_in(&mut app, second, KeyCode::Escape, None);
+    record_one(&mut app);
+    type_in(&mut app, second, KeyCode::Space, Some(" "));
+    type_in(&mut app, second, KeyCode::Enter, None);
+    look_at_the_files(&mut app);
+
+    assert_eq!(name_in(&dir.join("recording-2.ron")), "Recording");
+    for wanted in ["Recording (recording.ron)", "Recording (recording-2.ron)"] {
+        assert!(shows(&mut app, wanted), "{wanted}: {:?}", texts(&mut app));
+    }
+}
+
+#[test]
+fn a_click_or_another_request_ends_the_name_prompt_and_keeps_what_was_typed() {
+    let dir = scenario_dir("record-named-click");
+    let mut app = recording_app(&dir);
+    record_one(&mut app);
+    let second = scenarios_window(&mut app);
+    type_in(&mut app, second, KeyCode::KeyA, Some("clicked"));
+    let window = primary(&mut app);
+    move_in(&mut app, window, Vec2::new(30.0, 30.0));
+    app.update();
+    click_in(&mut app, window);
+    app.update();
+    assert_eq!(name_in(&dir.join("recording.ron")), "clicked");
+
+    record_one(&mut app);
+    type_in(&mut app, second, KeyCode::KeyA, Some("asked"));
+    ask(&mut app, GalleryAction::Record);
+    assert_eq!(name_in(&dir.join("recording-2.ron")), "asked");
+    assert!(app.world().resource::<GalleryState>().is_recording());
+}
+
+#[test]
+fn an_exit_during_the_name_prompt_keeps_what_was_typed() {
+    let dir = scenario_dir("record-named-exit");
+    let mut app = recording_app(&dir);
+    record_one(&mut app);
+    let second = scenarios_window(&mut app);
+    type_in(&mut app, second, KeyCode::KeyA, Some("closing"));
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    assert_eq!(name_in(&dir.join("recording.ron")), "closing");
+}
+
+#[test]
+fn a_recording_saved_by_retry_save_can_still_be_named() {
+    let dir = dir("gallery-record-retry-named");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Record);
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::write(&dir, "in the way").expect("a file where the directory was");
+    ask(&mut app, GalleryAction::StopRecording);
+    std::fs::remove_file(&dir).expect("out of the way");
+    ask(&mut app, GalleryAction::RetrySave);
+    let second = scenarios_window(&mut app);
+    type_in(&mut app, second, KeyCode::KeyA, Some("late"));
+    type_in(&mut app, second, KeyCode::NumpadEnter, None);
+    assert_eq!(name_in(&dir.join("recording.ron")), "late");
+}
+
+#[test]
+fn an_app_that_turns_names_off_is_not_asked_to_name_a_recording() {
+    let dir = dir("gallery-record-no-names");
+    let mut app = app_with(
+        GalleryPlugin::new(gallery())
+            .with_reset(reset_app)
+            .with_export_dir(&dir)
+            .with_session_hooks(SessionHooks::new().checkpoint_names(false)),
+    );
+    record_one(&mut app);
+    let recorder = app.world().resource::<SessionRecorder>();
+    assert_eq!(recorder.naming_recording(), None);
 }
