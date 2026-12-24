@@ -6,6 +6,8 @@
     reason = "tests may panic on a broken setup"
 )]
 
+extern crate alloc;
+
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../responsive/mod.rs"]
