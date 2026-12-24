@@ -88,7 +88,7 @@ fn a_click_in_the_scenarios_window_leaves_the_apps_focus_to_the_typing_script() 
     assert_eq!(typed(&mut app), "abcd");
 }
 
-// A touch, because Bevy reads it after the mouse: the Scenarios press would hide the ring last.
+// Keep this a touch: Bevy reads it after the mouse, so it is last to decide the ring.
 #[test]
 fn a_click_in_the_apps_window_with_a_touch_on_the_scenarios_window_hides_the_focus_ring() {
     let mut app = gallery_app();
