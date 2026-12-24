@@ -44,7 +44,8 @@ impl SessionHooks {
         self
     }
 
-    /// Sets whether the checkpoint key asks for a name, capturing typed keys meanwhile.
+    /// Sets whether the checkpoint key, and the gallery's stop of a recording, ask for a name,
+    /// capturing typed keys meanwhile.
     ///
     /// Only [`CursorOverlayPlugin`](crate::overlay::CursorOverlayPlugin) draws the prompt;
     /// without it, pass `false`.

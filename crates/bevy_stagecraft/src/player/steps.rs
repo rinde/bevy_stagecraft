@@ -218,8 +218,10 @@ impl Running {
             | Step::TouchDown { .. }
             | Step::TouchMove { .. }
             | Step::TouchTap(_)
+            | Step::LongPress { .. }
             | Step::TouchDrag { .. }
             | Step::Click(_)
+            | Step::DoubleClick(_)
             | Step::Press(_)
             | Step::Type { into: Some(_), .. }
             | Step::Fill { .. } => {
@@ -401,15 +403,19 @@ impl Running {
             Step::TouchDown { .. }
             | Step::TouchMove { .. }
             | Step::TouchTap(_)
+            | Step::LongPress { .. }
             | Step::TouchDrag { .. } => self.act_touch(world, index, step, forced)?,
-            Step::Click(button) | Step::Press(button) => {
+            Step::Click(button) | Step::DoubleClick(button) | Step::Press(button) => {
                 if !forced && let Some(aim) = &self.aim {
                     pressable(world, aim.widget, self.cursor, &aim.label)?;
                 }
                 self.aim = None;
                 let mut events = vec![SyntheticEvent::Button(*button, ButtonState::Pressed)];
-                if matches!(step, Step::Click(_)) {
+                if !matches!(step, Step::Press(_)) {
                     events.push(SyntheticEvent::Button(*button, ButtonState::Released));
+                }
+                if matches!(step, Step::DoubleClick(_)) {
+                    self.frame(index, events.clone());
                 }
                 self.frame(index, events);
             }
@@ -493,15 +499,9 @@ impl Running {
                     vec![touch_event(*finger, TouchPhase::Moved, to.position)],
                 );
             }
-            Step::TouchTap(target) => {
-                self.finger_ready(0, false)?;
-                let at = self.reach_traced(world, index, target, Action::Press, forced)?;
-                // Lift a frame later: Bevy clicks only an entity the pointer hovered the frame before.
-                self.frame(
-                    index,
-                    vec![touch_event(0, TouchPhase::Started, at.position)],
-                );
-                self.frame(index, vec![touch_event(0, TouchPhase::Ended, at.position)]);
+            Step::TouchTap(target) => self.hold_touch(world, index, target, 1, forced)?,
+            Step::LongPress { target, frames } => {
+                self.hold_touch(world, index, target, *frames, forced)?;
             }
             Step::TouchDrag { from, to, frames } => {
                 self.finger_ready(0, false)?;
@@ -522,6 +522,28 @@ impl Running {
             }
             _ => {}
         }
+        Ok(())
+    }
+
+    /// Lifts at least a frame later: Bevy clicks only an entity the pointer hovered the frame before.
+    fn hold_touch(
+        &mut self,
+        world: &World,
+        index: usize,
+        target: &Target,
+        frames: u16,
+        forced: bool,
+    ) -> Result<(), NotActionable> {
+        self.finger_ready(0, false)?;
+        let at = self.reach_traced(world, index, target, Action::Press, forced)?;
+        self.frame(
+            index,
+            vec![touch_event(0, TouchPhase::Started, at.position)],
+        );
+        for _ in 1..frames {
+            self.frame(index, Vec::new());
+        }
+        self.frame(index, vec![touch_event(0, TouchPhase::Ended, at.position)]);
         Ok(())
     }
 

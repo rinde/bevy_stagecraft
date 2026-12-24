@@ -48,6 +48,7 @@ use crate::{
     headless::{DEFAULT_SCALE_FACTOR, DEFAULT_WINDOW_SIZE, HeadlessPlugins, RenderCameraSupport},
     index::{self, Reel},
     input::SyntheticInput,
+    json_report,
     overlay::{CursorOverlayPlugin, OverlayRoot},
     player::{
         Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, ScenarioSystems,
@@ -466,6 +467,7 @@ pub fn request_capture(world: &mut World, meta: CaptureMeta) {
 pub struct Recording {
     pub directory: PathBuf,
     pub index: PathBuf,
+    pub report: PathBuf,
     pub scenarios: Vec<ScenarioRecording>,
 }
 
@@ -649,14 +651,21 @@ impl Recorder {
     pub fn record(&self, directory: impl AsRef<Path>) -> Result<Recording, RecordError> {
         let directory = directory.as_ref();
         create_dir(directory)?;
+        let mut written = BTreeMap::new();
         let scenarios = self.run_all(true, |recording, pictures| {
-            index::write_scenario(&directory.join(&recording.slug), pictures, recording)
+            let folder = directory.join(&recording.slug);
+            let files = index::write_scenario(&folder, pictures, recording)?;
+            written.insert(recording.slug.clone(), files);
+            Ok(())
         })?;
         let index = directory.join("index.html");
         write_file(&index, index::index_html(&scenarios).as_bytes())?;
+        let report = directory.join(json_report::REPORT_FILE);
+        json_report::write(&report, &scenarios, &written)?;
         Ok(Recording {
             directory: directory.to_path_buf(),
             index,
+            report,
             scenarios,
         })
     }
@@ -698,6 +707,7 @@ impl Recorder {
             let (outcome, taken) = self.outcome(one, shared_name, capture);
             let recording = ScenarioRecording {
                 name: scenario.name().into(),
+                variant: one.variant.name().to_owned(),
                 group: one.entry.group.clone(),
                 slug,
                 tags: scenario.tag_names().to_vec(),

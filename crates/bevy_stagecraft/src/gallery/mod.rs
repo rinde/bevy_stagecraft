@@ -287,7 +287,7 @@ impl Plugin for GalleryPlugin {
         .add_systems(PostUpdate, input::restore_real_cursor)
         .add_systems(Last, control::keep_trace.after(ScenarioSystems::Trace));
         add_clock_systems(app);
-        add_window_exit_systems(app);
+        add_end_systems(app);
     }
 
     fn finish(&self, _app: &mut App) {
@@ -330,20 +330,23 @@ fn add_window_exit_systems(app: &mut App) {
         );
 }
 
+fn add_end_systems(app: &mut App) {
+    add_window_exit_systems(app);
+    app.add_systems(
+        PreUpdate,
+        control::name_typed_recording.after(SessionSystems::Record),
+    )
+    .add_systems(
+        Last,
+        control::name_recording_on_exit
+            .after(input::ignore_app_exit)
+            .before(OnAppExitSystems),
+    );
+}
+
 fn seed_filter(state: &mut GalleryState, gallery: &Gallery, filter: &str, run_all: bool) {
     filter.clone_into(&mut state.filter);
-    let wanted = state.tag_in_force(gallery);
-    let shown: Vec<usize> = gallery
-        .matching(filter)
-        .into_iter()
-        .filter(|index| {
-            wanted.is_none_or(|tag| {
-                gallery
-                    .get(*index)
-                    .is_some_and(|entry| entry.scenario.tag_names().iter().any(|own| own == tag))
-            })
-        })
-        .collect();
+    let shown = gallery.listed(filter, state.tag_in_force(gallery));
     match shown.as_slice() {
         [] => bevy::log::warn!("no scenario matches the filter {filter:?}"),
         [only] if !run_all => state.request(GalleryAction::Select(*only)),

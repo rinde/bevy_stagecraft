@@ -24,6 +24,7 @@ use bevy_stagecraft::{
     recorder::request_capture,
 };
 use common::{Activations, SHUFFLE_SEEDS, dir, near, shuffle, shuffled_schedules, spawn_ui, srgb8};
+use serde_json::Value;
 
 fn click_pause(name: &str, broken: bool) -> Scenario {
     let wanted: u32 = if broken { 2 } else { 1 };
@@ -638,6 +639,55 @@ fn gpu_a_scenario_that_never_settles_does_not_lose_the_others() {
     }
     assert!(index.contains("the app never settled"), "{index}");
     assert!(dir.join("after/filmstrip.png").exists());
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_the_json_report_tells_how_each_scenario_ended_and_where_its_pictures_are() {
+    let dir = dir("recorder-json-report");
+    let stuck = click_pause("errors", false).view(|world| {
+        world.insert_resource(NeverSettles);
+    });
+    let recording = Recorder::new(|_app| {})
+        .every(5)
+        .settle(|world| !world.contains_resource::<NeverSettles>())
+        // Not last: see https://github.com/rinde/bevy_stagecraft/issues/547.
+        .scenario(stuck)
+        .scenario(click_pause("passes", false))
+        .scenario(click_pause("fails", true))
+        .scenario(click_pause("is skipped", false).skip("not today"))
+        .record(&dir)
+        .expect("recording works");
+
+    assert_eq!(recording.report, dir.join("report.json"));
+    let text = fs::read_to_string(&recording.report).expect("a report");
+    let report: Value = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(report["format_version"], 1);
+    let scenarios = report["scenarios"].as_array().expect("a list");
+    let statuses: Vec<_> = scenarios.iter().map(|one| &one["status"]).collect();
+    assert_eq!(statuses, ["errored", "passed", "failed", "skipped"]);
+    assert_eq!(scenarios[2]["name"], "fails");
+    assert_eq!(scenarios[2]["variant"], "default");
+    assert_eq!(scenarios[2]["failed_step"]["number"], 6);
+    let messages = scenarios[2]["messages"].to_string();
+    assert!(messages.contains("step 6"), "{messages}");
+    assert_eq!(
+        scenarios[0]["messages"],
+        serde_json::json!(["the app never settled"])
+    );
+    for one in &scenarios[1..3] {
+        let pictures = &one["pictures"];
+        let frames = pictures["frames"].as_array().expect("frames");
+        assert!(!frames.is_empty(), "{pictures}");
+        for path in frames
+            .iter()
+            .chain([&pictures["filmstrip"], &pictures["gif"]])
+        {
+            let path = path.as_str().expect("a path");
+            assert!(dir.join(path).is_file(), "{path}");
+        }
+    }
+    assert_eq!(scenarios[0]["pictures"]["frames"], serde_json::json!([]));
 }
 
 #[test]

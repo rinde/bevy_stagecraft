@@ -52,6 +52,8 @@ is also a newer one.
         ScrollIntoView(Text("Row 40")),             // scroll the list to it
         Timeout(120, MoveTo(Text("Loaded"))),     // wait longer for this one
         Force(Click(Left)),                        // click without the checks
+        DoubleClick(Left),                         // two clicks, counted as double
+        LongPress(target: Text("Row 3"), frames: 40), // hold a finger, then lift
         MoveBurst([(200.0, 305.0), (200.0, 310.0)]), // two moves in one frame
         Group(name: "open the menu", steps: [      // named, nestable
             Click(Left),
@@ -120,6 +122,41 @@ ignores other flags. `--list` names the tests without playing any, as
 `cargo nextest` needs. `--ignored` keeps only [skip and fixme](annotations.md)
 scenarios, which stay unplayed.
 `run_ron_tests_with_variants` plays every file once per variant; see [variants.md](variants.md).
+
+## A JUnit file for CI
+
+[`cargo nextest`](https://nexte.st) can write the results as JUnit XML. Install
+it (`cargo install cargo-nextest --locked`) and put this in
+`.config/nextest.toml`, at the root of your workspace:
+
+```toml
+[profile.ci.junit]
+path = "junit.xml"
+```
+
+Then run the target that calls `run_ron_tests`, here `ron_scenarios`:
+
+```sh
+cargo nextest run --profile ci --no-fail-fast --test ron_scenarios
+```
+
+The file is `target/nextest/ci/junit.xml`. It has one `testcase` per file, named
+like the test, and a failed one holds what the runner printed, with the failed
+step:
+
+```text
+look > step 2 (Check: "never shown" is shown): no UI node shows "never shown"
+```
+
+- Without `--no-fail-fast` the run stops at the first failure and the file
+  misses the tests that did not run.
+- Skip and fixme scenarios are counted as skipped in nextest's summary and are
+  not in the file.
+- A run without `--test` also lists your other `harness = false` targets, which
+  have to take `--list` as `run_ron_tests` does.
+
+For the results of a recording, see
+[`report.json`](recording.md#results-as-json).
 
 ## Named groups of steps
 

@@ -175,9 +175,7 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
             entry: index,
             taken_over: false,
         };
-        state
-            .results
-            .insert((index, state.variant), ScenarioResult::Skipped);
+        state.record_result((index, state.variant), ScenarioResult::Skipped);
         state.setup = Ok(());
         state.status = disabled.map_or_else(
             || format!("Skipped: {} does not run in this variant", scenario.name()),

@@ -52,9 +52,10 @@ the tooling modules fit together is in
 | `recording` | Each scenario's recorded outcome and the file writes (feature `record`). | `recording.rs` |
 | `capture` | Frame pixels, PNG and GIF encoding, filmstrips (feature `record`). | `capture.rs` |
 | `index` | The per-scenario files, `trace.html` and `index.html` (feature `record`). | `index.rs` |
+| `json_report` | A recording's results as `report.json` (feature `record`). | `json_report.rs` |
 | `session` | Records real input into scenario steps and checkpoints. | `session/` |
 | `session::recorder` | Starts and stops a session and logs the real input. | `session/recorder.rs` |
-| `session::checkpoint_keys` | Takes the checkpoint key and the typed name from the app. | `session/checkpoint_keys.rs` |
+| `session::checkpoint_keys` | Takes the checkpoint key and typed names from the app. | `session/checkpoint_keys.rs` |
 | `session::saved` | The written session (`SavedSession`) and its rewrites. | `session/saved.rs` |
 | `session::log` | Turns the log of input into steps (`read_log`). | `session/log.rs`, `session/log/` |
 | `scene_file` | Loads a saved world, for `save` and file setups (`SaveError`). | `scene_file.rs` |
@@ -73,4 +74,5 @@ the tooling modules fit together is in
 | `gallery::control::playback` | Selects, plays, steps, jumps and hands the app to the user. | `gallery/control/playback.rs` |
 | `gallery::control::recording` | Starts and stops a recording and its suggested checks. | `gallery/control/recording.rs` |
 | `gallery::control::pick` | Pick mode and placing a picked check. | `gallery/control/pick.rs` |
+| `gallery::control::listed` | **Run all** and **Run failed** in an open window. | `gallery/control/listed.rs` |
 | `gallery::control::run_all` | Plays every entry once and ends the app. | `gallery/control/run_all.rs` |

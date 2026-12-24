@@ -90,6 +90,12 @@ pub fn naming_text(number: usize, typed: &str) -> String {
     format!("Name checkpoint {number} (Enter keeps, Esc skips): {typed}_")
 }
 
+/// ASCII only: the bundled font has no more.
+#[must_use]
+pub fn recording_name_text(typed: &str) -> String {
+    format!("Name the recording (Enter keeps, Esc skips): {typed}_")
+}
+
 #[derive(Debug, Clone, Copy)]
 enum LineMarker {
     Caption,
@@ -185,8 +191,10 @@ pub(super) fn show_checkpoint(
 ) {
     // The prompt takes the line for as long as it is open.
     let prompt = recorder.as_deref().and_then(|recorder| {
-        let typed = recorder.naming()?;
-        Some(naming_text(recorder.checkpoints_taken(), typed))
+        recorder
+            .naming()
+            .map(|typed| naming_text(recorder.checkpoints_taken(), typed))
+            .or_else(|| recorder.naming_recording().map(recording_name_text))
     });
     if let Some(latest) = taken.read().last() {
         notice.flash_age = Some(0);
@@ -286,7 +294,9 @@ pub(super) fn update_caption(
             theme.pass_text
         }));
     }
-    let naming = recorder.is_some_and(|recorder| recorder.naming().is_some());
+    let naming = recorder.is_some_and(|recorder| {
+        recorder.naming().is_some() || recorder.naming_recording().is_some()
+    });
     let display =
         if step_text.is_empty() && checks_text.is_empty() && notice.shown.is_none() && !naming {
             Display::None

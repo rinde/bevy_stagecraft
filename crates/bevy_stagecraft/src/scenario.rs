@@ -152,6 +152,8 @@ pub enum Step {
     Press(MouseButton),
     Release(MouseButton),
     Click(MouseButton),
+    /// Two clicks a frame apart, where the pointer is. A click shortly before counts too.
+    DoubleClick(MouseButton),
     /// Move there, press, glide over `frames`, release; [`Step::frames`] gives the total.
     Drag {
         from: Target,
@@ -182,6 +184,11 @@ pub enum Step {
     },
     /// Two frames, because Bevy only clicks an entity a pointer hovered the frame before.
     TouchTap(Target),
+    /// Touch down, hold for `frames`, lift; [`Step::frames`] gives the total.
+    LongPress {
+        target: Target,
+        frames: u16,
+    },
     /// Touch down, move over `frames`, lift; [`Step::frames`] gives the total.
     TouchDrag {
         from: Target,
@@ -333,6 +340,11 @@ impl Step {
     }
 
     #[must_use]
+    pub const fn double_click() -> Self {
+        Self::DoubleClick(MouseButton::Left)
+    }
+
+    #[must_use]
     pub const fn press() -> Self {
         Self::Press(MouseButton::Left)
     }
@@ -393,6 +405,11 @@ impl Step {
     }
 
     #[must_use]
+    pub const fn long_press(target: Target, frames: u16) -> Self {
+        Self::LongPress { target, frames }
+    }
+
+    #[must_use]
     pub const fn touch_drag(from: Target, to: Target, frames: u16) -> Self {
         Self::TouchDrag { from, to, frames }
     }
@@ -420,7 +437,8 @@ impl Step {
             | Self::Key { .. }
             | Self::KeyUp { .. }
             | Self::App(_) => 1,
-            Self::Tap { .. } | Self::TouchTap(_) => 2,
+            Self::DoubleClick(_) | Self::Tap { .. } | Self::TouchTap(_) => 2,
+            Self::LongPress { frames, .. } => u32::from((*frames).max(1)) + 1,
             Self::Glide { frames, .. } => u32::from((*frames).max(1)),
             Self::TouchDrag { frames, .. } => {
                 u32::from((*frames).max(1)) + Self::TOUCH_DRAG_OVERHEAD
@@ -539,8 +557,10 @@ impl Step {
                 | Self::TouchDown { .. }
                 | Self::TouchMove { .. }
                 | Self::TouchTap(_)
+                | Self::LongPress { .. }
                 | Self::TouchDrag { .. }
                 | Self::Click(_)
+                | Self::DoubleClick(_)
                 | Self::Press(_)
                 | Self::Type { into: Some(_), .. }
                 | Self::Fill { .. }
@@ -559,7 +579,8 @@ impl Step {
             | Self::Fill { into: target, .. }
             | Self::TouchDown { at: target, .. }
             | Self::TouchMove { to: target, .. }
-            | Self::TouchTap(target) => vec![target],
+            | Self::TouchTap(target)
+            | Self::LongPress { target, .. } => vec![target],
             Self::Drag { from, to, .. } | Self::TouchDrag { from, to, .. } => vec![from, to],
             Self::Capture { value, .. } => value.target().into_iter().collect(),
             Self::Timeout(_, inner) | Self::Force(inner) => inner.targets(),
@@ -568,6 +589,7 @@ impl Step {
             | Self::Press(_)
             | Self::Release(_)
             | Self::Click(_)
+            | Self::DoubleClick(_)
             | Self::TouchUp { .. }
             | Self::TouchCancel { .. }
             | Self::Wheel { .. }
@@ -593,7 +615,8 @@ impl Step {
             | Self::Fill { into: target, .. }
             | Self::TouchDown { at: target, .. }
             | Self::TouchMove { to: target, .. }
-            | Self::TouchTap(target) => vec![target],
+            | Self::TouchTap(target)
+            | Self::LongPress { target, .. } => vec![target],
             Self::Drag { from, to, .. } | Self::TouchDrag { from, to, .. } => vec![from, to],
             Self::Capture { value, .. } => value.target_mut().into_iter().collect(),
             Self::Timeout(_, inner) | Self::Force(inner) => inner.targets_mut(),
@@ -602,6 +625,7 @@ impl Step {
             | Self::Press(_)
             | Self::Release(_)
             | Self::Click(_)
+            | Self::DoubleClick(_)
             | Self::TouchUp { .. }
             | Self::TouchCancel { .. }
             | Self::Wheel { .. }

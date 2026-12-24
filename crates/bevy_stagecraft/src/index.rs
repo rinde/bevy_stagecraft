@@ -8,7 +8,8 @@ use crate::{
     check::{ScreenshotRecord, ScreenshotResult, suggest::SnapshotChange},
     player::{CheckKind, Outcome, ScenarioReport, ScenarioStatus, StepRecord},
     recording::{
-        Capture, RecordError, RecordingOutcome, ScenarioRecording, create_dir, write_file,
+        Capture, PictureFiles, RecordError, RecordingOutcome, ScenarioRecording, create_dir,
+        write_file,
     },
     trace::{ScenarioTrace, StepView, TracePoint, step_title},
 };
@@ -141,8 +142,9 @@ pub(crate) fn write_scenario(
     folder: &Path,
     reel: Reel,
     recording: &ScenarioRecording,
-) -> Result<(), RecordError> {
+) -> Result<PictureFiles, RecordError> {
     create_dir(folder)?;
+    let mut written = PictureFiles::default();
     let Reel {
         pictures,
         mut gif,
@@ -162,6 +164,7 @@ pub(crate) fn write_scenario(
             gif: mut small,
         } = reduced?;
         write_file(&folder.join(picture_file(frame)), &png)?;
+        written.frames.push(picture_file(frame));
         // The GIF starts over, and the pictures already in it are only here as PNGs.
         if stale && small.is_none() {
             small = Some(Frame::from_png(&png)?.scaled_to_width(GIF_WIDTH));
@@ -185,13 +188,15 @@ pub(crate) fn write_scenario(
     }
     if let Some(strip) = filmstrip(&cells, FILMSTRIP_COLUMNS) {
         write_file(&folder.join(FILMSTRIP_FILE), &strip.to_png()?)?;
+        written.filmstrip = Some(FILMSTRIP_FILE.into());
     }
     drop(cells);
     if let Some(bytes) = gif.finish()? {
         write_file(&folder.join(GIF_FILE), &bytes)?;
+        written.gif = Some(GIF_FILE.into());
     }
     if let Some(report) = recording.report() {
-        copy_snapshots(folder, &report.screenshots)?;
+        written.screenshots = copy_snapshots(folder, &report.screenshots)?;
     }
     if let Some(trace) = recording.trace() {
         write_file(
@@ -199,7 +204,7 @@ pub(crate) fn write_scenario(
             trace_html(recording, trace, &frames).as_bytes(),
         )?;
     }
-    Ok(())
+    Ok(written)
 }
 
 fn snapshot_files(record: &ScreenshotRecord) -> Vec<(String, &Path)> {
@@ -207,7 +212,7 @@ fn snapshot_files(record: &ScreenshotRecord) -> Vec<(String, &Path)> {
     match &record.result {
         ScreenshotResult::Matched | ScreenshotResult::Updated => return files,
         ScreenshotResult::Created => {}
-        ScreenshotResult::Mismatch { actual, diff } => {
+        ScreenshotResult::Mismatch { actual, diff, .. } => {
             files.push((format!("{}.actual.png", record.name), actual.as_path()));
             if let Some(diff) = diff {
                 files.push((format!("{}.diff.png", record.name), diff.as_path()));
@@ -225,42 +230,52 @@ fn snapshot_files(record: &ScreenshotRecord) -> Vec<(String, &Path)> {
 }
 
 /// A baseline that is not there is left out: a size mismatch has one, a failed write does not.
-fn copy_snapshots(folder: &Path, records: &[ScreenshotRecord]) -> Result<(), RecordError> {
+fn copy_snapshots(folder: &Path, records: &[ScreenshotRecord]) -> Result<Vec<String>, RecordError> {
     let files: Vec<_> = records.iter().flat_map(snapshot_files).collect();
     if files.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
+    let mut copied = Vec::new();
     let directory = folder.join(SNAPSHOT_DIR);
     create_dir(&directory)?;
     for (name, from) in files {
         if from.exists() {
-            let to = directory.join(name);
+            let to = directory.join(&name);
             fs::copy(from, &to).map_err(|error| RecordError::Io(to, error))?;
+            let path = format!("{SNAPSHOT_DIR}/{name}");
+            if !copied.contains(&path) {
+                copied.push(path);
+            }
         }
     }
-    Ok(())
+    Ok(copied)
 }
 
-fn snapshot_links(out: &mut String, slug: &str, records: &[ScreenshotRecord]) {
+fn snapshot_pictures(out: &mut String, slug: &str, records: &[ScreenshotRecord]) {
     for record in records {
-        let links: Vec<String> = snapshot_files(record)
-            .into_iter()
-            .map(|(file, _)| {
-                let label = file.rsplit('.').nth(1).unwrap_or("picture").to_owned();
-                format!(
-                    "<a href=\"{slug}/{SNAPSHOT_DIR}/{href}\">{label}</a>",
-                    href = escape(&percent_encode(&file)),
-                )
-            })
-            .collect();
-        if !links.is_empty() {
+        let summary = match &record.result {
+            ScreenshotResult::Matched | ScreenshotResult::Updated => continue,
+            ScreenshotResult::Created => "new baseline",
+            ScreenshotResult::Mismatch { summary, .. } => summary,
+        };
+        let _ = write!(
+            out,
+            "<li class=\"fail\">screenshot `{}`: {}<div class=\"shots\">",
+            escape(&record.name),
+            escape(summary)
+        );
+        for (file, _) in snapshot_files(record) {
+            let label = file.rsplit('.').nth(1).unwrap_or("picture");
             let _ = write!(
                 out,
-                "<li class=\"fail\">screenshot `{}`: {}</li>",
-                escape(&record.name),
-                links.join(" \u{b7} ")
+                "<figure><a href=\"{slug}/{SNAPSHOT_DIR}/{href}\">\
+                 <img src=\"{slug}/{SNAPSHOT_DIR}/{href}\" alt=\"{label} of {name}\" \
+                 loading=\"lazy\"></a><figcaption>{label}</figcaption></figure>",
+                href = escape(&percent_encode(&file)),
+                name = escape(&record.name),
             );
         }
+        out.push_str("</div></li>");
     }
 }
 
@@ -394,7 +409,7 @@ fn card(out: &mut String, scenario: &ScenarioRecording) {
     for failure in report.failures() {
         let _ = write!(out, "<li class=\"fail\">{}</li>", escape(&failure));
     }
-    snapshot_links(out, &slug, &report.screenshots);
+    snapshot_pictures(out, &slug, &report.screenshots);
     out.push_str("</ul>");
     if !scenario.passed()
         && let Some(trace) = trace
@@ -697,7 +712,11 @@ pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
          .card.skipped{border-left-color:#777}\
          .card.fixme{border-left-color:#c8a040}\
          .card.skipped,.card.fixme{opacity:.6}.tags{opacity:.7;margin:.2rem 0}\
-         .card img{width:100%}\
+         .card img{width:100%}.card>a img{max-width:340px}\
+         .card:has(.shots){width:700px;max-width:100%}\
+         .shots{display:flex;gap:.5rem;align-items:flex-start}\
+         .shots figure{flex:1;min-width:0;max-width:340px;margin:.4rem 0}\
+         .shots img{width:auto;max-width:100%;outline:1px solid #777}\
          .card h3{margin:.2rem 0}.card small{font-weight:normal;opacity:.7}\
          ul{list-style:none;padding:0;margin:.4rem 0;font-size:.9rem}\
          li.pass{color:#7fdc8c}li.fail{color:#ff7a7a}li.skipped{color:#999}\
@@ -772,7 +791,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_links_point_at_the_copied_files_whatever_the_name()
+    fn screenshot_pictures_point_at_the_copied_files_whatever_the_name()
     -> Result<(), Box<dyn core::error::Error>> {
         let root = TestDir::new("index-links");
         let source = root.join("baselines");
@@ -800,7 +819,7 @@ mod tests {
         create_dir(&folder)?;
         copy_snapshots(&folder, &records)?;
         let mut html = String::new();
-        snapshot_links(&mut html, "scenario", &records);
+        snapshot_pictures(&mut html, "scenario", &records);
         for name in names {
             let marker = "<a href=\"scenario/snapshots/";
             let hrefs: Vec<_> = html
@@ -820,6 +839,53 @@ mod tests {
             assert!(found, "no link for {name:?} in {hrefs:?}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn the_index_shows_the_pictures_of_screenshots_side_by_side() {
+        let record = |name: &str, result| ScreenshotRecord {
+            name: name.into(),
+            baseline: format!("{name}.png").into(),
+            result,
+        };
+        let mismatch = |diff: Option<&str>, summary: &str| ScreenshotResult::Mismatch {
+            actual: "actual.png".into(),
+            diff: diff.map(Into::into),
+            summary: summary.into(),
+        };
+        let mut shown = recording("shots", "A", false);
+        if let RecordingOutcome::Played { report, .. } = &mut shown.outcome {
+            report.screenshots = vec![
+                record("changed", mismatch(Some("diff.png"), "3 of 9 <differ>")),
+                record("new", ScreenshotResult::Created),
+                record("resized", mismatch(None, "sizes differ")),
+                record("same", ScreenshotResult::Matched),
+            ];
+        }
+        let html = index_html(&[shown]);
+        let pictures = |name: &str| -> Vec<&str> {
+            let prefix = format!("<img src=\"shots/snapshots/{name}.");
+            html.split(&prefix)
+                .skip(1)
+                .filter_map(|rest| rest.split_once(".png\"").map(|(label, _)| label))
+                .collect()
+        };
+        assert_eq!(
+            pictures("changed"),
+            ["baseline", "actual", "diff"],
+            "{html}"
+        );
+        assert_eq!(pictures("new"), ["baseline"], "{html}");
+        assert_eq!(pictures("resized"), ["baseline", "actual"], "{html}");
+        assert!(pictures("same").is_empty(), "{html}");
+        assert!(
+            html.contains("<a href=\"shots/snapshots/changed.diff.png\"><img"),
+            "{html}"
+        );
+        for words in ["3 of 9 &lt;differ&gt;", "new baseline", "sizes differ"] {
+            assert!(html.contains(words), "{words}: {html}");
+        }
+        assert!(!html.contains("<script"), "{html}");
     }
 
     fn recording(name: &str, group: &str, passed: bool) -> ScenarioRecording {
@@ -847,6 +913,7 @@ mod tests {
     fn unplayed(name: &str, group: &str, outcome: RecordingOutcome) -> ScenarioRecording {
         ScenarioRecording {
             name: name.into(),
+            variant: String::new(),
             group: group.into(),
             slug: name.into(),
             tags: Vec::new(),

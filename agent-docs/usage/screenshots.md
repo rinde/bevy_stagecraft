@@ -44,11 +44,15 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   differs (`<name>.diff.png`, differing pixels magenta, the rest dimmed) are
   written in `.diagnostics/` inside the baseline directory (a name may not
   start with `.`, so they can never be or overwrite a baseline, even for checks
-  called `home` and `home.actual`), and `index.html` links them. Migration:
+  called `home` and `home.actual`). Migration:
   versions before this wrote them beside the baselines as `<name>.actual.png`
   and `<name>.diff.png`; those files are never read, changed or deleted now,
   because one may be a baseline. Delete the stale ones by hand (and ignore
   `.diagnostics/` in version control).
+- `index.html` shows the baseline, the picture taken and what differs side by
+  side, each linking to the full-size file, with how many pixels differ and the
+  tolerance. If the sizes differ there is no picture of what differs, and the
+  two sizes are given instead. A new baseline is shown alone.
 - Once a check of a name has settled on a mismatch, a later check of that name
   in the same run passes or fails as usual, but the report and the pictures
   stay those of the mismatch. One that `Within` waits out is not kept.

@@ -192,6 +192,8 @@ pub enum ScreenshotResult {
     Mismatch {
         actual: PathBuf,
         diff: Option<PathBuf>,
+        /// How far the picture is from the baseline, and what may differ, in words.
+        summary: String,
     },
 }
 
@@ -745,13 +747,18 @@ fn judge(
         ),
         Ok(Compared::Differs {
             message,
+            summary,
             actual,
             diff,
             pictures,
         }) => (
             Judgement::Fails(message),
             Some(finding(
-                ScreenshotResult::Mismatch { actual, diff },
+                ScreenshotResult::Mismatch {
+                    actual,
+                    diff,
+                    summary,
+                },
                 Some(pictures),
             )),
         ),
@@ -765,6 +772,7 @@ enum Compared {
     Created,
     Differs {
         message: String,
+        summary: String,
         actual: PathBuf,
         diff: Option<PathBuf>,
         pictures: (Picture, Option<Picture>),
@@ -827,6 +835,11 @@ fn compare(
                 expected.height,
                 actual_path.display()
             ),
+            summary: format!(
+                "the picture is {}x{} pixels and the baseline {}x{}, so no pixels are compared \
+                 (tolerance: {tolerance})",
+                actual.width, actual.height, expected.width, expected.height
+            ),
             actual: actual_path,
             diff: None,
             pictures: (actual.clone(), None),
@@ -847,6 +860,7 @@ fn compare(
             actual_path.display(),
             diff_path.display()
         ),
+        summary: format!("{differing} of {total} pixels differ (tolerance: {tolerance})"),
         actual: actual_path,
         diff: Some(diff_path),
         pictures: (actual.clone(), Some(expected.diff(actual, tolerance.color))),
@@ -1518,7 +1532,8 @@ mod flow {
         assert!(folder.join(".diagnostics/home.diff.png").exists());
         assert!(matches!(
             report.screenshots.first().map(|record| &record.result),
-            Some(ScreenshotResult::Mismatch { diff: Some(_), .. })
+            Some(ScreenshotResult::Mismatch { diff: Some(_), summary, .. })
+                if summary == "921600 of 921600 pixels differ (tolerance: color 2, 0% of pixels)"
         ));
         let loose = check.with_tolerance(Tolerance::default().with_color(100));
         let accepted = run(&dir, &loose, [10, 20, 90, 255], false);
@@ -1599,6 +1614,20 @@ mod flow {
         run(&dir, &bar, [10, 20, 90, 255], false);
         assert_eq!(actual_size(&dir), Some((30, 40)));
         assert!(!dir.join("home-screen/.diagnostics/home.diff.png").exists());
+    }
+
+    #[test]
+    fn a_size_mismatch_is_summed_up_by_the_two_sizes() {
+        let dir = directory("sizes");
+        run(&dir, &Check::screenshot("home"), [10, 20, 30, 255], false);
+        let bar = Check::screenshot_of("home", Target::name("Bar"));
+        let report = run(&dir, &bar, [10, 20, 30, 255], false);
+        assert!(matches!(
+            report.screenshots.first().map(|record| &record.result),
+            Some(ScreenshotResult::Mismatch { diff: None, summary, .. })
+                if summary == "the picture is 30x40 pixels and the baseline 1280x720, \
+                    so no pixels are compared (tolerance: color 2, 0% of pixels)"
+        ));
     }
 
     #[test]
