@@ -145,6 +145,10 @@ button the script clicks) and logs that it did, as the headless runner plays on.
 Run-all always counts as playing. A closed window or an `AppExit` with an error
 still ends the gallery, and after **Take over** so does the app's own exit.
 
+A system of your own that writes `AppExit` in `Last` runs before
+`OnAppExitSystems`. Otherwise the gallery may see the exit too late to ignore it:
+it closes, and a run-all fails with its summary.
+
 ## A panic between runs
 
 A gallery goes on updating after a run, and a system that the scenario set off
