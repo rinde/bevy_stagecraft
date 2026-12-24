@@ -158,7 +158,10 @@ pub(in crate::gallery) fn scroll_catalogue(
     hovers: Option<Res<HoverMap>>,
     parents: Query<&ChildOf>,
     details: Query<Entity, With<Details>>,
-    mut lists: Query<(&mut ScrollPosition, Has<Details>), Or<(With<Catalogue>, With<Details>)>>,
+    mut lists: Query<
+        (&ComputedNode, &mut ScrollPosition, Has<Details>),
+        Or<(With<Catalogue>, With<Details>)>,
+    >,
 ) {
     if scroll.0 == 0.0 {
         return;
@@ -175,12 +178,23 @@ pub(in crate::gallery) fn scroll_catalogue(
                     .any(|entity| details.contains(entity))
             })
     });
-    for (mut position, is_details) in &mut lists {
+    for (node, mut position, is_details) in &mut lists {
         if is_details == over_details {
-            position.0 = Vec2::new(0.0, (position.0.y - scroll.0).max(0.0));
+            let end = scroll_end(node);
+            // Not from `node.scroll_position`: it is floored, which would swallow small deltas.
+            let shown = position.0.y.min(end);
+            position.0 = Vec2::new(0.0, (shown - scroll.0).clamp(0.0, end));
         }
     }
     scroll.0 = 0.0;
+}
+
+/// How far down layout lets a list scroll, in logical pixels.
+fn scroll_end(node: &ComputedNode) -> f32 {
+    let border = node.border().min_inset.y + node.border().max_inset.y;
+    let size = node.size().y;
+    let end = node.content_size().y + node.scrollbar_size.y.min(size) - size + border;
+    end.max(0.0) * node.inverse_scale_factor()
 }
 
 #[cfg(test)]

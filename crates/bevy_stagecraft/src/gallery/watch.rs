@@ -4,7 +4,16 @@
 
 use bevy::ecs::system::{Local, ResMut};
 
-use super::{Gallery, GalleryAction, GalleryState, Reload, catalogue::WATCH_INTERVAL};
+use super::{
+    Gallery, GalleryAction, GalleryEntry, GalleryState, Reload, catalogue::WATCH_INTERVAL,
+};
+
+fn is_own(gallery: &Gallery, state: &GalleryState, index: usize) -> bool {
+    gallery
+        .get(index)
+        .and_then(GalleryEntry::source)
+        .is_some_and(|path| state.wrote(path))
+}
 
 pub(super) fn reload_changed_files(
     mut gallery: ResMut<Gallery>,
@@ -26,7 +35,9 @@ pub(super) fn reload_changed_files(
         match reload {
             Reload::Added(index) => {
                 state.insert_entry(index);
-                "A new scenario file was added".clone_into(&mut state.status);
+                if !is_own(&gallery, &state, index) {
+                    "A new scenario file was added".clone_into(&mut state.status);
+                }
             }
             Reload::Changed(index) => {
                 let Some(entry) = gallery.get(index) else {
@@ -38,7 +49,9 @@ pub(super) fn reload_changed_files(
                     state.status = format!("{name} does not load: {first}");
                 } else {
                     state.forget_results(index);
-                    state.status = format!("Reloaded {name}");
+                    if !is_own(&gallery, &state, index) {
+                        state.status = format!("Reloaded {name}");
+                    }
                     if state.selected() == Some(index) && !state.is_recording() {
                         state.request(GalleryAction::Restart);
                     }

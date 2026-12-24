@@ -245,3 +245,19 @@ fn pick_mode_needs_a_recording_or_a_selected_scenario() {
         state.status()
     );
 }
+
+#[test]
+fn escape_in_either_window_ends_pick_mode_and_never_starts_it() {
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::Select(0));
+    for window in [scenarios_window(&mut app), primary(&mut app)] {
+        ask(&mut app, GalleryAction::TogglePick);
+        press_key_in(&mut app, window, KeyCode::Escape);
+        app.update();
+        assert!(!app.world().resource::<GalleryState>().is_picking());
+    }
+    let second = scenarios_window(&mut app);
+    press_key_in(&mut app, second, KeyCode::Escape);
+    app.update();
+    assert!(!app.world().resource::<GalleryState>().is_picking());
+}

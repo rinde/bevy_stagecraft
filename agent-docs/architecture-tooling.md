@@ -58,7 +58,8 @@ The recorder traces with its own noise filter and writes what it leaves out
 nowhere. The gallery traces with `NoiseFilter::nothing()` and filters the
 changes when the tab draws (`StepView::new` takes the filter), so the person
 can hide and show types without playing the scenario again. That filter lives
-in `GalleryState` and changes the Trace tab only.
+in `GalleryState` and changes the Trace tab only. The gallery moves a finished
+run's trace there in `Last`, once the run's last update has been traced.
 
 Read: [`trace`](../crates/bevy_stagecraft/src/trace.rs),
 [`index`](../crates/bevy_stagecraft/src/index.rs),

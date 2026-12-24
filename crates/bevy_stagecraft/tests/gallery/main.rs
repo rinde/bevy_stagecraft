@@ -18,6 +18,7 @@ mod layout;
 mod panics;
 mod pick;
 mod playback;
+mod reasons;
 mod recording;
 mod run_all;
 mod speeds;

@@ -358,3 +358,35 @@ fn a_type_a_keep_pattern_of_the_app_matches_cannot_be_hidden() {
     assert_eq!(state.status(), "Kept by a keep pattern of the app");
     assert_eq!(state.noise_preset(), Some(NoisePreset::App));
 }
+
+#[test]
+fn the_trace_tab_shows_the_ui_tree_after_a_failed_last_check() {
+    let failing = Scenario::new("fails at the end")
+        .setup(spawn_app)
+        .window_size(640, 480)
+        .steps([
+            Step::wait(2),
+            Step::check(Check::resource::<Count>(".0").eq(99_u32)),
+        ]);
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().group("All", [failing]))
+            .with_reset(reset_app)
+            .with_loop_pause(u16::MAX),
+    );
+    on_the_trace_tab(&mut app);
+    run_until(&mut app, 500, finished);
+    app.update();
+    app.update();
+    let frame = app
+        .world()
+        .resource::<GalleryState>()
+        .trace()
+        .and_then(|trace| trace.after(1))
+        .expect("a point after the last step")
+        .frame;
+    let all = texts(&mut app);
+    assert!(
+        all.contains(&format!("UI after the step (frame {frame})")),
+        "{all:?}"
+    );
+}

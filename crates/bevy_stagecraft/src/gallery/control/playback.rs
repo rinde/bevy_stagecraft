@@ -31,6 +31,7 @@ const SETTLE_UPDATES: u8 = 2;
 
 /// Every change of drive goes through here, so a jump left behind never halts the player.
 pub(super) fn set_drive(world: &mut World, state: &mut GalleryState, to: Drive) {
+    state.drop_playback_status();
     let jumping = state.jumping_to().is_some();
     let Run::Active { drive, .. } = &mut state.run else {
         return;
@@ -250,7 +251,10 @@ pub(super) fn jump_to(world: &mut World, state: &mut GalleryState, step: usize) 
     let verdict = select(world, state, index);
     if verdict == Verdict::Accepted && state.run.drive().is_some() {
         set_drive(world, state, Drive::Jumping(step));
-        state.status = format!("Playing up to step {}", step + 1);
+        // A failed setup or view stays on the line.
+        if state.status.is_empty() {
+            state.set_playback_status(format!("Playing up to step {}", step + 1));
+        }
     }
     verdict
 }

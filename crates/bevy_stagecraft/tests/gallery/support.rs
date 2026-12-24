@@ -278,6 +278,21 @@ pub fn press_key_in(app: &mut App, window: Entity, key_code: KeyCode) {
     write_window_input(app, input);
 }
 
+pub fn type_text(app: &mut App, window: Entity, text: &str) {
+    for character in text.chars() {
+        let input = KeyboardInput {
+            key_code: KeyCode::KeyA,
+            logical_key: Key::Character(character.to_string().into()),
+            state: ButtonState::Pressed,
+            text: Some(character.to_string().into()),
+            repeat: false,
+            window,
+        };
+        write_window_input(app, input);
+        app.update();
+    }
+}
+
 #[derive(Resource, Default)]
 pub struct SummedMotion(pub Vec2);
 
@@ -304,10 +319,14 @@ pub fn play_summing_motion(app: &mut App) -> Vec2 {
 }
 
 pub fn real_wheel_down(app: &mut App, window: Entity) {
+    real_wheel(app, window, -1.0);
+}
+
+pub fn real_wheel(app: &mut App, window: Entity, lines: f32) {
     let turn = MouseWheel {
         unit: MouseScrollUnit::Line,
         x: 0.0,
-        y: -1.0,
+        y: lines,
         phase: TouchPhase::Moved,
         window,
     };

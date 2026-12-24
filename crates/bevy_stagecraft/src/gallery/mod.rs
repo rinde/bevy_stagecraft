@@ -284,7 +284,8 @@ impl Plugin for GalleryPlugin {
                 ui::update_details,
             ),
         )
-        .add_systems(PostUpdate, input::restore_real_cursor);
+        .add_systems(PostUpdate, input::restore_real_cursor)
+        .add_systems(Last, control::keep_trace.after(ScenarioSystems::Trace));
         add_clock_systems(app);
         add_window_exit_systems(app);
     }

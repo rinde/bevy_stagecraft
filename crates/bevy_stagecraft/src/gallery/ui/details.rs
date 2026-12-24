@@ -56,6 +56,7 @@ pub(in crate::gallery) struct DetailsKey {
     revision: u32,
     tab: GalleryTab,
     trace: Option<TraceKey>,
+    errors: Vec<String>,
 }
 
 /// What the run changes on the Scenario tab. A change here must not respawn rows.
@@ -68,13 +69,20 @@ pub(in crate::gallery) struct RunKey {
 fn redraw(
     commands: &mut Commands,
     details: &Query<Entity, With<Details>>,
+    errors: &[String],
+    theme: &OverlayTheme,
     fill: impl Fn(&mut ChildSpawnerCommands<'_>),
 ) {
     for entity in details {
         commands
             .entity(entity)
             .despawn_children()
-            .with_children(|panel| fill(panel));
+            .with_children(|panel| {
+                for error in errors {
+                    label(panel, error.clone(), theme.fail_text);
+                }
+                fill(panel);
+            });
     }
 }
 
@@ -98,6 +106,7 @@ pub(in crate::gallery) fn update_details(
         .or_else(|| player.as_deref().and_then(ScenarioPlayer::trace));
     let step = shown_step(&state, &report, player.as_deref());
     let trace_key = tracing_tab.then(|| trace_key(&state, &report, trace, step));
+    let errors = report.errors_outside_steps();
     let key = DetailsKey {
         selected: state.selected(),
         suggestions: state.suggestions().cloned(),
@@ -106,6 +115,7 @@ pub(in crate::gallery) fn update_details(
         revision: state.revision,
         tab: state.tab(),
         trace: trace_key,
+        errors: errors.clone(),
     };
     let run = (!tracing_tab).then(|| RunKey {
         steps: outcomes(&report),
@@ -130,13 +140,13 @@ pub(in crate::gallery) fn update_details(
         } else {
             "the expect"
         };
-        redraw(&mut commands, &details, |panel| {
+        redraw(&mut commands, &details, &errors, &theme, |panel| {
             spawn_pick_panel(panel, state.picked(), destination, &theme);
         });
         return;
     }
     if let Some(suggestions) = state.suggestions() {
-        redraw(&mut commands, &details, |panel| {
+        redraw(&mut commands, &details, &errors, &theme, |panel| {
             spawn_checklist(panel, suggestions);
         });
         return;
@@ -148,7 +158,7 @@ pub(in crate::gallery) fn update_details(
         });
         let titles = step_titles(&report, &descriptions);
         let types = noise_types(view.as_ref(), state.shows_hidden_changes());
-        redraw(&mut commands, &details, |panel| {
+        redraw(&mut commands, &details, &errors, &theme, |panel| {
             spawn_trace_panel(panel, &titles, view.as_ref(), &state, &theme);
         });
         if state.noise_types != types {
@@ -157,12 +167,12 @@ pub(in crate::gallery) fn update_details(
         return;
     }
     let Some(entry) = state.selected().and_then(|index| gallery.get(index)) else {
-        redraw(&mut commands, &details, |panel| {
+        redraw(&mut commands, &details, &errors, &theme, |panel| {
             label(panel, "Pick a scenario to see its checks and steps", DIM);
         });
         return;
     };
-    redraw(&mut commands, &details, |panel| {
+    redraw(&mut commands, &details, &errors, &theme, |panel| {
         spawn_scenario(panel, entry, &report, &theme, &descriptions);
     });
 }

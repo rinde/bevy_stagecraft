@@ -50,11 +50,14 @@ stored, and pauses, so the live app can be inspected (use **Take over**, or
 play on). It plays one script frame per update however the speed is set, and
 lands on the same frame and world as a straight run reaches before that step,
 which is the point `ScenarioTrace::before` reports. A jump is refused while
-recording.
+recording. The status line names the step that failed when one did on the way,
+and drops what it said about the jump once playback goes on.
 
 The details panel has two tabs, **Scenario** and **Trace**. The Scenario tab
 lists the selected scenario's checks and steps, and marks them as the run goes;
-with nothing selected it says so. Runs in the gallery
+with nothing selected it says so. When a setup fails, a scenario is refused or
+the app panics outside any step, the reason heads the panel, worded as in
+`ScenarioReport::failures` (`setup: ...`, `run: ...`). Runs in the gallery
 are traced (a run-all is not), and the Trace tab shows what the run did step by
 step, the same description as `trace.html` in a recording: the failure, what
 each target resolved to, each check, what changed in the world's state, and the
@@ -77,9 +80,9 @@ and every scenario, and changes the Trace tab only, not `trace.html`, the checks
 a recording suggests, or pick mode.
 
 Picking a scenario calls the app's reset hook, then the scenario's setup and
-view (a setup that fails is shown in the status line, and the run fails with
-every step and expected check skipped), resizes the primary window to the
-scenario's window size and plays it with the cursor overlay. The mouse pointer
+view (when a setup fails, the run fails with every step and expected check
+skipped), resizes the primary window to the scenario's window size and plays
+it with the cursor overlay. The mouse pointer
 also leaves what it was over, so an entity the reset keeps gets its
 `PointerOut`. The reset hook must only put the app's own state back:
 it must not despawn the gallery's, the overlay's or the Scenarios window's
@@ -158,7 +161,8 @@ in is as for [`run_ron_tests`](ron-format.md)) and watches them, as
 Playwright's UI mode does. When a file is saved the gallery reads it again,
 replaces its entry, and restarts the scenario if it is the selected one, so an
 edited check shows its new result without restarting the app. A new file is
-added to the group, also one in a new subfolder. A file that fails to load (a
+added to the group, also one in a new subfolder, and announced in the status
+line unless the gallery wrote it itself. A file that fails to load (a
 syntax error, an unknown type) shows its `LoadError` under its catalogue entry
 and in the status line, and the last version that loaded keeps working; a file
 that never loaded has an entry, named by its path below the directory, that
