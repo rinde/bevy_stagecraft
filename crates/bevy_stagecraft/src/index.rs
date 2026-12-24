@@ -706,7 +706,7 @@ pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
          .card:has(.shots){width:700px;max-width:100%}\
          .shots{display:flex;gap:.5rem;align-items:flex-start}\
          .shots figure{flex:1;min-width:0;max-width:340px;margin:.4rem 0}\
-         .shots img{outline:1px solid #777}\
+         .shots img{width:auto;max-width:100%;outline:1px solid #777}\
          .card h3{margin:.2rem 0}.card small{font-weight:normal;opacity:.7}\
          ul{list-style:none;padding:0;margin:.4rem 0;font-size:.9rem}\
          li.pass{color:#7fdc8c}li.fail{color:#ff7a7a}li.skipped{color:#999}\
