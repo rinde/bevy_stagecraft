@@ -6,7 +6,7 @@ use bevy::{
     picking::{events::PointerClick, pointer::PointerButton},
     prelude::On,
     text::{FontSize, TextColor, TextFont},
-    ui::{BackgroundColor, BorderRadius, FlexWrap, Node, UiRect, px, widget::Text},
+    ui::{BackgroundColor, BorderColor, BorderRadius, FlexWrap, Node, UiRect, px, widget::Text},
 };
 
 use crate::{
@@ -20,6 +20,7 @@ const FONT_SIZE: f32 = 15.0;
 
 pub(super) const PADDING: f32 = 6.0;
 pub(super) const GAP: f32 = 6.0;
+pub(super) const BORDER: f32 = 2.0;
 
 pub(super) const BACKGROUND: Color = Color::srgb(0.1, 0.11, 0.14);
 pub(super) const PANEL: Color = Color::srgb(0.07, 0.08, 0.1);
@@ -28,6 +29,7 @@ pub(super) const BUTTON_ON: Color = Color::srgb(0.08, 0.16, 0.45);
 pub(super) const BUTTON_OFF: Color = Color::srgb(0.14, 0.15, 0.19);
 
 pub(super) const TEXT: Color = Color::srgb(0.9, 0.9, 0.92);
+pub(super) const BORDER_ON: Color = TEXT;
 
 pub(super) const DIM: Color = Color::srgb(0.6, 0.62, 0.68);
 
@@ -38,6 +40,16 @@ pub(super) fn font() -> TextFont {
         font_size: FontSize::Px(FONT_SIZE),
         ..TextFont::default()
     }
+}
+
+/// The border says "on" to whoever cannot tell the backgrounds apart.
+pub(super) fn shade(on: bool) -> (BackgroundColor, BorderColor) {
+    let (background, border) = if on {
+        (BUTTON_ON, BORDER_ON)
+    } else {
+        (BUTTON, Color::NONE)
+    };
+    (BackgroundColor(background), BorderColor::all(border))
 }
 
 pub(super) fn label(
@@ -63,11 +75,12 @@ pub(super) fn clickable(
             marker,
             NotUnderTest,
             Node {
-                padding: UiRect::axes(px(PADDING * 2.0), px(PADDING)),
+                padding: UiRect::axes(px(PADDING.mul_add(2.0, -BORDER)), px(PADDING - BORDER)),
+                border: UiRect::all(px(BORDER)),
                 border_radius: BorderRadius::all(px(4)),
                 ..Node::default()
             },
-            BackgroundColor(BUTTON),
+            shade(false),
         ))
         .observe(
             move |click: On<PointerClick>, mut state: ResMut<GalleryState>| {
@@ -119,7 +132,7 @@ pub(super) fn outcome_mark(outcome: &Outcome, theme: &OverlayTheme) -> (String, 
 mod tests {
     use bevy::color::{Color, Luminance};
 
-    use super::{BACKGROUND, BUTTON, BUTTON_OFF, BUTTON_ON, DIM, ERROR, PANEL, TEXT};
+    use super::{BACKGROUND, BORDER_ON, BUTTON, BUTTON_OFF, BUTTON_ON, DIM, ERROR, PANEL, TEXT};
     use crate::overlay::OverlayTheme;
 
     /// WCAG AA, small text.
@@ -156,5 +169,15 @@ mod tests {
             })
             .collect();
         assert_eq!(hard, Vec::<String>::new());
+    }
+
+    /// WCAG AA, parts of a control that carry its state.
+    const LEAST_BORDER_CONTRAST: f32 = 3.0;
+
+    #[test]
+    fn the_border_of_a_button_that_is_on_stands_out() {
+        for under in [BUTTON_ON, BUTTON, PANEL, BACKGROUND] {
+            assert!(contrast(BORDER_ON, under) >= LEAST_BORDER_CONTRAST);
+        }
     }
 }

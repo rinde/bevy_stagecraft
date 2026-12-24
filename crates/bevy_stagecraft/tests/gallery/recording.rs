@@ -375,11 +375,13 @@ fn stopping_a_recording_lists_the_suggested_checks_and_a_click_unticks_one_in_th
 
     let second = scenarios_window(&mut app);
     let at = button_center(&mut app, &row);
+    assert!(bordered(&mut app, &row), "a ticked row");
     move_in(&mut app, second, at);
     app.update();
     app.update();
     click_in(&mut app, second);
     app.update();
+    assert!(!bordered(&mut app, &row.replace("[x]", "[ ]")), "unticked");
     let state = app.world().resource::<GalleryState>();
     let suggestions = state.suggestions().expect("still listed");
     assert!(!suggestions.is_ticked(index), "the click unticked it");

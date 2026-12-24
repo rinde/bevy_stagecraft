@@ -2,6 +2,7 @@
 
 use bevy::{
     ecs::{
+        change_detection::DetectChangesMut,
         component::Component,
         entity::Entity,
         hierarchy::ChildSpawnerCommands,
@@ -10,12 +11,10 @@ use bevy::{
     },
     picking::{events::PointerClick, pointer::PointerButton},
     prelude::On,
-    ui::{BackgroundColor, BorderRadius, Display, FlexWrap, Node, UiRect, px},
+    ui::{BackgroundColor, BorderColor, BorderRadius, Display, FlexWrap, Node, UiRect, px},
 };
 
-use super::widgets::{
-    BUTTON, BUTTON_OFF, BUTTON_ON, DIM, GAP, PADDING, TEXT, clickable, label, row,
-};
+use super::widgets::{BORDER, BUTTON_OFF, DIM, GAP, PADDING, TEXT, clickable, label, row, shade};
 use crate::{
     gallery::{
         Gallery, GalleryAction, GalleryState, Speed,
@@ -220,11 +219,12 @@ pub(super) fn panel_button(
             control,
             NotUnderTest,
             Node {
-                padding: UiRect::axes(px(PADDING), px(1)),
+                padding: UiRect::axes(px(PADDING - BORDER), px(0)),
+                border: UiRect::all(px(BORDER)),
                 border_radius: BorderRadius::all(px(3)),
                 ..Node::default()
             },
-            BackgroundColor(if on { BUTTON_ON } else { BUTTON }),
+            shade(on),
         ))
         .observe(
             move |click: On<PointerClick>, mut state: ResMut<GalleryState>| {
@@ -359,21 +359,19 @@ pub(in crate::gallery) fn style_controls(
     state: Res<GalleryState>,
     gallery: Res<Gallery>,
     recorder: Option<Res<SessionRecorder>>,
-    mut buttons: Query<(&Control, &mut BackgroundColor, &mut Node), Without<StaticShade>>,
-    mut tag_buttons: Query<(&TagButton, &mut BackgroundColor), Without<Control>>,
+    mut buttons: Query<
+        (&Control, &mut BackgroundColor, &mut BorderColor, &mut Node),
+        Without<StaticShade>,
+    >,
+    mut tag_buttons: Query<(&TagButton, &mut BackgroundColor, &mut BorderColor), Without<Control>>,
 ) {
     let tag = state.tag_in_force(&gallery);
-    for (TagButton(own), mut color) in &mut tag_buttons {
-        let wanted = if own.as_deref() == tag {
-            BUTTON_ON
-        } else {
-            BUTTON
-        };
-        if color.0 != wanted {
-            color.0 = wanted;
-        }
+    for (TagButton(own), mut color, mut border) in &mut tag_buttons {
+        let (wanted, wanted_border) = shade(own.as_deref() == tag);
+        color.set_if_neq(wanted);
+        border.set_if_neq(wanted_border);
     }
-    for (control, mut color, mut node) in &mut buttons {
+    for (control, mut color, mut border, mut node) in &mut buttons {
         if matches!(control, Control::RetrySave) {
             let unsaved = recorder
                 .as_ref()
@@ -439,15 +437,12 @@ pub(in crate::gallery) fn style_controls(
             | Control::NewFromCurrent
             | Control::FormField(..) => false,
         };
-        let wanted = if is_disabled(*control, &state) {
-            BUTTON_OFF
-        } else if on {
-            BUTTON_ON
-        } else {
-            BUTTON
-        };
-        if color.0 != wanted {
-            color.0 = wanted;
+        let disabled = is_disabled(*control, &state);
+        let (mut wanted, wanted_border) = shade(on && !disabled);
+        if disabled {
+            wanted.0 = BUTTON_OFF;
         }
+        color.set_if_neq(wanted);
+        border.set_if_neq(wanted_border);
     }
 }
