@@ -123,6 +123,12 @@ app does on a release (a state change it sets there, too) comes before it. After
 new run's first one. `start` comes after your own setup, so to keep the release
 out of it, call `stop`, update the app twice, then set up and `start`.
 
+In the [gallery](gallery.md), where a selection (a restart or a loop's replay
+too) finds a key, button or finger held, it is released and the reset and setup
+run two updates later, so what the app does on the release, a state change it
+sets there included, happens first. Until then the Scenario tab says "starting"
+and **Record** is refused. A panic on the release fails the setup.
+
 ## Several pointer moves in one frame
 
 A real mouse can report several moves before the app reads them. A handler

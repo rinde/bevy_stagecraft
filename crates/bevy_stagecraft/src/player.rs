@@ -286,12 +286,22 @@ impl ScenarioPlayer {
     #[cfg(feature = "gallery")]
     pub(crate) fn hold_panics(&mut self, world: &mut World) {
         // Installs anew: the app may have replaced the handler, and what was caught is stale.
-        let stale = self.take_caught();
-        log_panics(self.between_runs.get_or_insert_default(), stale);
+        let caught = self.take_caught();
+        // Already held where the gallery released input before this setup.
+        if let Some(held) = &mut self.held {
+            keep_new(held, caught);
+        } else {
+            log_panics(self.between_runs.get_or_insert_default(), caught);
+            self.held = Some(Vec::new());
+        }
         self.restore_handler(world);
         self.keeps_catching = true;
-        self.held = Some(Vec::new());
         self.sync_error_handler(world);
+    }
+
+    #[cfg(feature = "gallery")]
+    pub(crate) const fn holds_panics(&self) -> bool {
+        self.held.is_some()
     }
 
     /// Returns what was held. Call [`sync_error_handler`] after the start that follows.

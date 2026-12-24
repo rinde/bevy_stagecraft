@@ -27,7 +27,8 @@ pub(super) use self::run_all::cut_run_short;
 use self::{
     pick::{apply_pick, toggle_pick},
     playback::{
-        chosen_variant, jump_to, restart, resume, select, set_drive, step, take_over, toggle_play,
+        chosen_variant, jump_to, restart, resume, select, set_drive, set_up, step, take_over,
+        toggle_play,
     },
     recording::{name_recording, new_empty, record, retry_save, stop_recording, toggle_suggestion},
     run_all::{record_outcome, run_next},
@@ -475,6 +476,19 @@ pub(super) fn drive(world: &mut World) {
 }
 
 fn drive_state(world: &mut World, state: &mut GalleryState) {
+    // Taking over does not stop the setup of what was selected.
+    if let Run::Active {
+        entry,
+        phase: RunPhase::Releasing(left),
+        drive,
+    } = state.run
+    {
+        if left > 0 {
+            set_phase(state, RunPhase::Releasing(left - 1));
+            return;
+        }
+        set_up(world, state, entry, drive);
+    }
     if state.is_taken_over() {
         return;
     }
@@ -485,6 +499,7 @@ fn drive_state(world: &mut World, state: &mut GalleryState) {
         return;
     };
     match phase {
+        RunPhase::Releasing(_) => {}
         RunPhase::Settling(left) => {
             if left > 1 {
                 set_phase(state, RunPhase::Settling(left - 1));

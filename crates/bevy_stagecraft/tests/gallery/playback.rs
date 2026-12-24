@@ -3,7 +3,7 @@ use crate::support::*;
 use bevy::{app::AppExit, prelude::*};
 use bevy_stagecraft::{
     AppAction, Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, NoiseFilter,
-    ReflectAppAction, Scenario, ScenarioResult, Speed, Step,
+    ReflectAppAction, Scenario, ScenarioResult, Speed, Step, SyntheticInput,
     player::{ScenarioReport, ScenarioStatus},
 };
 
@@ -330,5 +330,132 @@ fn an_app_step_is_one_step_of_one_frame_and_is_listed_with_its_value() {
             .any(|text| text.contains("2. App: Set(7)")),
         "{:?}",
         texts(&mut app)
+    );
+}
+
+/// What the app did on a release of `A`, each with the resets made before it.
+#[derive(Resource, Default)]
+struct Heard(Vec<(&'static str, u32)>);
+
+#[derive(Resource)]
+struct Shortcut;
+
+/// Acts again in the update after the release, as a state change does.
+fn hear_release(
+    keys: Res<ButtonInput<KeyCode>>,
+    pending: Option<Res<Shortcut>>,
+    resets: Res<Resets>,
+    mut heard: ResMut<Heard>,
+    mut commands: Commands,
+) {
+    if pending.is_some() {
+        heard.0.push(("shortcut", resets.0));
+        commands.remove_resource::<Shortcut>();
+    }
+    if keys.just_released(KeyCode::KeyA) {
+        heard.0.push(("released", resets.0));
+        commands.insert_resource(Shortcut);
+    }
+}
+
+fn hold_a(app: &mut App) {
+    ask(app, GalleryAction::Select(0));
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_key(KeyCode::KeyA);
+    app.update();
+    app.update();
+}
+
+fn app_holding_a() -> App {
+    let mut app = gallery_app();
+    app.init_resource::<Heard>()
+        .add_systems(Update, hear_release);
+    hold_a(&mut app);
+    app
+}
+
+#[test]
+fn select_releases_what_is_held_before_the_next_reset() {
+    let mut app = app_holding_a();
+    ask(&mut app, GalleryAction::Select(1));
+    assert_eq!(app.world().resource::<GalleryState>().selected(), Some(1));
+    assert!(!finished(app.world()));
+    run_until(&mut app, 400, finished);
+    assert_eq!(
+        app.world().resource::<Heard>().0,
+        [("released", 1), ("shortcut", 1)]
+    );
+    assert_eq!(app.world().resource::<Resets>().0, 2);
+    let report = app.world().resource::<ScenarioReport>();
+    assert!(report.passed(), "{:?}", report.failures());
+}
+
+#[test]
+fn selecting_again_during_the_release_releases_once() {
+    let mut app = app_holding_a();
+    ask(&mut app, GalleryAction::Select(1));
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 400, finished);
+    assert_eq!(
+        app.world().resource::<Heard>().0,
+        [("released", 1), ("shortcut", 1)]
+    );
+    assert_eq!(app.world().resource::<Resets>().0, 2);
+    assert_eq!(count(app.world()), 2);
+}
+
+#[test]
+fn a_jump_and_a_take_over_during_the_release_outlast_it() {
+    let mut app = app_holding_a();
+    ask(&mut app, GalleryAction::JumpTo(2));
+    for _ in 0..30 {
+        app.update();
+    }
+    assert_eq!(frames(app.world()), 11, "paused before the third step");
+    assert!(!app.world().resource::<GalleryState>().is_playing());
+
+    hold_a(&mut app);
+    ask(&mut app, GalleryAction::Select(1));
+    ask(&mut app, GalleryAction::TakeOver);
+    for _ in 0..5 {
+        app.update();
+    }
+    let state = app.world().resource::<GalleryState>();
+    assert!(state.is_taken_over());
+    assert_eq!(state.selected(), Some(1));
+    assert_eq!(app.world().resource::<Resets>().0, 4);
+}
+
+#[test]
+fn record_waits_for_the_setup_that_follows_a_release() {
+    let mut app = app_holding_a();
+    ask(&mut app, GalleryAction::Select(1));
+    ask(&mut app, GalleryAction::Record);
+    let state = app.world().resource::<GalleryState>();
+    assert!(!state.is_recording());
+    assert!(
+        state.status().contains("Cannot record"),
+        "{}",
+        state.status()
+    );
+}
+
+#[test]
+fn a_panic_on_the_release_fails_the_next_setup() {
+    let mut app = gallery_app();
+    app.add_systems(Update, |keys: Res<ButtonInput<KeyCode>>| {
+        assert!(!keys.just_released(KeyCode::KeyA), "the release broke");
+    });
+    hold_a(&mut app);
+    ask(&mut app, GalleryAction::Select(1));
+    run_until(&mut app, 400, finished);
+    let report = app.world().resource::<ScenarioReport>();
+    assert!(
+        report
+            .setup_failure
+            .as_ref()
+            .is_some_and(|failure| failure.contains("the release broke")),
+        "{report:?}"
     );
 }

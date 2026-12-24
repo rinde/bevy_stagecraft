@@ -20,6 +20,11 @@ use crate::{
 };
 
 pub(super) fn record(world: &mut World, state: &mut GalleryState) -> Verdict {
+    // The setup still to come would reset the app in the middle of the recording.
+    if state.run.is_releasing() {
+        "Cannot record before the scenario is set up".clone_into(&mut state.status);
+        return Verdict::Refused;
+    }
     if let Err(error) = session::start(world, RECORDING_NAME) {
         state.status = format!("Cannot record: {error}");
         return Verdict::Refused;
