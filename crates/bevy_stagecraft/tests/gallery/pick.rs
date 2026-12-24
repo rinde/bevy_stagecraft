@@ -6,8 +6,8 @@ use bevy::{
     prelude::*,
 };
 use bevy_stagecraft::{
-    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, HeadlessPlugins, NoiseFilter,
-    Registry, Scenario, Script, Step, Target, WidgetRole,
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, GalleryTab, HeadlessPlugins,
+    NoiseFilter, Registry, Scenario, Script, Step, Target, WidgetRole,
     overlay::{OverlayPickOutline, PickHighlight},
     player::ScenarioReport,
 };
@@ -260,4 +260,34 @@ fn escape_in_either_window_ends_pick_mode_and_never_starts_it() {
     press_key_in(&mut app, second, KeyCode::Escape);
     app.update();
     assert!(!app.world().resource::<GalleryState>().is_picking());
+}
+
+#[test]
+fn playback_that_ends_pick_mode_drops_the_line_asking_to_stop_picking() {
+    for action in [
+        GalleryAction::TogglePlay,
+        GalleryAction::StepFrame,
+        GalleryAction::StepStep,
+        GalleryAction::TakeOver,
+        GalleryAction::Resume,
+    ] {
+        let mut app = gallery_app();
+        ask(&mut app, GalleryAction::Select(0));
+        run_until(&mut app, 100, |world| frames(world) >= 4);
+        if action == GalleryAction::Resume {
+            ask(&mut app, GalleryAction::TakeOver);
+        }
+        ask(&mut app, GalleryAction::TogglePick);
+        ask(&mut app, GalleryAction::ShowTab(GalleryTab::Trace));
+        assert_eq!(
+            app.world().resource::<GalleryState>().status(),
+            "Stop picking to see the panel"
+        );
+
+        ask(&mut app, action.clone());
+
+        let state = app.world().resource::<GalleryState>();
+        assert!(!state.is_picking(), "{action:?}");
+        assert_eq!(state.status(), "", "{action:?}");
+    }
 }

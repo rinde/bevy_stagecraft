@@ -103,6 +103,24 @@ fn a_list_taller_than_the_window(world: &mut World) {
     spawn_rows(world, list, 100);
 }
 
+/// A 200 px page holding a 100 px spacer and a list taller than the page's view.
+fn a_tall_list_in_a_page(world: &mut World, height: f32, rows: u32) {
+    root(world);
+    let page = world.spawn((Page, ScrollArea, scrolling(200.0))).id();
+    world.spawn((
+        Node {
+            height: px(100),
+            flex_shrink: 0.0,
+            ..Node::default()
+        },
+        ChildOf(page),
+    ));
+    let list = world
+        .spawn((List, ScrollArea, scrolling(height), ChildOf(page)))
+        .id();
+    spawn_rows(world, list, rows);
+}
+
 #[derive(Component)]
 struct Grown;
 
@@ -317,4 +335,118 @@ fn the_trace_words_the_step_and_keeps_where_the_widget_ended_up() {
     );
     let found = &trace.step(0).expect("what step 0 recorded").targets;
     assert!(found.len() == 1 && found[0].found.is_ok(), "{found:?}");
+}
+
+#[test]
+fn every_row_is_reached_in_a_list_taller_than_the_page_around_it() {
+    for (height, rows) in [(400.0, 50), (600.0, 50), (1000.0, 80)] {
+        for row in 0..rows {
+            let row = format!("Row {row}");
+            let scenario = click_row(a_list, &row)
+                .setup(move |world: &mut World| a_tall_list_in_a_page(world, height, rows));
+            let (report, app) = run(&scenario);
+            assert!(report.passed(), "{height} {row}: {:?}", report.failures());
+            assert_eq!(clicked(&app), [row]);
+        }
+    }
+}
+
+#[test]
+fn rows_of_a_tall_list_are_reached_one_after_the_other() {
+    let rows = ["Row 79", "Row 7", "Row 26", "Row 0"];
+    let scenario = Scenario::new("back and forth")
+        .setup(|world: &mut World| a_tall_list_in_a_page(world, 1000.0, 80))
+        .steps(rows.into_iter().flat_map(|row| {
+            [
+                Step::scroll_into_view(Target::text(row)),
+                Step::move_to(Target::text(row)),
+                Step::click(),
+                Step::wait(2),
+            ]
+        }));
+    let (report, app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(clicked(&app), rows);
+}
+
+/// Pages one in another, each with a spacer above an area that is taller than it.
+fn three_areas_each_taller_than_the_one_around(world: &mut World) {
+    root(world);
+    let mut outer = world.spawn((ScrollArea, scrolling(200.0))).id();
+    for height in [400.0, 700.0] {
+        world.spawn((
+            Node {
+                height: px(100),
+                flex_shrink: 0.0,
+                ..Node::default()
+            },
+            ChildOf(outer),
+        ));
+        outer = world
+            .spawn((ScrollArea, scrolling(height), ChildOf(outer)))
+            .id();
+    }
+    spawn_rows(world, outer, ROWS);
+}
+
+#[test]
+fn rows_are_reached_through_three_tall_areas() {
+    for row in ["Row 0", "Row 9", "Row 25", "Row 49"] {
+        let (report, app) = run(&click_row(three_areas_each_taller_than_the_one_around, row));
+        assert!(report.passed(), "{row}: {:?}", report.failures());
+        assert_eq!(clicked(&app), [row]);
+    }
+}
+
+fn scrolling_sideways(width: f32) -> impl Bundle {
+    (
+        Node {
+            width: px(width),
+            height: px(100),
+            flex_shrink: 0.0,
+            overflow: Overflow::scroll_x(),
+            ..Node::default()
+        },
+        ScrollPosition::default(),
+    )
+}
+
+fn a_wide_strip_in_a_page(world: &mut World) {
+    root(world);
+    let page = world.spawn((ScrollArea, scrolling_sideways(200.0))).id();
+    world.spawn((
+        Node {
+            width: px(100),
+            flex_shrink: 0.0,
+            ..Node::default()
+        },
+        ChildOf(page),
+    ));
+    let strip = world
+        .spawn((ScrollArea, scrolling_sideways(600.0), ChildOf(page)))
+        .id();
+    for item in 0..ROWS {
+        world.spawn((
+            Button,
+            Node {
+                width: px(ROW_HEIGHT),
+                flex_shrink: 0.0,
+                overflow: Overflow::clip(),
+                ..Node::default()
+            },
+            ChildOf(strip),
+            children![Text::new(format!("{item}"))],
+        ));
+    }
+}
+
+#[test]
+fn items_of_a_strip_wider_than_the_page_around_it_are_scrolled_to() {
+    for item in ["0", "8", "12", "30", "49"] {
+        let scenario = Scenario::new("sideways")
+            .setup(a_wide_strip_in_a_page)
+            .step(Step::scroll_into_view(Target::text(item)).with_timeout(SHORT_TIMEOUT));
+        let (report, _) = run(&scenario);
+        assert!(report.passed(), "{item}: {:?}", report.failures());
+    }
 }

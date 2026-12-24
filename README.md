@@ -82,7 +82,8 @@ The API is documented in rustdoc: `cargo doc --open`.
 | Guide | Read it when |
 | ----- | ------------ |
 | [Scenarios](agent-docs/usage/scenarios.md) | you drive an app with synthetic input or wait for a target |
-| [Input](agent-docs/usage/input.md) | you type text, or move the pointer in bursts or by touch, or your app reads `MouseMotion` |
+| [Input](agent-docs/usage/input.md) | you click, scroll or move the pointer in bursts or by touch, or your app reads `MouseMotion` |
+| [Keyboard](agent-docs/usage/keyboard.md) | you type text, replace a field's text or tap keys |
 | [A panic in the app](agent-docs/usage/panics.md) | a panic in the app under test fails a step, a check or the setup, or ends the test |
 | [Extension points](agent-docs/usage/extension-points.md) | the app needs its own checks, setups, views, targets or actions |
 | [Checks](agent-docs/usage/checks.md) | you assert on text, state, counts, targets, tree snapshots or captured values |
