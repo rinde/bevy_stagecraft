@@ -18,11 +18,6 @@ use crate::{
     script::{check_scale_factor, check_window_size},
 };
 
-#[cfg(feature = "record")]
-pub(crate) const UNRECORDABLE: &str = "the recorder cannot record a scenario with `Resize` or \
-                                       `Rescale` yet, as it draws into one picture of a fixed size; \
-                                       run it headless or in the gallery";
-
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum WindowChange {
     Resize { width: u32, height: u32 },
@@ -31,10 +26,6 @@ pub(crate) enum WindowChange {
 
 impl WindowChange {
     pub(crate) fn apply(self, world: &mut World) -> Result<(), String> {
-        #[cfg(feature = "record")]
-        if world.contains_resource::<crate::recorder::RecorderTarget>() {
-            return Err(UNRECORDABLE.into());
-        }
         let Some((window, size, scale_override)) = world
             .query_filtered::<(Entity, &Window), With<PrimaryWindow>>()
             .iter(world)

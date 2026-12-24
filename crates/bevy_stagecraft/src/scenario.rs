@@ -246,13 +246,12 @@ pub enum Step {
     /// panic fails the step and stops the script.
     App(AppActionValue),
     /// Gives the primary window this size in logical pixels, taking one frame:
-    /// `Resize(width: 400, height: 600)`. The recorder refuses a scenario that has one.
+    /// `Resize(width: 400, height: 600)`.
     Resize {
         width: u32,
         height: u32,
     },
     /// Gives the primary window this scale factor and keeps its logical size: `Rescale(2.0)`.
-    /// The recorder refuses a scenario that has one.
     Rescale(f32),
     /// Waits at most `frames` for the target instead of the action timeout:
     /// `Timeout(120, MoveTo(Text("Go")))`. Around a step that does not wait for a target, the
