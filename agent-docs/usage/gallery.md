@@ -19,12 +19,21 @@ The **Filter** field limits the catalogue to the entries whose name, description
 A group with no entry left is hidden. Click the field to type.
 Backspace deletes, and Enter, Escape or a click elsewhere in the window ends typing.
 While the field has focus the keys are the field's, not the shortcuts.
-Typing changes what the catalogue shows only, not what **Run all** plays.
+Typing changes what the catalogue shows, and so what the next **Run all** plays.
 
 `GalleryPlugin::with_filter("text")` starts with the field set to `text`. One match is
 selected and plays at once; several are listed with nothing selected; none warns and
 shows an empty list. With `.with_run_all()` the run plays only the matches and leaves the
 others out of the report.
+
+**Run all** and **Run failed**, at the top of the window, play scenarios one after another, each
+once, in every variant. **Run all** plays the ones listed, so the filter and the tag apply. **Run
+failed** plays the listed ones whose last finished run failed; editing a file does not take it off
+that list. The status line shows the progress and totals, such as `Run all: 12 of 40, 2 failed`.
+Skipped scenarios and files that do not load are counted, and changed files are read after the run.
+Choosing a scenario or a variant, pausing, stepping, restarting, a jump, **Take over**, **Pick**
+or recording stops the run; its totals stay until the next of these. At the end the window stays
+open, paused on the last scenario played, whether loop is on or not. These runs are not traced.
 
 `GalleryPlugin::with_recording_only()` opens the window at `RECORDING_WINDOW_SIZE` (360x240) with
 only the Record / Stop recording button (and Retry save after a failed write) and the status line,
@@ -58,7 +67,7 @@ lists the selected scenario's checks and steps, and marks them as the run goes;
 with nothing selected it says so. When a setup fails, a scenario is refused or
 the app panics outside any step, the reason heads the panel, worded as in
 `ScenarioReport::failures` (`setup: ...`, `run: ...`). Runs in the gallery
-are traced (a run-all is not), and the Trace tab shows what the run did step by
+are traced (a run of several is not), and the Trace tab shows what the run did step by
 step, the same description as `trace.html` in a recording: the failure, what
 each target resolved to, each check, what changed in the world's state, and the
 UI tree before or after the step (**Before** / **After**). **Follow** keeps it
@@ -176,7 +185,7 @@ and size, with no extra dependency; this is part of feature `gallery` only.
 Changes made in the gallery (a check added by **Pick**) live in the catalogue
 until the file is read again, so **Export RON** them first.
 
-To run the whole catalogue unattended, add `.with_run_all()` to the plugin
+To run the whole catalogue unattended (run-all), add `.with_run_all()` to the plugin
 (the example does so with `--run-all`; `just gallery-test` is the one command).
 Every entry is reset, set up and played once, in order, with the controls off.
 A failing scenario does not stop the rest. At the end the outcome is logged

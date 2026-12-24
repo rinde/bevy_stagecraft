@@ -21,6 +21,7 @@ mod playback;
 mod reasons;
 mod recording;
 mod run_all;
+mod run_listed;
 mod speeds;
 mod support;
 mod trace;

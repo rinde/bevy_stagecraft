@@ -1,5 +1,6 @@
 //! What the gallery does with each request, and the frame loop of a run.
 
+mod listed;
 mod pick;
 mod playback;
 mod recording;
@@ -31,8 +32,8 @@ use super::{
     catalogue::Gallery,
     run::{Drive, Run, RunPhase},
     state::{
-        FilterFocus, GalleryAction, GalleryPhase, GalleryState, GalleryTab, PendingStep, Picking,
-        Recording, ScenarioResult, TraceWorld,
+        FilterFocus, GalleryAction, GalleryPhase, GalleryState, GalleryTab, ListedKind,
+        PendingStep, Picking, Recording, ScenarioResult, TraceWorld,
     },
     ui::followed_step,
 };
@@ -75,6 +76,8 @@ const fn rule(action: &GalleryAction) -> (Forget, WhileRecording) {
         GalleryAction::Select(_)
         | GalleryAction::SelectVariant(_)
         | GalleryAction::Restart
+        | GalleryAction::RunAll
+        | GalleryAction::RunFailed
         | GalleryAction::NewEmpty => (Forget::Trace, WhileRecording::Refused),
         GalleryAction::JumpTo(_) | GalleryAction::Record | GalleryAction::NewFromCurrent => {
             (Forget::Checklist, WhileRecording::Refused)
@@ -107,6 +110,24 @@ const fn rule(action: &GalleryAction) -> (Forget, WhileRecording) {
         | GalleryAction::UseNoise(_)
         | GalleryAction::ToggleHiddenChanges => (Forget::Nothing, WhileRecording::Allowed),
     }
+}
+
+const fn interrupts_listed_run(action: &GalleryAction) -> bool {
+    matches!(
+        action,
+        GalleryAction::Select(_)
+            | GalleryAction::SelectVariant(_)
+            | GalleryAction::Restart
+            | GalleryAction::JumpTo(_)
+            | GalleryAction::TogglePlay
+            | GalleryAction::StepFrame
+            | GalleryAction::StepStep
+            | GalleryAction::TakeOver
+            | GalleryAction::TogglePick
+            | GalleryAction::Record
+            | GalleryAction::NewEmpty
+            | GalleryAction::NewFromCurrent
+    )
 }
 
 fn forget(state: &mut GalleryState, forget: Forget) {
@@ -280,8 +301,12 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
         "Stop recording first".clone_into(&mut state.status);
         return;
     }
+    let interrupts = interrupts_listed_run(&action);
     if perform(world, state, action, recording) == Verdict::Accepted {
         forget(state, forgets);
+        if interrupts {
+            state.interrupt_listed_run();
+        }
     }
 }
 
@@ -295,6 +320,8 @@ fn perform(
         GalleryAction::Select(index) => return select(world, state, index),
         GalleryAction::SelectVariant(variant) => return select_variant(world, state, variant),
         GalleryAction::Restart => return restart(world, state),
+        GalleryAction::RunAll => return listed::start(world, state, ListedKind::All),
+        GalleryAction::RunFailed => return listed::start(world, state, ListedKind::Failed),
         GalleryAction::JumpTo(step) => return jump_to(world, state, step),
         GalleryAction::TogglePlay => return toggle_play(world, state),
         GalleryAction::StepFrame => return step(world, state, false),
@@ -417,7 +444,7 @@ fn start(world: &mut World, state: &mut GalleryState) {
             state.status = format!("Setup failed: {error}");
         }
         player.pause_before(state.jumping_to());
-        if !state.is_running_all() {
+        if !state.is_running_all() && !state.is_running_listed() {
             // Take everything; the Trace tab filters when it draws.
             player.enable_trace(NoiseFilter::nothing());
         }
@@ -488,7 +515,7 @@ fn finish(world: &mut World, state: &mut GalleryState, entry: usize) {
     } else {
         ScenarioResult::Failed
     };
-    state.results.insert((entry, state.variant), result);
+    state.record_result((entry, state.variant), result);
     match state.run.drive() {
         Some(Drive::Stepping(_)) => set_drive(world, state, Drive::Paused),
         Some(Drive::Jumping(_)) => set_drive(world, state, Drive::Playing),
@@ -499,7 +526,15 @@ fn finish(world: &mut World, state: &mut GalleryState, entry: usize) {
         run_next(world, state);
         return;
     }
+    let listed = state.is_running_listed();
+    if listed && listed::advance(world, state, result) {
+        return;
+    }
     set_phase(state, RunPhase::Finished(state.loop_pause));
+    if listed {
+        // A looping replay would take the end of the run off the screen.
+        set_drive(world, state, Drive::Paused);
+    }
 }
 
 /// Only after the run's last update is traced: taking it sooner loses the world after the last step.

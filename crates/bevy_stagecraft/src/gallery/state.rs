@@ -1,7 +1,7 @@
 //! Everything that changes [`GalleryState`] goes through [`GalleryState::request`]
 //! and is carried out before the script next advances.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use core::time::Duration;
 use std::{
     fs,
@@ -153,6 +153,10 @@ pub enum GalleryAction {
     /// Runs to the end of the next step when between steps.
     StepStep,
     Restart,
+    /// Plays the listed scenarios, so the filter and the tag apply, in every variant.
+    RunAll,
+    /// Like [`Self::RunAll`], only those whose last finished run failed.
+    RunFailed,
     SetSpeed(Speed),
     ToggleLoop,
     TakeOver,
@@ -465,6 +469,83 @@ pub(super) struct RunAll {
     pub(super) cut_short: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ListedKind {
+    All,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListedStage {
+    Running,
+    Stopped,
+    Done,
+}
+
+/// A run of the listed scenarios; kept when it is over, for its totals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ListedRun {
+    kind: ListedKind,
+    stage: ListedStage,
+    /// Entry and variant indices.
+    queue: Vec<(usize, usize)>,
+    ended: usize,
+    failed: usize,
+    skipped: usize,
+}
+
+impl ListedRun {
+    pub(super) const fn new(kind: ListedKind, queue: Vec<(usize, usize)>) -> Self {
+        Self {
+            kind,
+            stage: ListedStage::Running,
+            queue,
+            ended: 0,
+            failed: 0,
+            skipped: 0,
+        }
+    }
+
+    pub(super) fn next(&self) -> Option<(usize, usize)> {
+        self.queue.get(self.ended).copied()
+    }
+
+    pub(super) const fn count(&mut self, result: ScenarioResult) {
+        self.ended += 1;
+        match result {
+            ScenarioResult::Passed => {}
+            ScenarioResult::Failed => self.failed += 1,
+            ScenarioResult::Skipped => self.skipped += 1,
+        }
+    }
+
+    pub(super) const fn finish(&mut self) {
+        self.stage = ListedStage::Done;
+    }
+
+    fn progress(&self) -> String {
+        let run = match self.kind {
+            ListedKind::All => "Run all",
+            ListedKind::Failed => "Run failed",
+        };
+        let stage = match self.stage {
+            ListedStage::Running => "",
+            ListedStage::Stopped => " stopped",
+            ListedStage::Done => " done",
+        };
+        let skipped = match self.skipped {
+            0 => String::new(),
+            skipped => format!(", {skipped} skipped"),
+        };
+        format!(
+            "{run}{stage}: {} of {}, {} failed{skipped}",
+            self.ended,
+            self.queue.len(),
+            self.failed
+        )
+    }
+}
+
 #[derive(Resource, Debug, Clone)]
 pub struct GalleryState {
     pub(super) run: Run,
@@ -485,6 +566,8 @@ pub struct GalleryState {
     pub(crate) original_rem: Option<RemSize>,
     /// Keyed by entry index and variant index.
     pub(crate) results: BTreeMap<(usize, usize), ScenarioResult>,
+    /// Unlike `results`, outlasts a reload of the file: what **Run failed** plays.
+    pub(super) failed_last: BTreeSet<(usize, usize)>,
     pub(crate) export_dir: PathBuf,
     pub(crate) status: String,
     /// The last status that stops being true when playback goes on.
@@ -500,6 +583,7 @@ pub struct GalleryState {
     pub(crate) setup: Result<(), String>,
     /// Set while the whole catalog plays; the next entry follows the last finished.
     pub(super) run_all: Option<RunAll>,
+    pub(super) listed: Option<ListedRun>,
     /// The exit is the gallery's own, not the app's.
     pub(super) exiting: bool,
     pub(crate) tab: GalleryTab,
@@ -534,6 +618,7 @@ impl GalleryState {
             original_window: None,
             original_rem: None,
             results: BTreeMap::new(),
+            failed_last: BTreeSet::new(),
             export_dir,
             status: String::new(),
             playback_status: String::new(),
@@ -545,6 +630,7 @@ impl GalleryState {
             trace_revision: 0,
             setup: Ok(()),
             run_all: None,
+            listed: None,
             exiting: false,
             tab: GalleryTab::Scenario,
             trace: None,
@@ -567,6 +653,41 @@ impl GalleryState {
         self.run_all.is_some()
     }
 
+    pub(super) fn is_running_listed(&self) -> bool {
+        self.listed
+            .as_ref()
+            .is_some_and(|run| run.stage == ListedStage::Running)
+    }
+
+    pub(super) fn running_listed_kind(&self) -> Option<ListedKind> {
+        let run = self.listed.as_ref()?;
+        (run.stage == ListedStage::Running).then_some(run.kind)
+    }
+
+    /// A running one stops and keeps its totals on screen; an ended one goes.
+    pub(super) fn interrupt_listed_run(&mut self) {
+        if self.is_running_listed()
+            && let Some(run) = self.listed.as_mut()
+        {
+            run.stage = ListedStage::Stopped;
+        } else {
+            self.listed = None;
+        }
+    }
+
+    pub(super) fn listed_progress(&self) -> Option<String> {
+        self.listed.as_ref().map(ListedRun::progress)
+    }
+
+    pub(super) fn record_result(&mut self, key: (usize, usize), result: ScenarioResult) {
+        self.results.insert(key, result);
+        if result == ScenarioResult::Failed {
+            self.failed_last.insert(key);
+        } else {
+            self.failed_last.remove(&key);
+        }
+    }
+
     pub fn request(&mut self, action: GalleryAction) {
         self.pending.push(action);
     }
@@ -578,16 +699,20 @@ impl GalleryState {
         {
             *selected = selected.saturating_add(1);
         }
+        let moved = |entry: usize| {
+            if entry >= index {
+                entry.saturating_add(1)
+            } else {
+                entry
+            }
+        };
         self.results = core::mem::take(&mut self.results)
             .into_iter()
-            .map(|((entry, variant), result)| {
-                let entry = if entry >= index {
-                    entry.saturating_add(1)
-                } else {
-                    entry
-                };
-                ((entry, variant), result)
-            })
+            .map(|((entry, variant), result)| ((moved(entry), variant), result))
+            .collect();
+        self.failed_last = core::mem::take(&mut self.failed_last)
+            .into_iter()
+            .map(|(entry, variant)| (moved(entry), variant))
             .collect();
     }
 
