@@ -3,14 +3,16 @@
 mod common;
 
 use bevy::prelude::*;
-use bevy_stagecraft::{Gallery, GalleryPlugin, HeadlessPlugins, Registry};
+use bevy_stagecraft::{Gallery, GalleryPlugin, HeadlessPlugins, Registry, Variant};
 use common::logged_during;
 
 #[test]
-fn the_error_of_the_first_directory_scan_is_logged() {
+fn what_is_wrong_with_the_gallery_is_logged_when_it_starts() {
     let dir = std::env::temp_dir().join(format!("rin-gallery-unlogged-{}", std::process::id()));
     let text = logged_during(|| {
-        let gallery = Gallery::new().directory("Missing", dir, &Registry::default());
+        let gallery = Gallery::new()
+            .directory("Missing", dir, &Registry::default())
+            .variants([Variant::new("narrow"), Variant::new("narrow")]);
         let mut app = App::new();
         app.add_plugins((HeadlessPlugins::default(), GalleryPlugin::new(gallery)));
         app.finish();
@@ -20,4 +22,5 @@ fn the_error_of_the_first_directory_scan_is_logged() {
         "{text}"
     );
     assert!(text.contains("rin-gallery-unlogged"), "{text}");
+    assert!(text.contains("two variants are named `narrow`"), "{text}");
 }
