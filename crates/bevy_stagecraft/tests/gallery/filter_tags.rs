@@ -136,7 +136,10 @@ fn typing_in_the_filter_field_hides_the_entries_and_groups_that_do_not_match() {
     let second = scenarios_window(&mut app);
     app.update();
     app.update();
-    let field = button_center(&mut app, "Filter scenarios by name, description or group");
+    let field = button_center(
+        &mut app,
+        "Filter scenarios by name, description, group or file path",
+    );
     move_in(&mut app, second, field);
     app.update();
     app.update();
