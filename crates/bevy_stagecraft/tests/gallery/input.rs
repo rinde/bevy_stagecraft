@@ -303,6 +303,62 @@ fn the_wheel_scrolls_the_catalogue_before_any_scenario_is_selected() {
     );
 }
 
+/// Where layout shows the furthest scrolled list, unlike the `ScrollPosition` asked for.
+fn shown_scroll(app: &mut App) -> f32 {
+    app.world_mut()
+        .query::<&ComputedNode>()
+        .iter(app.world())
+        .map(|node| node.scroll_position.y)
+        .fold(0.0, f32::max)
+}
+
+fn long_catalogue_scrolled_past_its_end() -> (App, Entity) {
+    let many = ["kept", "other"].into_iter().flat_map(|kind| {
+        (0..40).map(move |index| {
+            GalleryEntry::new(Scenario::new(format!("{kind} {index}")).setup(spawn_app))
+        })
+    });
+    let mut app =
+        app_with(GalleryPlugin::new(Gallery::new().group("Many", many)).with_reset(reset_app));
+    app.update();
+    let second = scenarios_window(&mut app);
+    for _ in 0..400 {
+        real_wheel_down(&mut app, second);
+    }
+    settle(&mut app);
+    (app, second)
+}
+
+#[test]
+fn the_first_notch_up_moves_a_list_that_was_scrolled_far_past_its_end() {
+    let (mut app, second) = long_catalogue_scrolled_past_its_end();
+    let end = shown_scroll(&mut app);
+    assert!(end > 0.0, "the list is long enough to scroll");
+    real_wheel(&mut app, second, 1.0);
+    settle(&mut app);
+    let after = shown_scroll(&mut app);
+    assert!(after < end, "{after} is not above {end}");
+}
+
+#[test]
+fn the_first_notch_up_moves_a_list_that_a_filter_made_shorter() {
+    let (mut app, second) = long_catalogue_scrolled_past_its_end();
+    let long_end = shown_scroll(&mut app);
+    ask(&mut app, GalleryAction::FocusFilter);
+    type_text(&mut app, second, "kept");
+    settle(&mut app);
+    assert_eq!(app.world().resource::<GalleryState>().filter(), "kept");
+    let end = shown_scroll(&mut app);
+    assert!(
+        end > 0.0 && end < long_end,
+        "shorter, yet still scrolls: {end} of {long_end}"
+    );
+    real_wheel(&mut app, second, 1.0);
+    settle(&mut app);
+    let after = shown_scroll(&mut app);
+    assert!(after < end, "{after} is not above {end}");
+}
+
 #[test]
 fn space_and_arrow_keys_in_the_scenarios_window_drive_the_gallery_but_never_reach_the_app() {
     let mut app = gallery_app();
