@@ -12,6 +12,14 @@ straight away with `session::start(world, name)` / `session::stop(world)`; a
 command-line flag is a system that calls one of them (see the example's
 `--record`).
 
+## The overlay while a person drives the app
+
+In an app with `SessionPlugin` and `CursorOverlayPlugin`, the checkpoint flash
+and caption, the press rings, the touch marks and the trail age in real time, so
+they pass as fast on a 144 Hz monitor as on a 60 Hz one. With `HeadlessPlugins`
+or `RecorderPlugins`, and while a script plays, they age by one frame per update
+instead. The gallery [paces them itself](gallery.md).
+
 ## Resizing the window
 
 A new size of the primary window becomes a

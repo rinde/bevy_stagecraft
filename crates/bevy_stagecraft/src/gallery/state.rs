@@ -13,11 +13,11 @@ use bevy::{ecs::resource::Resource, text::RemSize};
 use super::{
     Gallery,
     catalog::{FileStamp, stamp_of},
-    clock::Pace,
     run::{Drive, Run},
 };
 use crate::{
     check::{Check, pick::Picked, suggest::NoiseFilter},
+    overlay::Pace,
     player::ScenarioPlayer,
     session::{SavedSession, SessionError},
     trace::ScenarioTrace,

@@ -133,6 +133,10 @@ impl PluginGroup for HeadlessPlugins {
     }
 }
 
+/// Present in a runner whose updates are script frames, whatever their real pace.
+#[derive(Resource, Debug, Default, Clone, Copy)]
+pub(crate) struct ScriptFrameUpdates;
+
 /// Present when something else, such as the gallery, advances the script.
 #[derive(Resource, Debug, Default, Clone, Copy)]
 pub(crate) struct ExternallyDriven;
@@ -152,7 +156,8 @@ struct FixedTimePlugin;
 
 impl Plugin for FixedTimePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP))
+            .init_resource::<ScriptFrameUpdates>();
         // The gallery times them itself, by the frames each update plays.
         add_click_timing(
             app,

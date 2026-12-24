@@ -45,6 +45,7 @@ the tooling modules fit together is in
 | `probe` | `Probe`: generic helpers over the `World`. | `probe.rs` |
 | `wording` | How steps and targets read (`describe_step`, `TargetDescriptions`). | `wording.rs` |
 | `overlay` | Cursor, trail, caption and pick outlines drawn over the app. | `overlay.rs`, `overlay/` |
+| `overlay::pace` | Ages the effects by real time where a person drives the app without the gallery. | `overlay/pace.rs` |
 | `overlay::theme` | The colors, font and marks the overlay draws with (`OverlayTheme`). | `overlay/theme.rs` |
 | `overlay::pointer` | The arrow, held ring, press rings and trail of the mouse. | `overlay/pointer.rs` |
 | `overlay::touch` | The fingers and the marks where they land and lift. | `overlay/touch.rs` |

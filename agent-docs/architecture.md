@@ -58,8 +58,10 @@ wall clock, so a frame count means the same everywhere (see `determinism.md`).
 The gallery reads it only to decide how many script frames an update plays, and
 moves the clock by 1/60 s per script frame (`gallery::clock`), so what
 decides how many frames an update plays runs in `First`, before `TimeSystems`.
-The overlay ages its effects by `EffectFrames`, one per update unless the
-gallery sets it there.
+The overlay ages its effects by `EffectFrames`, one per update unless a person
+drives the app: the gallery sets it there, and without the gallery
+`overlay::pace` does for an app with `SessionPlugin` whose updates are not script
+frames.
 
 ## Errors from the app
 
