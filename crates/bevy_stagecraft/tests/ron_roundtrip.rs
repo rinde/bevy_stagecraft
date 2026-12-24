@@ -124,19 +124,19 @@ fn a_misspelt_setup_view_or_target_is_a_load_error_naming_where_and_listing_the_
         (
             "steps: [Wait(1), MoveTo(App(PauseButon))]",
             Extension::Target,
-            "step 1",
+            "step 2",
             vec!["PauseButton", "Showing(String)"],
         ),
         (
             "steps: [Drag(from: Text(\"a\"), to: App(Showing(3)), frames: 2)]",
             Extension::Target,
-            "step 0",
+            "step 1",
             vec!["PauseButton", "Showing(String)"],
         ),
         (
             "steps: [Check(Hovered(App(Showin(\"Pause\"))))]",
             Extension::Target,
-            "step 0",
+            "step 1",
             vec!["PauseButton", "Showing(String)"],
         ),
         (
@@ -358,7 +358,7 @@ fn a_group_in_a_file_reads_as_its_name_and_its_steps() {
 fn a_group_with_no_name_is_a_load_error_naming_where() {
     let error = load(r#"steps: [Wait(1), Group(name: " ", steps: [Wait(1)])]"#).unwrap_err();
     assert!(
-        matches!(&error, LoadError::Invalid { used_by, .. } if used_by == "step 1"),
+        matches!(&error, LoadError::Invalid { used_by, .. } if used_by == "step 2"),
         "{error}"
     );
     assert!(error.to_string().contains("needs a name"), "{error}");
@@ -373,7 +373,7 @@ fn a_bad_step_inside_groups_is_a_load_error_naming_the_group_path() {
     assert!(
         error
             .to_string()
-            .starts_with("raise the bridge > lever > step 1"),
+            .starts_with("raise the bridge > lever > step 2"),
         "{error}"
     );
 }

@@ -409,7 +409,7 @@ fn a_timeout_around_a_step_that_does_not_wait_is_refused_when_the_script_loads()
     let error = Scenario::from_ron_with(text, &Registry::default())
         .expect_err("a wait has no target to wait for")
         .to_string();
-    assert!(error.starts_with("step 0: "), "{error}");
+    assert!(error.starts_with("step 1: "), "{error}");
     assert!(error.contains("Within(frames, ..)"), "{error}");
 }
 

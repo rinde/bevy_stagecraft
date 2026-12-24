@@ -206,6 +206,19 @@ pub fn describe_step(
     }
 }
 
+/// The step at `index` of a flattened script, worded after the steps before it.
+pub(crate) fn step_words<'a, I>(steps: I, index: usize, descriptions: &TargetDescriptions) -> String
+where
+    I: Iterator<Item = &'a Step> + Clone,
+{
+    let earlier: Vec<&Step> = steps.clone().take(index).collect();
+    let last = last_pointer_target(earlier);
+    steps
+        .into_iter()
+        .nth(index)
+        .map_or_default(|step| describe_step(step, last.as_deref(), descriptions))
+}
+
 pub(crate) fn step_line<'a, I>(
     step: &Step,
     earlier: I,

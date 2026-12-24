@@ -34,6 +34,7 @@ use crate::{
     script::check_structure,
     targets::{Detail, NotActionable},
     trace::{ScenarioTrace, TargetTrace, TraceCaptured, TracePoint},
+    wording::{TargetDescriptions, step_words},
 };
 
 use self::{pressed::Pressed, scenes::SceneWait, steps::move_targets};
@@ -593,8 +594,16 @@ impl ScenarioPlayer {
         });
         let flat = flatten(scenario.script());
         let plan: Vec<Step> = flat.iter().map(|flat| flat.step.clone()).collect();
+        let descriptions = world
+            .get_resource::<TargetDescriptions>()
+            .cloned()
+            .unwrap_or_default();
+        let step_words = (0..plan.len())
+            .map(|index| step_words(plan.iter(), index, &descriptions))
+            .collect();
         *report = ScenarioReport {
             name: scenario.name().into(),
+            step_words,
             steps: flat
                 .iter()
                 .map(|flat| StepRecord {

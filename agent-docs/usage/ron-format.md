@@ -129,7 +129,7 @@ step that does something, wherever it sits. The name has to say something
 
 Everything that tells you where a step is shows the path of group names in
 front of it, joined with `" > "` (`GROUP_SEPARATOR`): a failure reads
-`open the menu > wait for it > step 4: ...`, and so do load errors, the
-gallery's step list and captions, and the trace. `flatten(steps)` gives the
+`open the menu > wait for it > step 4 (Click): ...`, and load errors, the
+gallery's step list and captions, and the trace show the path too. `flatten(steps)` gives the
 leaf steps with their paths for code that walks a script. A group adds a form
 to version 3, not a version.

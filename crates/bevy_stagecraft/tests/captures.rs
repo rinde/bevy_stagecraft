@@ -315,7 +315,7 @@ fn a_check_naming_a_value_captured_later_is_a_load_error_naming_the_step() {
     )
     .unwrap_err();
     assert!(
-        matches!(&error, LoadError::BadCheck { used_by, .. } if used_by == "step 0"),
+        matches!(&error, LoadError::BadCheck { used_by, .. } if used_by == "step 1"),
         "{error}"
     );
     assert!(error.to_string().contains("\"ghosts\""), "{error}");
@@ -327,7 +327,7 @@ fn an_unknown_captured_name_is_a_load_error_naming_the_step() {
         load(r#"steps: [Wait(1), Check(Count(with: ["Ghost"], is: Eq(Captured("ghosts"))))]"#)
             .unwrap_err();
     assert!(
-        matches!(&error, LoadError::BadCheck { used_by, .. } if used_by == "step 1"),
+        matches!(&error, LoadError::BadCheck { used_by, .. } if used_by == "step 2"),
         "{error}"
     );
     assert!(error.to_string().contains("nothing is captured"), "{error}");
@@ -361,7 +361,7 @@ fn capturing_a_name_twice_is_a_load_error_naming_the_second_step() {
     )
     .unwrap_err();
     assert!(
-        matches!(&error, LoadError::Invalid { used_by, .. } if used_by == "step 2"),
+        matches!(&error, LoadError::Invalid { used_by, .. } if used_by == "step 3"),
         "{error}"
     );
     assert!(error.to_string().contains("twice"), "{error}");
@@ -373,7 +373,7 @@ fn capturing_a_name_twice_in_different_groups_is_a_load_error_with_the_group_pat
         r#"steps: [Capture(name: "n", value: Count(with: ["Ghost"])), Group(name: "later", steps: [Capture(name: "n", value: Count(with: ["Ghost"]))])]"#,
     )
     .unwrap_err();
-    assert!(error.to_string().starts_with("later > step 1"), "{error}");
+    assert!(error.to_string().starts_with("later > step 2"), "{error}");
 }
 
 #[test]
@@ -381,7 +381,7 @@ fn a_capture_of_an_unknown_type_is_a_load_error_suggesting_close_names() {
     let error = load(r#"steps: [Capture(name: "n", value: Count(with: ["Gost"]))]"#).unwrap_err();
     assert!(
         matches!(&error, LoadError::UnknownType { name, used_by, suggestions }
-            if name == "Gost" && used_by == "step 0" && suggestions.iter().any(|s| s == "Ghost")),
+            if name == "Gost" && used_by == "step 1" && suggestions.iter().any(|s| s == "Ghost")),
         "{error}"
     );
 }
@@ -392,7 +392,7 @@ fn a_capture_of_an_unknown_field_is_a_load_error_suggesting_close_names() {
         load(r#"steps: [Capture(name: "n", value: Resource(path: "Editor.zom"))]"#).unwrap_err();
     assert!(
         matches!(&error, LoadError::UnknownPath { used_by, suggestions, .. }
-            if used_by == "step 0" && suggestions.iter().any(|s| s.contains("zoom"))),
+            if used_by == "step 1" && suggestions.iter().any(|s| s.contains("zoom"))),
         "{error}"
     );
 }
