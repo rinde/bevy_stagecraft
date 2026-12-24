@@ -26,6 +26,7 @@ use crate::{
         Action, Detail, NotActionable, ResolvedTarget, Target, actionable, pressable, resolve,
     },
     trace::{ScenarioTrace, TargetTrace, TraceCaptured, TraceCheck},
+    window_change::WindowChange,
 };
 
 impl Running {
@@ -153,6 +154,17 @@ impl Running {
         self.aborted = true;
     }
 
+    pub(super) fn abort_on_error(
+        &mut self,
+        report: &mut ScenarioReport,
+        step: usize,
+        result: Result<(), String>,
+    ) {
+        if let Err(message) = result {
+            self.abort(report, step, message);
+        }
+    }
+
     pub(super) fn apply(
         &mut self,
         world: &mut World,
@@ -274,6 +286,14 @@ impl Running {
             Step::App(action) => self.ops.push_back(Op::App {
                 step: index,
                 action,
+            }),
+            Step::Resize { width, height } => self.ops.push_back(Op::Window {
+                step: index,
+                change: WindowChange::Resize { width, height },
+            }),
+            Step::Rescale(scale_factor) => self.ops.push_back(Op::Window {
+                step: index,
+                change: WindowChange::Rescale(scale_factor),
             }),
         }
     }

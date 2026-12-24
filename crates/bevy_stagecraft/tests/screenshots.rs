@@ -137,6 +137,39 @@ fn gpu_the_index_shows_the_pictures_of_a_screenshot_mismatch() {
 
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_keeping_only_failures_keeps_a_new_baseline_and_drops_a_match() {
+    let dir = dir("recorder-screenshot-keep-only-failed");
+    let baselines = dir.join("baselines");
+    let out = dir.join("out");
+    let recorder = Recorder::new(|_app| {}).keep_only_failed().scenario(
+        solid_colors(&baselines, Color::srgb_u8(30, 60, 220)).should_fail("no baseline yet"),
+    );
+
+    let first = recorder.record(&out).expect("recording works");
+    assert!(!first.any_failed(), "the failure was expected");
+    assert!(baselines.join("solid-colors/home.png").exists());
+    assert!(
+        out.join("solid-colors/snapshots/home.baseline.png")
+            .exists()
+    );
+
+    let second = dir.join("second");
+    let matched = recorder.record(&second).expect("recording works");
+    assert!(matched.any_failed(), "it passed although it should fail");
+    assert!(second.join("solid-colors").exists());
+
+    let third = dir.join("third");
+    let passed = Recorder::new(|_app| {})
+        .keep_only_failed()
+        .scenario(solid_colors(&baselines, Color::srgb_u8(30, 60, 220)))
+        .record(&third)
+        .expect("recording works");
+    assert!(!passed.any_failed());
+    assert!(!third.join("solid-colors").exists());
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_scenarios_with_one_name_neither_read_nor_write_a_baseline() {
     let dir = dir("recorder-screenshot-shared-name");
     for update in [false, true] {

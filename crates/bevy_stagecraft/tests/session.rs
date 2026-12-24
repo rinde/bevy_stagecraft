@@ -563,6 +563,13 @@ fn a_setup_file_changed_after_the_capture_is_left_as_it_is() {
 }
 
 #[test]
+fn a_file_an_earlier_run_left_in_place_of_a_scratch_directory_is_removed() {
+    let left = dir("session-left-behind");
+    fs::write(&left, "in the way").expect("a file");
+    assert!(!dir("session-left-behind").exists());
+}
+
+#[test]
 fn a_session_moves_away_from_a_directory_that_cannot_be_written() {
     let dir = dir("session-move-away");
     let other = self::dir("session-move-away-to");

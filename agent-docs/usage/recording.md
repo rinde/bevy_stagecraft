@@ -64,6 +64,15 @@ A scenario that never settles, never finishes or gets no pictures back is
 why. Only a file that cannot be written or encoded ends the run with a
 `RecordError`. After a failed setup the `.settle(..)` closure is not asked.
 
+A recording of many scenarios is large. `.keep_only_failed()` writes a folder
+only for a scenario that failed, or that wrote a new baseline (which a
+`should_fail` scenario can do and still count as passed). Every other scenario
+is only listed in `index.html`, with its verdict, and in `report.json`, with no
+pictures. Checks, screenshot baselines included, work the same, and it takes as
+long. A baseline rewritten by `ScreenshotSettings { update: true }` is not a new
+one. The recorder deletes nothing, so a folder from an earlier run in the same
+directory stays.
+
 ## Results as JSON
 
 Beside `index.html` the recorder writes `report.json`, so a CI job or a bot can
@@ -215,6 +224,11 @@ pointer aimed at that image. The primary window stays virtual and carries the
 cursor position. The camera that would have been the default UI camera is
 marked `IsDefaultUiCamera`, since Bevy never picks a camera that renders to an
 image. Do not add the player or the overlay plugin yourself.
+
+A scenario with a [`Resize` or `Rescale`](input.md#resizing-and-rescaling-the-window)
+step is not recorded or checked: its outcome is `ScenarioError::ResizesWindow`,
+since the recorder draws into one picture of a fixed size. Such a step also fails
+in a `run_in` on a `RecorderPlugins` app.
 
 It needs a GPU, or lavapipe without one: `WGPU_BACKEND=vulkan` after
 `sudo apt-get install -y mesa-vulkan-drivers libvulkan1`. `just test-gpu` runs

@@ -2,8 +2,8 @@
 
 use bevy::{
     app::{App, Plugin},
-    ecs::{query::With, world::World},
-    math::UVec2,
+    ecs::{entity::Entity, query::With, world::World},
+    math::{UVec2, Vec2},
     window::{PrimaryWindow, Window},
 };
 
@@ -17,6 +17,7 @@ use crate::{
     scenario::{Scenario, restore_rem_size},
     script::check_scale_factor,
     trace::ScenarioTrace,
+    window_change::set_window,
 };
 
 const SETTLE_FRAMES: usize = 2;
@@ -26,7 +27,7 @@ const EXTERNALLY_DRIVEN: &str = "`run_in` cannot play on an app with `GalleryPlu
 
 impl Scenario {
     /// Gets [`ScenarioPlayerPlugin`] if the app lacks it, even after the app is finished.
-    /// The window size and scale factor the scenario sets stay on the primary window.
+    /// The window size and scale factor the scenario sets or changes stay on the primary window.
     /// Clears the player's [`ScenarioPlayer::pause_before`] point, so the run does not halt.
     /// On an app with `GalleryPlugin` nothing runs and the report is a failed setup.
     pub fn run_in(&self, app: &mut App) -> ScenarioReport {
@@ -113,7 +114,6 @@ impl Scenario {
         (report, trace)
     }
 
-    /// Applies the scale factor first because the logical size is derived from the physical one.
     fn fit_primary_window(&self, world: &mut World) {
         let scale = self
             .scale()
@@ -124,23 +124,20 @@ impl Scenario {
         if scale.is_none() && size.is_none() {
             return;
         }
-        for mut window in world
-            .query_filtered::<&mut Window, With<PrimaryWindow>>()
-            .iter_mut(world)
-        {
-            let resolution = &mut window.resolution;
-            let (width, height) = size.map_or_else(
-                || (resolution.width(), resolution.height()),
-                |size| (size.x, size.y),
-            );
-            if let Some(scale) = scale
-                && resolution.scale_factor_override() != Some(scale)
-            {
-                resolution.set_scale_factor_override(Some(scale));
-            }
-            if (resolution.width(), resolution.height()) != (width, height) {
-                resolution.set(width, height);
-            }
+        let windows: Vec<(Entity, Vec2, Option<f32>)> = world
+            .query_filtered::<(Entity, &Window), With<PrimaryWindow>>()
+            .iter(world)
+            .map(|(entity, window)| {
+                let resolution = &window.resolution;
+                (
+                    entity,
+                    resolution.size(),
+                    resolution.scale_factor_override(),
+                )
+            })
+            .collect();
+        for (window, old_size, old_scale) in windows {
+            set_window(world, window, size.unwrap_or(old_size), scale.or(old_scale));
         }
     }
 

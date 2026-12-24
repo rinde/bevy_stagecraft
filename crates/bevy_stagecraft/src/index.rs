@@ -335,7 +335,18 @@ fn card_header(
     }
 }
 
-fn card(out: &mut String, scenario: &ScenarioRecording) {
+pub(crate) fn has_folder(scenario: &ScenarioRecording, keep_only_failed: bool) -> bool {
+    !keep_only_failed
+        || scenario.failed()
+        || scenario.report().is_some_and(|report| {
+            report
+                .screenshots
+                .iter()
+                .any(|record| record.result == ScreenshotResult::Created)
+        })
+}
+
+fn card(out: &mut String, scenario: &ScenarioRecording, keep_only_failed: bool) {
     let (class, verdict) = match &scenario.outcome {
         RecordingOutcome::Disabled(Disabled::Fixme(_)) => ("fixme", "FIXME"),
         RecordingOutcome::Disabled(Disabled::Skip(_)) | RecordingOutcome::Skipped => {
@@ -382,6 +393,10 @@ fn card(out: &mut String, scenario: &ScenarioRecording) {
             }
         };
         let _ = write!(out, "<p>should fail: {} ({note})</p>", escape(reason));
+    }
+    if !has_folder(scenario, keep_only_failed) {
+        out.push_str("</article>");
+        return;
     }
     let _ = write!(
         out,
@@ -676,6 +691,10 @@ fn end_section(out: &mut String, report: &ScenarioReport, trace: &ScenarioTrace)
 
 #[must_use]
 pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
+    index_page(scenarios, false)
+}
+
+pub(crate) fn index_page(scenarios: &[ScenarioRecording], keep_only_failed: bool) -> String {
     let mut groups: Vec<(&str, Vec<&ScenarioRecording>)> = Vec::new();
     for scenario in scenarios {
         match groups
@@ -754,7 +773,7 @@ pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
             escape(group)
         );
         for scenario in members {
-            card(&mut out, scenario);
+            card(&mut out, scenario, keep_only_failed);
         }
         out.push_str("</div></section>");
     }
@@ -888,6 +907,49 @@ mod tests {
         assert!(!html.contains("<script"), "{html}");
     }
 
+    #[test]
+    fn a_scenario_without_a_folder_gets_a_line_and_no_links() {
+        let with_screenshot = |name: &str, passed, result| {
+            let mut shown = recording(name, "A", passed);
+            if let RecordingOutcome::Played { report, .. } = &mut shown.outcome {
+                report.screenshots = vec![ScreenshotRecord {
+                    name: "home".into(),
+                    baseline: "home.png".into(),
+                    result,
+                }];
+            }
+            shown
+        };
+        let mismatch = ScreenshotResult::Mismatch {
+            actual: "actual.png".into(),
+            diff: None,
+            summary: "differs".into(),
+        };
+        let mut known = with_screenshot("new-baseline", false, ScreenshotResult::Created);
+        known.should_fail = Some("issue 7".into());
+        let scenarios = [
+            recording("broken", "A", false),
+            known,
+            // A mismatch inside `Not` passes.
+            with_screenshot("unlike", true, mismatch),
+            with_screenshot("updated", true, ScreenshotResult::Updated),
+        ];
+        let html = index_page(&scenarios, true);
+        for kept in ["broken", "new-baseline"] {
+            assert!(html.contains(&format!("\"{kept}/")), "{kept}: {html}");
+        }
+        for dropped in ["unlike", "updated"] {
+            assert!(
+                html.contains(&format!("id=\"{dropped}\"")),
+                "{dropped}: {html}"
+            );
+            assert!(
+                !html.contains(&format!("\"{dropped}/")),
+                "{dropped}: {html}"
+            );
+        }
+    }
+
     fn recording(name: &str, group: &str, passed: bool) -> ScenarioRecording {
         let mut report = ScenarioReport {
             finished: true,
@@ -1005,7 +1067,7 @@ mod tests {
         ];
         for (scenario, class, verdict, text) in cases {
             let mut card_html = String::new();
-            card(&mut card_html, &scenario);
+            card(&mut card_html, &scenario, false);
             let name = &scenario.name;
             let header =
                 format!("class=\"card {class}\" id=\"{name}\"><h3>{name} <small>{verdict}</small>");

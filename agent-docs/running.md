@@ -20,7 +20,8 @@
 | `just gallery-test` | Play every gallery scenario in a window; non-zero on failure (needs a display, not in `ci`) | `cargo run -p bevy_stagecraft --example gallery --features gallery -- --run-all` |
 | `just gallery-test-headless` | The same on a virtual display and lavapipe (not in `ci`) | `WGPU_BACKEND=vulkan xvfb-run -a -s "-screen 0 1700x1000x24" just gallery-test` |
 | `just docs`        | Docs size budgets and links (part of `test`)    | `cargo test -p bevy_stagecraft --test docs`                                       |
-| `just ci`          | Everything CI runs                              | all of the above except `quick`, `test-gpu`, `test-gpu-headless` and the two `gallery-test` recipes |
+| `just mutants <paths>` | Mutation-test files or folders ([testing.md](testing.md#mutation-testing)); not in `ci` | `cargo mutants --all-features -f <file>` |
+| `just ci`          | Everything CI runs                              | all of the above except `quick`, `mutants` and the `test-gpu` and `gallery-test` recipes |
 
 `just test-gpu-headless` needs a Vulkan driver. On a machine without a GPU, install
 lavapipe: `sudo apt-get install -y mesa-vulkan-drivers libvulkan1`.

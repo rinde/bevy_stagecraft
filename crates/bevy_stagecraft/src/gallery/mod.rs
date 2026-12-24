@@ -287,7 +287,7 @@ impl Plugin for GalleryPlugin {
                 watch::reload_changed_files,
                 ui::rebuild_catalogue.after(watch::reload_changed_files),
                 ui::place_scenarios_window,
-                ui::scroll_catalogue,
+                (ui::scroll_catalogue, ui::follow_steps, ui::reveal_selected).chain(),
                 ui::split_panels,
                 ui::style_controls,
                 ui::filter_entries,

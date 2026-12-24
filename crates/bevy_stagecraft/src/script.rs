@@ -6,7 +6,8 @@
 //! script loads. A value or type the registry cannot read is an error, never a silent skip.
 //!
 //! A file that uses a form or optional field added after version 3 first shipped (`Group`,
-//! `Capture`, `App` as a step, `action_timeout`, `scale_factor`, `variants`) is a newer version.
+//! `Capture`, `App`, `Resize` or `Rescale` as a step, `action_timeout`, `scale_factor`,
+//! `variants`) is a newer version.
 
 use alloc::sync::Arc;
 use core::fmt;
@@ -382,7 +383,13 @@ pub(crate) fn build_scenario(
 ) -> Result<Scenario, LoadError> {
     check_version(script.format_version)?;
     // No registry here: resolving below reports a field's bounds along with its other problems.
-    check_structure(script.scale_factor, &script.steps, &script.expect, None)?;
+    check_structure(
+        script.window_size,
+        script.scale_factor,
+        &script.steps,
+        &script.expect,
+        None,
+    )?;
     let types = registry.types.read();
     if let Some(setup) = &mut script.setup {
         setup
@@ -487,14 +494,31 @@ pub(crate) fn check_scale_factor(scale_factor: f32) -> Result<(), String> {
     }
 }
 
+pub(crate) fn check_window_size((width, height): (u32, u32)) -> Result<(), String> {
+    if width > 0 && height > 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "the window size is {width} x {height}; both must be above zero"
+        ))
+    }
+}
+
 /// The rules the player applies to Rust-built scenarios too. `types` is the world's registry,
 /// without which the bounds of a field go unchecked.
 pub(crate) fn check_structure(
+    window_size: Option<(u32, u32)>,
     scale_factor: Option<f32>,
     steps: &[Step],
     expects: &[Check],
     types: Option<&TypeRegistry>,
 ) -> Result<(), LoadError> {
+    if let Some(window_size) = window_size {
+        check_window_size(window_size).map_err(|message| LoadError::Invalid {
+            used_by: "the window size".to_owned(),
+            message,
+        })?;
+    }
     if let Some(scale_factor) = scale_factor {
         check_scale_factor(scale_factor).map_err(|message| LoadError::Invalid {
             used_by: "the scale factor".to_owned(),
@@ -536,6 +560,14 @@ fn check_steps<'a>(
         *index += 1;
         check_wrapper(step, &used_by)?;
         check_widget_target(step, &used_by)?;
+        let window = match step {
+            Step::Resize { width, height } => check_window_size((*width, *height)),
+            Step::Rescale(scale_factor) => check_scale_factor(*scale_factor),
+            _ => Ok(()),
+        };
+        if let Err(message) = window {
+            return Err(LoadError::Invalid { used_by, message });
+        }
         match step {
             Step::Check(check) => check_shape(check, captured, &used_by, "this step", types)?,
             Step::Capture { name, value } => {

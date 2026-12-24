@@ -28,6 +28,10 @@ Check::within(30, Check::shows("Saved"))             // waits up to 30 frames
   `app.register_type_state::<S>()`. A short name that two registered types
   share (Bevy has two `Button`s) is refused, listing their full type paths;
   write the full path instead, such as `bevy_ui_widgets::button::Button`.
+- `Disabled` holds for a widget with `InteractionDisabled` on itself or on any
+  node above it, as a click sees it, so a disabled panel disables everything in
+  it. Suggested and picked checks count it the same way. A tree snapshot shows
+  `[disabled]` only on the node that has the component.
 - What each built-in reads (which components the widget states look at, how
   `Visible` and `OnTop` differ from the others, how `TextOf` joins text and
   reads a `TextInput`) is in

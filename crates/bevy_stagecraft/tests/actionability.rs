@@ -9,8 +9,9 @@
 mod common;
 
 use bevy::{
+    camera::RenderTarget,
     prelude::*,
-    ui::{InteractionDisabled, px},
+    ui::{InteractionDisabled, percent, px},
     ui_widgets::Button,
 };
 use bevy_stagecraft::{
@@ -36,6 +37,15 @@ fn go_button() -> impl Bundle {
         BackgroundColor(Color::WHITE),
         children![Text::new("Go")],
     )
+}
+
+fn full_window() -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        width: percent(100),
+        height: percent(100),
+        ..Node::default()
+    }
 }
 
 fn spawn_go(world: &mut World) {
@@ -178,6 +188,34 @@ fn a_button_inside_a_disabled_panel_is_disabled_too() {
 }
 
 #[test]
+fn the_disabled_check_counts_a_disabled_parent_or_grandparent() {
+    for depth in [1, 2] {
+        let scenario = Scenario::new("disabled check")
+            .steps([
+                Step::check(Check::disabled(Target::text("Go"))),
+                Step::check(!Check::disabled(Target::text("Go"))),
+            ])
+            .setup(move |world| {
+                world.spawn(Camera2d);
+                let panel = world
+                    .spawn((Name::new("Panel"), Node::default(), InteractionDisabled))
+                    .id();
+                let mut parent = panel;
+                for _ in 1..depth {
+                    parent = world.spawn((Node::default(), ChildOf(parent))).id();
+                }
+                world.spawn((go_button(), ChildOf(parent)));
+            });
+        let (report, _) = play(&scenario);
+        assert_eq!(report.steps[0].outcome, Outcome::Pass, "depth {depth}");
+        assert_eq!(
+            failure(&report, 1),
+            "Text(\"Go\") is disabled holds, but should not: `Panel` above it is"
+        );
+    }
+}
+
+#[test]
 fn a_button_that_becomes_enabled_is_clicked_once_it_is() {
     let scenario = click_go("enabled later").setup(|world| {
         spawn_go(world);
@@ -223,6 +261,57 @@ fn a_hidden_button_fails_saying_it_is_not_visible() {
         message.starts_with("Text(\"Go\") is not visible: it is hidden"),
         "{message}"
     );
+}
+
+#[test]
+fn a_button_whose_middle_is_off_one_side_of_the_window_is_not_visible() {
+    let scenario = click_go("off the window").action_timeout(3).setup(|world| {
+        spawn_go(world);
+        let mut buttons = world.query_filtered::<&mut Node, With<Button>>();
+        for mut node in buttons.iter_mut(world) {
+            node.left = px(-80);
+        }
+    });
+    let (report, _) = play(&scenario);
+    let message = failure(&report, 0);
+    assert!(
+        message.starts_with("Text(\"Go\") is not visible: its middle lies outside the window"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_hidden_node_in_front_of_a_button_does_not_cover_it() {
+    let scenario = click_go("hidden curtain").setup(|world| {
+        spawn_go(world);
+        world.spawn((full_window(), Visibility::Hidden, GlobalZIndex(10)));
+    });
+    let (report, activations) = play(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(activations, 1);
+}
+
+#[test]
+fn a_node_another_camera_draws_elsewhere_does_not_cover_a_button() {
+    let scenario = click_go("other camera").setup(|world| {
+        spawn_go(world);
+        let elsewhere = world
+            .spawn((
+                Camera2d,
+                Camera {
+                    order: -1,
+                    ..Camera::default()
+                },
+                RenderTarget::None {
+                    size: UVec2::new(800, 600),
+                },
+            ))
+            .id();
+        world.spawn((full_window(), UiTargetCamera(elsewhere), GlobalZIndex(10)));
+    });
+    let (report, activations) = play(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(activations, 1);
 }
 
 #[test]

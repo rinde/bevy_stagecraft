@@ -90,5 +90,41 @@ gallery-test-headless:
 docs:
     cargo test --quiet -p bevy_stagecraft --test docs
 
+# Mutation-test files or directories; flags after them go to cargo-mutants. Not in `ci`.
+[positional-arguments]
+mutants +args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    root=$(pwd -P)
+    files=()
+    while (($#)) && [[ "$1" != -* ]]; do
+        if [[ -d "$1" ]]; then
+            path=$(cd "$1" && pwd -P)
+        elif [[ -f "$1" ]]; then
+            path=$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")
+        else
+            echo "no such file or directory: $1" >&2
+            exit 1
+        fi
+        # cargo-mutants matches only paths relative to the root, and passes when none match.
+        path=${path#"$root"}
+        path=${path#/}
+        if [[ -d "$1" ]]; then
+            path=${path:+$path/}'**/*.rs'
+        fi
+        found=$(cargo mutants --list --file "$path")
+        if [[ -z "$found" ]]; then
+            echo "nothing to mutate in: $1" >&2
+            exit 1
+        fi
+        files+=(--file "$path")
+        shift
+    done
+    if ((${#files[@]} == 0)); then
+        echo "name a file or directory before the flags" >&2
+        exit 1
+    fi
+    cargo mutants --all-features "${files[@]}" "$@"
+
 # Everything CI runs.
 ci: lint test features check-targets unused-deps deny

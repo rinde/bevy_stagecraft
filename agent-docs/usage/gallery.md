@@ -42,6 +42,11 @@ to sit beside the app while recording.
 
 The window's height is shared between the catalogue and the details panel: half each, unless one needs less than that, when the other gets the rest, and neither gets under a fifth.
 
+The list of steps scrolls along with the step that plays. Once you turn the wheel over it, it stays
+where you put it until the scenario starts again (a restart, a jump, the next loop); it also holds
+still while you press a mouse button in the window. The list of scenarios scrolls just far enough to
+show a newly selected one, so **Run all** stays in view. The Trace tab has **Follow** instead.
+
 ```rust,ignore
 App::new()
     .add_plugins(DefaultPlugins)
@@ -92,7 +97,9 @@ a recording suggests, or pick mode.
 Picking a scenario calls the app's reset hook, then the scenario's setup and
 view (when a setup fails, the run fails with every step and expected check
 skipped), resizes the primary window to the scenario's window size and plays
-it with the cursor overlay. The mouse pointer
+it with the cursor overlay. A run that
+[resized or rescaled](input.md#resizing-and-rescaling-the-window) the window
+leaves it so until the next pick, which puts it back. The mouse pointer
 also leaves what it was over, so an entity the reset keeps gets its
 `PointerOut`. The reset hook must only put the app's own state back:
 it must not despawn the gallery's, the overlay's or the Scenarios window's

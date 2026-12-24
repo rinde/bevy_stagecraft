@@ -245,6 +245,15 @@ pub enum Step {
     /// Does something in the app, taking one frame: `App(ServerSays("full"))`. An error or a
     /// panic fails the step and stops the script.
     App(AppActionValue),
+    /// Gives the primary window this size in logical pixels, taking one frame:
+    /// `Resize(width: 400, height: 600)`. The recorder refuses a scenario that has one.
+    Resize {
+        width: u32,
+        height: u32,
+    },
+    /// Gives the primary window this scale factor and keeps its logical size: `Rescale(2.0)`.
+    /// The recorder refuses a scenario that has one.
+    Rescale(f32),
     /// Waits at most `frames` for the target instead of the action timeout:
     /// `Timeout(120, MoveTo(Text("Go")))`. Around a step that does not wait for a target, the
     /// scenario is refused.
@@ -436,7 +445,9 @@ impl Step {
             | Self::ScrollIntoView(_)
             | Self::Key { .. }
             | Self::KeyUp { .. }
-            | Self::App(_) => 1,
+            | Self::App(_)
+            | Self::Resize { .. }
+            | Self::Rescale(_) => 1,
             Self::DoubleClick(_) | Self::Tap { .. } | Self::TouchTap(_) => 2,
             Self::LongPress { frames, .. } => u32::from((*frames).max(1)) + 1,
             Self::Glide { frames, .. } => u32::from((*frames).max(1)),
@@ -529,6 +540,16 @@ impl Step {
     }
 
     #[must_use]
+    pub const fn resize(width: u32, height: u32) -> Self {
+        Self::Resize { width, height }
+    }
+
+    #[must_use]
+    pub const fn rescale(scale_factor: f32) -> Self {
+        Self::Rescale(scale_factor)
+    }
+
+    #[must_use]
     pub fn with_timeout(self, frames: u16) -> Self {
         Self::Timeout(frames, Box::new(self))
     }
@@ -600,7 +621,9 @@ impl Step {
             | Self::Wait(_)
             | Self::Check(_)
             | Self::Caption(_)
-            | Self::App(_) => Vec::new(),
+            | Self::App(_)
+            | Self::Resize { .. }
+            | Self::Rescale(_) => Vec::new(),
         }
     }
 
@@ -636,7 +659,9 @@ impl Step {
             | Self::Wait(_)
             | Self::Check(_)
             | Self::Caption(_)
-            | Self::App(_) => Vec::new(),
+            | Self::App(_)
+            | Self::Resize { .. }
+            | Self::Rescale(_) => Vec::new(),
         }
     }
 }

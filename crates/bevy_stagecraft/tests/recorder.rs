@@ -56,6 +56,22 @@ fn wait_for_pictures(app: &mut App) {
 }
 
 #[test]
+fn a_scenario_that_resizes_or_rescales_the_window_is_refused() {
+    let checked = Recorder::new(|_| {})
+        .scenario(Scenario::new("resize").steps([Step::resize(400, 600)]))
+        .scenario(Scenario::new("rescale").steps([Step::group("display", [Step::rescale(2.0)])]))
+        .check()
+        .expect("nothing is written");
+
+    for scenario in &checked.scenarios {
+        let failures = scenario.failures().join("\n");
+        assert!(scenario.failed(), "{failures}");
+        assert!(failures.contains("`Resize` or `Rescale`"), "{failures}");
+    }
+    assert_eq!(checked.scenarios.len(), 2);
+}
+
+#[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_a_click_reaches_a_button_through_an_image_targeted_camera() {
     let scenario = click_pause("click through an image", false);
@@ -365,6 +381,36 @@ fn gpu_a_failed_scenario_gets_a_trace_page_with_snapshots_and_pictures_per_step(
         index.contains("click-it-twice/trace.html#step-"),
         "the failed card lists its steps"
     );
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_keeping_only_failures_writes_no_folder_for_a_passed_scenario_and_no_broken_link() {
+    let dir = dir("recorder-keep-only-failed");
+    let recording = Recorder::new(|_app| {})
+        .keep_only_failed()
+        .scenario(click_pause("click the pause button", false))
+        .scenario(click_pause("click it twice", true))
+        .record(&dir)
+        .expect("recording works");
+
+    assert!(!dir.join("click-the-pause-button").exists());
+    assert!(dir.join("click-it-twice/scenario.gif").exists());
+    let index = fs::read_to_string(&recording.index).expect("an index");
+    assert!(index.contains("id=\"click-the-pause-button\""), "{index}");
+    let links: Vec<&str> = ["href=\"", "src=\""]
+        .iter()
+        .flat_map(|attribute| index.split(attribute).skip(1))
+        .filter_map(|rest| rest.split(['"', '#']).next())
+        .filter(|link| !link.is_empty())
+        .collect();
+    assert!(!links.is_empty(), "{index}");
+    for link in links {
+        assert!(dir.join(link).exists(), "broken link: {link}");
+    }
+    let report = fs::read_to_string(&recording.report).expect("a report");
+    assert!(!report.contains("click-the-pause-button/"), "{report}");
+    assert!(report.contains("click-it-twice/scenario.gif"), "{report}");
 }
 
 fn record_frames(
