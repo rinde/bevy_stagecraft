@@ -51,7 +51,10 @@ use crate::{
         screenshot::{Picture, Pictures},
         suggest::NoiseFilter,
     },
-    headless::{DEFAULT_SCALE_FACTOR, DEFAULT_WINDOW_SIZE, HeadlessPlugins, RenderCameraSupport},
+    headless::{
+        DEFAULT_SCALE_FACTOR, DEFAULT_WINDOW_SIZE, ExternallyDriven, HeadlessPlugins,
+        RenderCameraSupport,
+    },
     index::{self, Reel},
     input::{SyntheticInput, SyntheticInputSystems},
     json_report,
@@ -871,6 +874,10 @@ impl Recorder {
         let mut app = App::new();
         app.add_plugins(plugins);
         (self.build)(&mut app);
+        // Nothing here would advance the player.
+        if app.world().contains_resource::<ExternallyDriven>() {
+            return Err(ScenarioError::ExternallyDriven);
+        }
         app.finish();
         app.cleanup();
         if let Some(mut pictures) = app.world_mut().get_resource_mut::<Pictures>() {
@@ -1054,6 +1061,30 @@ mod tests {
             assert!(text.is_some_and(|text| text.contains("`narrow`")));
         }
         assert!(!directory.exists(), "nothing was written");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU: run by `just test-gpu`"]
+    fn gpu_an_externally_driven_app_is_refused_before_it_is_played() {
+        let recorder = Recorder::new(|app| {
+            app.insert_resource(ExternallyDriven);
+        })
+        .scenario(Scenario::new("driven elsewhere"));
+
+        let checked = recorder.check();
+
+        let outcome = checked
+            .as_ref()
+            .ok()
+            .and_then(|checked| checked.scenarios.first())
+            .map(|scenario| &scenario.outcome);
+        assert!(
+            matches!(
+                outcome,
+                Some(RecordingOutcome::Errored(ScenarioError::ExternallyDriven))
+            ),
+            "{outcome:?}"
+        );
     }
 
     #[test]

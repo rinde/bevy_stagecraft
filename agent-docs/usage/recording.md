@@ -66,7 +66,9 @@ each. A failed check fails the scenario, and `any_failed()` tells the calling bi
 A scenario that never settles, never finishes or gets no pictures back is
 `RecordingOutcome::Errored`: it fails, the others still run, and its card says
 why. Only a file that cannot be written or encoded ends the run with a
-`RecordError`. After a failed setup the `.settle(..)` closure is not asked.
+`RecordError`. After a failed setup the `.settle(..)` closure is not asked. An
+app that gets `GalleryPlugin` is `Errored` too, before it plays: the gallery
+advances the player itself.
 
 A recording of many scenarios is large. `.keep_only_failed()` writes a folder
 only for a scenario that failed, or that wrote a new baseline (which a
@@ -109,7 +111,7 @@ path):
   fields may be added without it.
 - `name` is the one in `index.html`, so it ends in `[variant]` for a variant.
 - `status` is `passed`, `failed` (also after a failed setup), `errored` (never
-  settled, never finished or no pictures), `skipped` (by `skip` or by its
+  settled, never finished, no pictures or an app with `GalleryPlugin`), `skipped` (by `skip` or by its
   variant), `fixme`, `failed_as_expected` or `passed_unexpectedly` (both with
   `should_fail`). `failed`, `errored` and `passed_unexpectedly` are failures.
 - `messages` says why it failed, or why it did not run; otherwise it is empty.
