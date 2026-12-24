@@ -23,14 +23,14 @@ use bevy::{
     },
     render::texture::ManualTextureViews,
     text::TextPlugin,
-    time::{Real, Time, TimeUpdateStrategy},
+    time::TimeUpdateStrategy,
     transform::TransformPlugin,
     ui::UiPlugin,
     ui_widgets::UiWidgetsPlugins,
     window::{ExitCondition, WindowResolution},
 };
 
-use crate::input::SyntheticInputPlugin;
+use crate::{check::screenshot::Pictures, input::SyntheticInputPlugin};
 
 /// Logical pixels.
 pub const DEFAULT_WINDOW_SIZE: (u32, u32) = (1280, 720);
@@ -179,11 +179,10 @@ pub(crate) fn add_click_timing<M>(
 /// Bevy times presses and clicks with `Instant::now()`, whatever the app's clock says.
 fn time_clicks_in_script_frames(
     state: Option<ResMut<PointerState>>,
-    time: Res<Time<Real>>,
+    pictures: Option<Res<Pictures>>,
     mut last_update: Local<Option<Instant>>,
 ) {
-    // The recorder stops the clock while it waits for a picture.
-    let frames = u8::from(!time.delta().is_zero());
+    let frames = u8::from(!pictures.is_some_and(|pictures| pictures.clock_stopped()));
     age_clicks(state, &mut last_update, Some(frames));
 }
 

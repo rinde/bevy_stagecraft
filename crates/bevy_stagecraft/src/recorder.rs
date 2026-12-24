@@ -320,13 +320,15 @@ fn show_overlay_again(mut pictures: ResMut<Pictures>, mut roots: Query<&mut Visi
 
 /// A headless run waits for no picture, so no time may pass on the app's clock here.
 fn stop_clock_for_picture(
-    pictures: Res<Pictures>,
+    mut pictures: ResMut<Pictures>,
     player: Option<Res<ScenarioPlayer>>,
     mut strategy: ResMut<TimeUpdateStrategy>,
     mut running: Local<Option<TimeUpdateStrategy>>,
 ) {
     // A run that aborts mid-wait leaves the picture awaited.
-    if pictures.is_awaited() && player.is_some_and(|player| player.is_active()) {
+    let stop = pictures.is_in_flight() && player.is_some_and(|player| player.is_active());
+    pictures.set_clock_stopped(stop);
+    if stop {
         let stopped = TimeUpdateStrategy::ManualDuration(Duration::ZERO);
         let previous = core::mem::replace(&mut *strategy, stopped);
         running.get_or_insert(previous);

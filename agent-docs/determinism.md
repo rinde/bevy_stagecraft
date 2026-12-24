@@ -29,14 +29,20 @@ on a very busy machine, splits it, and no margin covers every stall.
 
 Only the recorder takes a `Screenshot` check's picture, and it arrives some
 updates after it is asked for (4 per picture on lavapipe; do not count on the
-number). A headless run skips the check at once. So in the updates that wait,
-the recorder moves the app's clock by nothing (`stop_clock_for_picture`), and
-clicks do not age.
+number). So that app time is the same everywhere, a screenshot check takes one
+frame in every runner: the player asks, or in a world without `Pictures` only
+ends the update, and resolves the check in a later one, which also plays what
+follows.
 
-These updates still happen: systems run, and the report's frame numbers and
-anything that counts updates rather than time differ from a headless run. A
-`Within` that polls a screenshot more than once also passes a frame of app time
-per further poll, which a headless run, skipping the check, does not.
+Bevy advances time before the player runs, so the update that asks has had its
+frame. The recorder moves the clock by nothing until the picture is there
+(`stop_clock_for_picture`), clicks do not age in those updates, and the check
+resolves only in an update with a running clock, where the input after it lands.
+
+The waiting updates still run: the report's frame numbers and anything that
+counts updates rather than time differ from a headless run. So does a `Within`
+that polls a screenshot more than once, which the recorder waits out and the
+others skip at once.
 
 ## System order
 

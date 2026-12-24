@@ -13,11 +13,11 @@ use bevy::{
     text::{EditableText, TextEdit},
 };
 
-use super::{Aim, CheckKind, Op, Outcome, Running, ScenarioReport, pressed::Pressed};
+use super::{Aim, CheckKind, Op, Outcome, PictureFrame, Running, ScenarioReport, pressed::Pressed};
 use crate::{
     check::{
         Check, Measure,
-        screenshot::{self, Readiness},
+        screenshot::{self, Pictures, Readiness},
     },
     input::{SyntheticEvent, SyntheticInput, character_events},
     report::{fail_step, record_check, record_expects},
@@ -688,12 +688,22 @@ impl Running {
     /// `None` while the picture is on its way: poll again after a frame, without
     /// counting it as waiting for a check to hold.
     fn poll_checks(
-        &self,
+        &mut self,
         world: &mut World,
         report: &mut ScenarioReport,
         checks: &[&Check],
         waited: u32,
     ) -> Option<Vec<Option<Outcome>>> {
+        // The recorder's wait for a picture ends in a frame of its own, so every runner plays one.
+        if world.get_resource::<Pictures>().is_none()
+            && checks.iter().any(|check| check.has_screenshot())
+        {
+            if self.picture_frame == PictureFrame::NotPlaying {
+                self.picture_frame = PictureFrame::Playing;
+                return None;
+            }
+            self.picture_frame = PictureFrame::NotPlaying;
+        }
         let readiness = screenshot::prepare(
             world,
             checks,
