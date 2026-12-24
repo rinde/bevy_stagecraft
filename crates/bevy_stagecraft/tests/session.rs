@@ -8,14 +8,15 @@
 
 mod common;
 
+use core::time::Duration;
 use std::fs;
 
 use bevy::{
     input::{
         ButtonState,
-        keyboard::{Key, KeyCode},
+        keyboard::{Key, KeyCode, KeyboardInput},
         mouse::{MouseButtonInput, MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel},
-        touch::TouchPhase,
+        touch::{TouchInput, TouchPhase},
     },
     input_focus::tab_navigation::TabIndex,
     prelude::*,
@@ -26,12 +27,12 @@ use bevy::{
     window::ExitSystems,
 };
 use bevy_stagecraft::{
-    AppSetup, AppTarget, AppView, Check, HeadlessPlugins, Modifiers, ReflectAppSetup,
+    AppSetup, AppTarget, AppView, Check, HeadlessPlugins, Modifiers, NoiseFilter, ReflectAppSetup,
     ReflectAppTarget, ReflectAppView, Registry, ResolvedTarget, Scenario, Script, SessionError,
-    SessionPlugin, SessionRecorder, Step, Target, WidgetRole,
+    SessionHooks, SessionPlugin, SessionRecorder, Step, Target, WidgetRole,
     headless::FRAME_STEP,
     script::{Setup, View},
-    session::{self, SessionConfig},
+    session::{self, SessionConfig, SessionSystems},
 };
 use common::{
     button_center, dir, only_scenario_in, primary, real_button, real_click, real_key, real_move,
@@ -889,6 +890,17 @@ fn a_click_on_a_slider_or_a_filled_field_is_not_offered_to_the_apps_target() {
     ));
     app.world_mut()
         .spawn((TextInput, EditableText::new("filled"), at(100.0, 350.0)));
+    // A click here lands on a node inside the field, not on the field itself.
+    app.world_mut().spawn((
+        TextInput,
+        EditableText::new("filled"),
+        at(100.0, 400.0),
+        children![Node {
+            width: px(200),
+            height: px(40),
+            ..Node::default()
+        }],
+    ));
     for _ in 0..2 {
         app.update();
     }
@@ -896,6 +908,7 @@ fn a_click_on_a_slider_or_a_filled_field_is_not_offered_to_the_apps_target() {
         ("slider", Vec2::new(263.0, 270.0)),
         ("slider-label", Vec2::new(110.0, 310.0)),
         ("field", Vec2::new(263.0, 370.0)),
+        ("field-child", Vec2::new(263.0, 420.0)),
     ] {
         assert_eq!(
             recorded_target(&mut app, name, position),
@@ -1310,4 +1323,402 @@ fn recorded_wheel_notches_replay_to_the_same_scroll_position() {
         let replayed = scrolled(&mut replay);
         assert!((replayed - expected).abs() < 0.1, "{name}: {replayed}");
     }
+}
+
+fn finger(app: &mut App, id: u64, phase: TouchPhase, position: Vec2) {
+    let window = primary(app);
+    let input = TouchInput {
+        phase,
+        position,
+        window,
+        force: None,
+        id,
+    };
+    write_window_input(app, input);
+}
+
+fn touch_steps(name: &str, touch: impl FnOnce(&mut App)) -> Vec<Step> {
+    let dir = dir(name);
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "touch").expect("starts");
+    touch(&mut app);
+    session::stop(app.world_mut()).expect("saved").script.steps
+}
+
+#[test]
+fn a_bent_finger_path_is_recorded_through_its_corner() {
+    let corner = Vec2::new(150.0, 300.0);
+    let steps = touch_steps("session-touch-corner", |app| {
+        real_touch(app, TouchPhase::Started, Vec2::new(50.0, 300.0));
+        real_touch(app, TouchPhase::Moved, corner);
+        real_touch(app, TouchPhase::Moved, Vec2::new(150.0, 400.0));
+        real_touch(app, TouchPhase::Ended, Vec2::new(150.0, 400.0));
+    });
+    assert!(
+        steps.contains(&Step::touch_move(Target::screen(corner))),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn a_lifted_finger_is_recorded_when_it_lifts_and_not_when_the_session_stops() {
+    let at = Vec2::new(500.0, 400.0);
+    let steps = touch_steps("session-touch-lift", |app| {
+        real_touch(app, TouchPhase::Started, at);
+        real_touch(app, TouchPhase::Ended, at);
+        for _ in 0..60 {
+            app.update();
+        }
+    });
+    assert!(
+        steps.contains(&Step::touch_tap(Target::screen(at))),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn a_canceled_touch_is_recorded_as_canceled() {
+    let at = Vec2::new(500.0, 400.0);
+    let steps = touch_steps("session-touch-cancel", |app| {
+        real_touch(app, TouchPhase::Started, at);
+        real_touch(app, TouchPhase::Canceled, at);
+    });
+    assert!(steps.contains(&Step::touch_cancel()), "{steps:?}");
+}
+
+#[test]
+fn fingers_down_together_are_numbered_apart_and_each_keeps_its_own_moves() {
+    let (left, right) = (Vec2::new(50.0, 300.0), Vec2::new(350.0, 300.0));
+    let (low_left, low_right) = (Vec2::new(50.0, 400.0), Vec2::new(350.0, 400.0));
+    let steps = touch_steps("session-two-fingers", |app| {
+        finger(app, 11, TouchPhase::Started, left);
+        app.update();
+        finger(app, 12, TouchPhase::Started, right);
+        app.update();
+        finger(app, 11, TouchPhase::Moved, low_left);
+        finger(app, 12, TouchPhase::Moved, low_right);
+        app.update();
+    });
+    assert!(
+        steps.contains(&Step::touch_down_with(Target::screen(right), 1)),
+        "{steps:?}"
+    );
+    for (number, to) in [(0, low_left), (1, low_right)] {
+        assert!(
+            steps.contains(&Step::touch_move_with(Target::screen(to), number)),
+            "{steps:?}"
+        );
+    }
+}
+
+#[test]
+fn a_repeating_key_and_another_windows_key_are_not_recorded() {
+    let dir = dir("session-key-noise");
+    let mut app = app(&dir);
+    let other = app.world_mut().spawn(Window::default()).id();
+    session::start(app.world_mut(), "keys").expect("starts");
+    let window = primary(&mut app);
+    let key = |key_code, repeat, window| KeyboardInput {
+        key_code,
+        logical_key: Key::ArrowUp,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat,
+        window,
+    };
+    for input in [
+        key(KeyCode::ArrowUp, false, window),
+        key(KeyCode::ArrowUp, true, window),
+        key(KeyCode::ArrowDown, false, other),
+    ] {
+        write_window_input(&mut app, input);
+        app.update();
+    }
+    let steps = session::stop(app.world_mut()).expect("saved").script.steps;
+    let keys: Vec<_> = steps
+        .iter()
+        .filter(|step| !matches!(step, Step::Wait(_)))
+        .collect();
+    assert_eq!(keys, [&Step::tap(KeyCode::ArrowUp)]);
+}
+
+#[derive(Resource, Default)]
+struct KeyReads(u32);
+
+fn read_keys(mut reads: ResMut<KeyReads>, mut keys: MessageReader<KeyboardInput>) {
+    reads.0 += u32::try_from(keys.read().count()).expect("a few");
+}
+
+#[test]
+fn a_key_no_session_asked_for_is_left_where_it_was() {
+    let dir = dir("session-keys-left");
+    let mut app = app(&dir);
+    app.init_resource::<KeyReads>()
+        .add_systems(PreUpdate, read_keys.before(SessionSystems::Checkpoint));
+    let press = |app: &mut App| {
+        let a = Key::Character("a".into());
+        real_key(app, KeyCode::KeyA, a, ButtonState::Pressed);
+        app.update();
+    };
+    press(&mut app);
+    assert_eq!(app.world().resource::<KeyReads>().0, 1, "with no recording");
+    session::start(app.world_mut(), "keys").expect("starts");
+    press(&mut app);
+    assert_eq!(app.world().resource::<KeyReads>().0, 2, "while recording");
+}
+
+#[test]
+fn the_checkpoint_key_in_another_window_takes_no_checkpoint() {
+    let dir = dir("session-other-window-key");
+    let mut app = app(&dir);
+    let other = app.world_mut().spawn(Window::default()).id();
+    session::start(app.world_mut(), "keys").expect("starts");
+    let input = KeyboardInput {
+        key_code: KeyCode::F8,
+        logical_key: Key::F8,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: other,
+    };
+    write_window_input(&mut app, input);
+    app.update();
+    let recorder = app.world().resource::<SessionRecorder>();
+    assert_eq!(recorder.checkpoints_taken(), 0);
+}
+
+fn start_naming(app: &mut App) {
+    session::start(app.world_mut(), "naming").expect("starts");
+    real_key(app, KeyCode::F8, Key::F8, ButtonState::Pressed);
+    real_key(app, KeyCode::F8, Key::F8, ButtonState::Released);
+}
+
+fn naming(app: &App) -> Option<String> {
+    let recorder = app.world().resource::<SessionRecorder>();
+    recorder.naming().map(str::to_owned)
+}
+
+#[test]
+fn a_checkpoints_name_stops_growing_at_sixty_characters() {
+    let dir = dir("session-long-name");
+    let mut app = app(&dir);
+    start_naming(&mut app);
+    for _ in 0..62 {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            real_key(&mut app, KeyCode::KeyA, Key::Character("a".into()), state);
+        }
+    }
+    assert_eq!(naming(&app), Some("a".repeat(60)));
+}
+
+#[test]
+fn pressing_the_mouse_button_closes_the_name_prompt_at_once() {
+    let dir = dir("session-name-press");
+    let mut app = app(&dir);
+    real_move(&mut app, Vec2::new(500.0, 400.0));
+    start_naming(&mut app);
+    assert_eq!(naming(&app), Some(String::new()));
+    real_button(&mut app, ButtonState::Pressed);
+    assert_eq!(naming(&app), None);
+}
+
+#[test]
+fn the_recorder_counts_the_checkpoints_taken() {
+    let dir = dir("session-checkpoint-count");
+    let mut app = app(&dir);
+    let taken = |app: &App| {
+        app.world()
+            .resource::<SessionRecorder>()
+            .checkpoints_taken()
+    };
+    session::start(app.world_mut(), "count").expect("starts");
+    assert_eq!(taken(&app), 0);
+    for expected in 1..=2 {
+        session::checkpoint(app.world_mut()).expect("taken");
+        assert_eq!(taken(&app), expected);
+    }
+}
+
+fn frames_before_check(name: &str, step: Duration, updates: u32) -> u32 {
+    let dir = dir(name);
+    let mut app = app(&dir);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
+    session::start(app.world_mut(), "check").expect("starts");
+    for _ in 0..updates {
+        app.update();
+    }
+    let check = Check::resource::<Count>(".0").eq(7_u32);
+    session::add_check(app.world_mut(), check.clone()).expect("added");
+    let steps = session::stop(app.world_mut()).expect("saved").script.steps;
+    let check = Step::check(check);
+    let at = steps
+        .iter()
+        .position(|step| *step == check)
+        .unwrap_or_else(|| panic!("the check is a step: {steps:?}"));
+    steps[..at].iter().map(Step::frames).sum()
+}
+
+#[test]
+fn a_check_added_from_code_is_a_step_in_the_frame_after_the_last_one() {
+    assert_eq!(frames_before_check("session-add-check", FRAME_STEP, 30), 31);
+}
+
+#[test]
+fn updates_that_come_a_little_early_still_count_as_whole_frames() {
+    // Three updates and the frame the check goes in make 3.7 frames.
+    let early = FRAME_STEP * 9 / 10;
+    assert_eq!(frames_before_check("session-early-frames", early, 3), 4);
+}
+
+#[test]
+fn a_named_checkpoint_with_nothing_in_it_makes_no_group() {
+    let dir = dir("session-empty-group");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "groups").expect("starts");
+    for name in ["first", "second"] {
+        session::checkpoint_named(app.world_mut(), name).expect("taken");
+    }
+    let steps = session::stop(app.world_mut()).expect("saved").script.steps;
+    let groups: Vec<_> = steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Group { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(groups, ["first"], "{steps:?}");
+}
+
+#[test]
+fn what_the_noise_filter_ignores_is_not_suggested_as_a_check() {
+    let dir = dir("session-noise");
+    let mut app = App::new();
+    let hooks = SessionHooks::new().noise_filter(NoiseFilter::default().ignore("session::Count"));
+    app.add_plugins((
+        HeadlessPlugins::default(),
+        SessionPlugin::new(&dir).with_hooks(hooks),
+    ));
+    app.init_resource::<Count>();
+    app.finish();
+    app.cleanup();
+    app.update();
+    session::start(app.world_mut(), "noise").expect("starts");
+    app.world_mut().resource_mut::<Count>().0 = 5;
+    app.update();
+    let saved = session::stop(app.world_mut()).expect("saved");
+    assert!(
+        !saved
+            .candidates
+            .contains(&Check::resource::<Count>(".0").eq(5_u32)),
+        "{:?}",
+        saved.candidates
+    );
+}
+
+#[test]
+fn a_hyphen_in_a_sessions_name_stays_in_its_file_name() {
+    let dir = dir("session-hyphen");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "A-b c").expect("starts");
+    let saved = session::stop(app.world_mut()).expect("saved");
+    assert_eq!(saved.path, dir.join("a-b_c.ron"));
+}
+
+fn written(path: &std::path::Path) -> Script {
+    let text = fs::read_to_string(path).expect("written");
+    Script::from_ron(&text).expect("reads back")
+}
+
+#[test]
+fn saving_what_to_expect_rewrites_the_file_unless_it_was_edited() {
+    let dir = dir("session-save-expect");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "expect").expect("starts");
+    let mut saved = session::stop(app.world_mut()).expect("saved");
+    let expect = vec![Check::resource::<Count>(".0").eq(9_u32)];
+
+    saved.save_expect(expect.clone()).expect("rewritten");
+    assert_eq!(written(&saved.path).expect, expect);
+
+    fs::write(&saved.path, "mine").expect("edited");
+    let error = saved.save_expect(Vec::new()).expect_err("left alone");
+    assert!(matches!(error, SessionError::Edited { .. }), "{error}");
+}
+
+#[test]
+fn a_saved_session_is_described_by_its_path_and_its_steps_inside_groups_too() {
+    let dir = dir("session-describe");
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "told").expect("starts");
+    real_move(&mut app, Vec2::new(500.0, 400.0));
+    session::checkpoint_named(app.world_mut(), "group").expect("taken");
+    let saved = session::stop(app.world_mut()).expect("saved");
+    let steps = bevy_stagecraft::flatten(&saved.script.steps).len();
+    assert!(steps > saved.script.steps.len(), "{:?}", saved.script.steps);
+    assert_eq!(
+        saved.describe(),
+        format!("Saved {} ({steps} steps)", saved.path.display())
+    );
+}
+
+#[test]
+fn a_retry_that_finds_its_own_text_at_its_path_keeps_the_path() {
+    let dir = dir("session-retry-same");
+    let mut app = app(&dir);
+    stop_with_nowhere_to_write(&mut app, &dir, "same");
+    fs::remove_file(&dir).expect("out of the way");
+    let unsaved = app.world().resource::<SessionRecorder>().unsaved()[0].clone();
+    unsaved.save().expect("written by hand");
+
+    let (written, result) = app
+        .world_mut()
+        .resource_mut::<SessionRecorder>()
+        .save_unsaved();
+    result.expect("written");
+    assert_eq!(written[0].path, unsaved.path);
+    assert_eq!(only_scenario_in(&dir), unsaved.path);
+}
+
+#[test]
+fn a_moved_session_takes_only_the_setups_files_along() {
+    let dir = dir("session-moved-only");
+    let mut app = app(&dir);
+    fs::create_dir_all(&dir).expect("directory");
+    fs::write(dir.join("unrelated.txt"), "mine").expect("written");
+    session::start(app.world_mut(), "only").expect("starts");
+    let mut saved = session::stop(app.world_mut()).expect("saved");
+
+    saved.path = dir.join("elsewhere").join("only.ron");
+    saved.save().expect("saved");
+    assert!(dir.join("elsewhere").join("only.setup.txt").exists());
+    assert!(!dir.join("elsewhere").join("unrelated.txt").exists());
+}
+
+fn refused_move(name: &str, block: impl FnOnce(&std::path::Path)) {
+    let dir = dir(name);
+    let mut app = app(&dir);
+    session::start(app.world_mut(), "blocked").expect("starts");
+    let mut saved = session::stop(app.world_mut()).expect("saved");
+    let elsewhere = dir.join("elsewhere");
+    fs::create_dir_all(&elsewhere).expect("directory");
+    block(&elsewhere.join("blocked.setup.txt"));
+    saved.path = elsewhere.join("blocked.ron");
+    let error = saved.save().expect_err("the setup's file is not there");
+    assert!(error.to_string().contains("cannot write"), "{error}");
+    assert!(!saved.path.exists(), "no script without its setup file");
+}
+
+#[test]
+fn a_directory_where_a_setup_file_should_go_refuses_the_move() {
+    refused_move("session-blocked-directory", |path| {
+        fs::create_dir(path).expect("in the way");
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_link_where_a_setup_file_should_go_refuses_the_move() {
+    refused_move("session-blocked-link", |path| {
+        std::os::unix::fs::symlink("nowhere", path).expect("linked");
+    });
 }

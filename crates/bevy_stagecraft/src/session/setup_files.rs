@@ -127,3 +127,16 @@ fn write_missing(dir: &Path, files: &[(OsString, Vec<u8>)]) -> Result<(), String
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_dir::TestDir;
+
+    #[test]
+    fn a_setup_file_that_cannot_be_created_is_an_error_and_not_taken_for_there() {
+        let dir = TestDir::new("setup-file-no-name");
+        let files = [(OsString::from("a\0b"), Vec::new())];
+        assert!(write_missing(&dir, &files).is_err());
+    }
+}

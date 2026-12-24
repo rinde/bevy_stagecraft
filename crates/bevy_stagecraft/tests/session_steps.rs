@@ -9,7 +9,8 @@ use bevy::{
     math::Vec2,
 };
 use bevy_stagecraft::{
-    Modifiers, RecordedEvent, RecordedKind, Step, StepOptions, Target, read_log, steps_from_events,
+    Check, Modifiers, RecordedEvent, RecordedKind, Step, StepOptions, Target, read_log,
+    steps_from_events,
 };
 
 const fn at(frame: u32, kind: RecordedKind) -> RecordedEvent {
@@ -1201,4 +1202,251 @@ fn a_checkpoint_splits_a_resize() {
 
     let before = &logged.steps[..logged.checkpoints[0]];
     assert_eq!(before, [Step::Wait(1), Step::resize(700, 600)]);
+}
+
+#[test]
+fn a_modifier_held_long_around_a_key_is_not_folded_into_the_tap() {
+    let events = [
+        key(3, KeyCode::ControlLeft, ButtonState::Pressed),
+        key(4, KeyCode::KeyS, ButtonState::Pressed),
+        key(5, KeyCode::KeyS, ButtonState::Released),
+        key(40, KeyCode::ControlLeft, ButtonState::Released),
+    ];
+    let steps = convert(&events);
+    assert!(
+        !steps.contains(&Step::tap_with(KeyCode::KeyS, Modifiers::CTRL)),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn a_folded_chord_leaves_no_release_of_its_modifier_behind() {
+    let events = [
+        key(3, KeyCode::ControlLeft, ButtonState::Pressed),
+        key(4, KeyCode::KeyS, ButtonState::Pressed),
+        key(5, KeyCode::KeyS, ButtonState::Released),
+        key(6, KeyCode::ControlLeft, ButtonState::Released),
+    ];
+    assert_eq!(
+        without_waits(convert(&events)),
+        [Step::tap_with(KeyCode::KeyS, Modifiers::CTRL)]
+    );
+}
+
+#[test]
+fn a_modifier_tapped_while_another_is_held_is_not_folded_into_a_chord() {
+    let events = [
+        key(3, KeyCode::ControlLeft, ButtonState::Pressed),
+        key(4, KeyCode::ShiftLeft, ButtonState::Pressed),
+        key(5, KeyCode::ShiftLeft, ButtonState::Released),
+        key(6, KeyCode::ControlLeft, ButtonState::Released),
+    ];
+    let steps = convert(&events);
+    assert!(
+        !steps.contains(&Step::tap_with(KeyCode::ShiftLeft, Modifiers::CTRL)),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn another_keys_release_after_a_tap_is_not_swallowed_by_a_chord() {
+    let events = [
+        key(1, KeyCode::ArrowUp, ButtonState::Pressed),
+        key(3, KeyCode::ControlLeft, ButtonState::Pressed),
+        key(4, KeyCode::KeyS, ButtonState::Pressed),
+        key(5, KeyCode::KeyS, ButtonState::Released),
+        key(6, KeyCode::ArrowUp, ButtonState::Released),
+        key(7, KeyCode::ControlLeft, ButtonState::Released),
+    ];
+    let steps = convert(&events);
+    assert!(
+        steps.iter().any(|step| matches!(
+            step,
+            Step::KeyUp {
+                key: KeyCode::ArrowUp,
+                ..
+            }
+        )),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn a_modifier_tapped_alone_does_not_count_as_held_afterwards() {
+    let events = [
+        key(3, KeyCode::ControlLeft, ButtonState::Pressed),
+        key(4, KeyCode::ControlLeft, ButtonState::Released),
+        typed_key(6, KeyCode::KeyA, "a"),
+        key(7, KeyCode::KeyA, ButtonState::Released),
+    ];
+    let steps = convert(&events);
+    assert_eq!(typed_texts(&steps), ["a"], "{steps:?}");
+}
+
+#[test]
+fn a_button_still_down_at_the_end_of_the_log_is_pressed_once() {
+    let events = [
+        moved(0, 10.0, 10.0),
+        button(1, ButtonState::Pressed, 10.0, 10.0, at_point(10.0, 10.0)),
+    ];
+    let steps = convert(&events);
+    let presses = steps.iter().filter(|step| **step == Step::press()).count();
+    assert_eq!(presses, 1, "{steps:?}");
+}
+
+#[test]
+fn a_pause_in_the_moves_is_a_wait_between_two_glides_and_not_one_slow_glide() {
+    let events = [
+        moved(0, 0.0, 0.0),
+        moved(1, 50.0, 0.0),
+        moved(500, 100.0, 0.0),
+    ];
+    let steps = convert(&events);
+    assert!(
+        steps
+            .iter()
+            .all(|step| !matches!(step, Step::Glide { frames, .. } if *frames > 1)),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn a_path_from_nowhere_to_a_button_jumps_to_where_it_began_and_then_glides() {
+    let label = Target::text("Go");
+    let events = [
+        moved(1, 10.0, 10.0),
+        moved(2, 100.0, 50.0),
+        button(3, ButtonState::Pressed, 100.0, 50.0, label.clone()),
+        button(4, ButtonState::Released, 100.0, 50.0, label.clone()),
+    ];
+    let steps = convert(&events);
+    assert!(
+        steps.contains(&Step::MoveTo(at_point(10.0, 10.0))),
+        "{steps:?}"
+    );
+    assert!(steps.contains(&Step::glide(label, 1)), "{steps:?}");
+}
+
+#[test]
+fn a_pointer_reported_where_it_already_is_makes_no_glide() {
+    let events = [
+        moved(0, 10.0, 10.0),
+        button(1, ButtonState::Pressed, 10.0, 10.0, at_point(10.0, 10.0)),
+        button(2, ButtonState::Released, 10.0, 10.0, at_point(10.0, 10.0)),
+        moved(20, 10.0, 10.0),
+    ];
+    let steps = convert(&events);
+    assert!(
+        !steps.iter().any(|step| matches!(step, Step::Glide { .. })),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn a_bent_drag_that_ends_off_its_last_move_keeps_the_corner_and_the_end() {
+    let events = [
+        moved(0, 0.0, 0.0),
+        button(1, ButtonState::Pressed, 0.0, 0.0, at_point(0.0, 0.0)),
+        moved(5, 100.0, 0.0),
+        button(
+            10,
+            ButtonState::Released,
+            100.0,
+            100.0,
+            at_point(100.0, 100.0),
+        ),
+    ];
+    let glides: Vec<Target> = convert(&events)
+        .into_iter()
+        .filter_map(|step| match step {
+            Step::Glide { target, .. } => Some(target),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(glides, [at_point(100.0, 0.0), at_point(100.0, 100.0)]);
+}
+
+#[test]
+fn a_release_read_after_a_key_ends_its_path_on_the_label() {
+    let drop = Target::text("Drop");
+    let events = [
+        moved(0, 0.0, 0.0),
+        button(1, ButtonState::Pressed, 0.0, 0.0, at_point(0.0, 0.0)),
+        key(2, KeyCode::ShiftLeft, ButtonState::Pressed),
+        moved(10, 200.0, 50.0),
+        button(11, ButtonState::Released, 200.0, 50.0, drop.clone()),
+    ];
+    let steps = convert(&events);
+    assert!(
+        steps
+            .iter()
+            .any(|step| matches!(step, Step::Glide { target, .. } if *target == drop)),
+        "{steps:?}"
+    );
+}
+
+#[test]
+fn the_legs_of_a_glide_longer_than_a_u16_meet_on_the_straight_line() {
+    let events = [moved(0, 0.0, 0.0), moved(131_070, 100.0, 0.0)];
+    let options = StepOptions {
+        idle_frames: 200_000,
+        ..StepOptions::default()
+    };
+    let steps = steps_from_events(&events, 131_070, &options);
+    let glides: Vec<_> = steps
+        .iter()
+        .filter(|step| matches!(step, Step::Glide { .. }))
+        .collect();
+    assert_eq!(
+        glides,
+        [
+            &Step::glide(at_point(50.0, 0.0), u16::MAX),
+            &Step::glide(at_point(100.0, 0.0), u16::MAX),
+        ]
+    );
+}
+
+#[test]
+fn wheel_messages_of_one_frame_add_up_sideways_too() {
+    let position = Vec2::new(10.0, 10.0);
+    let turn = |x| {
+        at(
+            4,
+            RecordedKind::Wheel {
+                x,
+                y: 1.0,
+                position,
+            },
+        )
+    };
+    let events = [moved(0, 10.0, 10.0), turn(8.0), turn(4.0)];
+    assert!(convert(&events).contains(&Step::wheel(12.0, 2.0)));
+}
+
+#[test]
+fn a_logged_check_is_a_step_in_its_place() {
+    let check = Check::shows("Saved");
+    let events = [
+        key(1, KeyCode::ArrowUp, ButtonState::Pressed),
+        at(5, RecordedKind::Check(check.clone())),
+        key(9, KeyCode::ArrowUp, ButtonState::Released),
+    ];
+    let steps = without_waits(convert(&events));
+    assert_eq!(steps.get(1), Some(&Step::check(check)), "{steps:?}");
+}
+
+#[test]
+fn another_fingers_move_during_a_gesture_is_not_taken_for_this_fingers() {
+    let events = [
+        touch(1, 1, TouchPhase::Started, 90.0, 10.0, at_point(90.0, 10.0)),
+        touch(2, 0, TouchPhase::Started, 10.0, 10.0, at_point(10.0, 10.0)),
+        touch(3, 1, TouchPhase::Moved, 90.0, 80.0, at_point(90.0, 80.0)),
+        touch(4, 0, TouchPhase::Ended, 10.0, 10.0, at_point(10.0, 10.0)),
+        touch(5, 1, TouchPhase::Ended, 90.0, 80.0, at_point(90.0, 80.0)),
+    ];
+    let steps = convert(&events);
+    assert!(
+        steps.contains(&Step::touch_move_with(at_point(90.0, 80.0), 1)),
+        "{steps:?}"
+    );
 }
