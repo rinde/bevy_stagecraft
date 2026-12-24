@@ -47,7 +47,7 @@ use crate::{
     annotation::TagFilter,
     capture::Frame,
     check::{
-        Check, ScreenshotSettings,
+        Check, ScreenshotResult, ScreenshotSettings,
         screenshot::{Picture, Pictures},
         suggest::NoiseFilter,
     },
@@ -636,6 +636,16 @@ fn has_screenshot(scenario: &Scenario) -> bool {
         || scenario.expects().iter().any(Check::has_screenshot)
 }
 
+pub(crate) fn worth_keeping(scenario: &ScenarioRecording) -> bool {
+    scenario.failed()
+        || scenario.report().is_some_and(|report| {
+            report
+                .screenshots
+                .iter()
+                .any(|record| record.result == ScreenshotResult::Created)
+        })
+}
+
 /// Why each scenario may not use its baselines: others in the run would overwrite them.
 fn shared_names(planned: &[Planned<'_>]) -> Vec<Option<String>> {
     let mut groups: BTreeMap<(&str, PathBuf), Vec<&str>> = BTreeMap::new();
@@ -773,16 +783,17 @@ impl Recorder {
         let keep_only_failed = self.keep_only_failed;
         let mut written = BTreeMap::new();
         let scenarios = self.run_all(true, |recording, pictures| {
-            if !index::has_folder(recording, keep_only_failed) {
+            if keep_only_failed && !worth_keeping(recording) {
                 return Ok(());
             }
             let folder = directory.join(&recording.slug);
             let files = index::write_scenario(&folder, pictures, recording)?;
             written.insert(recording.slug.clone(), files);
+            recording.folder = true;
             Ok(())
         })?;
         let index = directory.join("index.html");
-        let page = index::index_page(&scenarios, keep_only_failed);
+        let page = index::index_html(&scenarios);
         write_file(&index, page.as_bytes())?;
         let report = directory.join(json_report::REPORT_FILE);
         json_report::write(&report, &scenarios, &written)?;
@@ -814,7 +825,7 @@ impl Recorder {
     fn run_all(
         &self,
         capture: bool,
-        mut write: impl FnMut(&ScenarioRecording, Reel) -> Result<(), RecordError>,
+        mut write: impl FnMut(&mut ScenarioRecording, Reel) -> Result<(), RecordError>,
     ) -> Result<Vec<ScenarioRecording>, RecordError> {
         let planned: Vec<Planned<'_>> = self
             .entries
@@ -835,17 +846,18 @@ impl Recorder {
             let scenario = &one.scenario;
             let slug = unique_slug(scenario.name(), &mut used);
             let (outcome, taken) = self.outcome(one, shared_name, capture);
-            let recording = ScenarioRecording {
+            let mut recording = ScenarioRecording {
                 name: scenario.name().into(),
                 variant: one.variant.name().to_owned(),
                 group: one.entry.group.clone(),
                 slug,
                 tags: scenario.tag_names().to_vec(),
                 should_fail: scenario.should_fail_reason().map(str::to_owned),
+                folder: false,
                 outcome,
             };
             if let Some(pictures) = taken {
-                write(&recording, pictures)?;
+                write(&mut recording, pictures)?;
             }
             scenarios.push(recording);
         }

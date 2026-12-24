@@ -22,6 +22,7 @@ use bevy::{
 use bevy_stagecraft::{
     CaptureMeta, Captures, Check, Frame, RecordError, Recorder, RecorderPlugins, RecordingOutcome,
     Scenario, ScenarioError, ScenarioReport, ScreenshotResult, Step, Target, Variant,
+    index::index_html,
     overlay::{OverlayTheme, PickHighlight},
     recorder::request_capture,
 };
@@ -392,6 +393,7 @@ fn gpu_keeping_only_failures_writes_no_folder_for_a_passed_scenario_and_no_broke
     for link in links {
         assert!(dir.join(link).exists(), "broken link: {link}");
     }
+    assert_eq!(index_html(&recording.scenarios), index);
     let report = fs::read_to_string(&recording.report).expect("a report");
     assert!(!report.contains("click-the-pause-button/"), "{report}");
     assert!(report.contains("click-it-twice/scenario.gif"), "{report}");
