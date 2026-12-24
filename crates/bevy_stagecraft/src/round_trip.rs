@@ -36,6 +36,7 @@ fn targets() -> Vec<Target> {
     let mut targets = samples!(Target {
         Target::Screen(_) => Target::screen(Vec2::new(1.5, -2.0)),
         Target::Text(_) => Target::text("Say \"hi\"\\\n"),
+        Target::TextLike(_) => Target::text_like(TextMatch::starts_with("Inbox")),
         Target::World(_) => Target::world(Vec3::new(0.25, -1.0, 3.0)),
         Target::App(_) => Target::App(
             AppTargetValue::from_ron("Showing(\"Pause\")").expect("one RON value"),
@@ -50,6 +51,8 @@ fn targets() -> Vec<Target> {
         Target::Nth(..) => Target::nth(2, Target::within(Target::name("list"), Target::text("x"))),
     });
     targets.push(Target::of_role(WidgetRole::Slider));
+    targets.push(Target::text_like(TextMatch::exact("Inbox")));
+    targets.push(Target::text_like(TextMatch::contains("unread")));
     targets
 }
 

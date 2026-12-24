@@ -16,6 +16,7 @@ use bevy::{
 
 use super::{Detail, Lookup, PointerSpace, Target, is_tooling};
 use crate::{
+    check::TextMatch,
     probe::{describe_entity, label_of, node_text},
     type_lookup::{close_names, component_id},
 };
@@ -64,7 +65,10 @@ fn matches_among(
             Ok(Err(message)) => Matches::Missing(message),
             Err(panicked) => Matches::NotANode(panicked),
         },
-        Target::Text(text) => Matches::Nodes(showing(world, text, among)),
+        Target::Text(text) => Matches::Nodes(showing(world, among, |shown| shown == text)),
+        Target::TextLike(matching) => {
+            Matches::Nodes(showing(world, among, |shown| matching.matches(shown)))
+        }
         Target::Name(name) => Matches::Nodes(app_nodes(world, |entity| {
             entity
                 .get::<Name>()
@@ -120,16 +124,20 @@ fn matches_among(
     }
 }
 
-/// The nodes whose whole text is `text`, else those whose first part is.
-fn showing(world: &World, text: &str, among: &dyn Fn(Entity) -> bool) -> Vec<Entity> {
+/// The nodes whose whole text is wanted, else those whose first part is.
+fn showing(
+    world: &World,
+    among: &dyn Fn(Entity) -> bool,
+    wanted: impl Fn(&str) -> bool,
+) -> Vec<Entity> {
     let whole = app_nodes(world, |entity| {
-        among(entity.id()) && node_text(world, entity.id()).is_some_and(|shown| shown == text)
+        among(entity.id()) && node_text(world, entity.id()).is_some_and(|shown| wanted(&shown))
     });
     if !whole.is_empty() {
         return whole;
     }
     app_nodes(world, |entity| {
-        among(entity.id()) && entity.get::<Text>().is_some_and(|first| first.0 == text)
+        among(entity.id()) && entity.get::<Text>().is_some_and(|first| wanted(&first.0))
     })
 }
 
@@ -193,13 +201,16 @@ fn is_below(world: &World, entity: Entity, ancestor: Entity) -> bool {
 
 fn nothing_matches(world: &World, target: &Target) -> String {
     match target {
-        Target::Text(text) => {
-            let shown = app_values(world, |entity| {
-                node_text(world, entity.id()).map(Cow::into_owned)
-            });
+        Target::Text(text) => format!(
+            "no widget shows \"{text}\"{}",
+            did_you_mean_quoted(text, &shown_texts(world))
+        ),
+        Target::TextLike(matching) => {
+            let (TextMatch::Exact(text) | TextMatch::Contains(text) | TextMatch::StartsWith(text)) =
+                matching;
             format!(
-                "no widget shows \"{text}\"{}",
-                did_you_mean_quoted(text, &shown)
+                "no widget shows a text that {matching}{}",
+                did_you_mean_quoted(text, &shown_texts(world))
             )
         }
         Target::Name(name) => {
@@ -241,6 +252,12 @@ fn nothing_matches(world: &World, target: &Target) -> String {
             format!("nothing matches {target:?}")
         }
     }
+}
+
+fn shown_texts(world: &World) -> Vec<String> {
+    app_values(world, |entity| {
+        node_text(world, entity.id()).map(Cow::into_owned)
+    })
 }
 
 fn app_values(world: &World, read: impl Fn(&EntityRef<'_>) -> Option<String>) -> Vec<String> {

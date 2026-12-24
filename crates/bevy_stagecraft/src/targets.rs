@@ -26,6 +26,7 @@ pub use self::role::WidgetRole;
 pub use crate::tooling::NotUnderTest;
 pub(crate) use crate::tooling::is_tooling;
 use crate::{
+    check::TextMatch,
     extension::{AppTarget, AppTargetValue, AppValue, NO_CUSTOM_TARGET},
     probe::describe_entity,
     problem::Problem,
@@ -39,6 +40,7 @@ use crate::{
 ///
 /// ```ron
 /// MoveTo(Component("PauseButton")),
+/// MoveTo(TextLike(StartsWith("Inbox"))),
 /// MoveTo(Name("pause")),
 /// MoveTo(Role(role: Button, label: "Pause")),
 /// MoveTo(Within(Component("Dialog"), Text("OK"))),
@@ -51,6 +53,7 @@ use crate::{
 pub enum Target {
     Screen(Vec2),
     Text(String),
+    TextLike(TextMatch),
     World(Vec3),
     App(AppTargetValue),
     /// By short type path, or the full one where the short one is shared. Checked when the
@@ -74,6 +77,7 @@ impl fmt::Debug for Target {
         match self {
             Self::Screen(position) => f.debug_tuple("Screen").field(position).finish(),
             Self::Text(text) => f.debug_tuple("Text").field(text).finish(),
+            Self::TextLike(matching) => f.debug_tuple("TextLike").field(matching).finish(),
             Self::World(position) => f.debug_tuple("World").field(position).finish(),
             Self::App(value) => f.debug_tuple("App").field(value).finish(),
             Self::Component(name) => f.debug_tuple("Component").field(name).finish(),
@@ -96,6 +100,7 @@ impl fmt::Debug for Target {
 enum Written {
     Screen(Vec2),
     Text(String),
+    TextLike(TextMatch),
     World(Vec3),
     App(AppTargetValue),
     Component(String),
@@ -132,6 +137,11 @@ impl Target {
     #[must_use]
     pub fn text(text: impl Into<String>) -> Self {
         Self::Text(text.into())
+    }
+
+    #[must_use]
+    pub const fn text_like(matching: TextMatch) -> Self {
+        Self::TextLike(matching)
     }
 
     #[must_use]
@@ -183,6 +193,7 @@ impl Target {
         match self {
             Self::Screen(_) | Self::World(_) => true,
             Self::Text(_)
+            | Self::TextLike(_)
             | Self::App(_)
             | Self::Component(_)
             | Self::Name(_)
@@ -204,6 +215,7 @@ impl Target {
             Self::Nth(_, inner) => inner.type_against_nested(types, "Nth"),
             Self::Screen(_)
             | Self::Text(_)
+            | Self::TextLike(_)
             | Self::World(_)
             | Self::Name(_)
             | Self::Role { .. } => Ok(()),
