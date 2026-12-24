@@ -1,0 +1,16 @@
+[package]
+name = "app_features"
+version = "0.1.0"
+description = "Tests bevy_stagecraft with the Bevy features a real app has"
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Never turn on `debug`, and test only with `-p`: packages built together share features.
+[dev-dependencies]
+bevy = { workspace = true, features = ["multi_threaded"] }
+bevy_stagecraft = { path = "../bevy_stagecraft" }
+
+[lints]
+workspace = true

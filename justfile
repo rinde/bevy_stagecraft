@@ -20,8 +20,9 @@ check-targets:
 
 # Run unit, integration and doc tests.
 test:
-    cargo test --quiet --workspace --all-targets --all-features
-    cargo test --quiet --workspace --all-features --doc
+    cargo test --quiet --workspace --exclude app_features --all-targets --all-features
+    cargo test --quiet --workspace --exclude app_features --all-features --doc
+    cargo test --quiet -p app_features
 
 # Doc tests need the toolchain's libstd on the loader path.
 # Test with Bevy linked dynamically, for quick rebuilds; takes `cargo test` arguments.
@@ -30,7 +31,7 @@ quick *args:
     libdir="$(rustc --print target-libdir)" \
         && LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
         DYLD_FALLBACK_LIBRARY_PATH="$libdir:${DYLD_FALLBACK_LIBRARY_PATH:-$HOME/lib:/usr/local/lib:/usr/lib}" \
-        cargo test --quiet --workspace --all-features --features bevy/dynamic_linking "$@"
+        cargo test --quiet --workspace --exclude app_features --all-features --features bevy/dynamic_linking "$@"
 
 # Format, clippy and rustdoc, all with warnings denied.
 lint: fmt-check
@@ -70,16 +71,16 @@ features:
 
 # Run the GPU tests on whatever backend wgpu picks. Needs a display.
 test-gpu:
-    cargo test --quiet --workspace --features record gpu -- --include-ignored
+    cargo test --quiet --workspace --exclude app_features --features record gpu -- --include-ignored
 
 # The same on a software GPU (lavapipe), forcing Vulkan.
 test-gpu-headless:
-    WGPU_BACKEND=vulkan cargo test --quiet --workspace --features record gpu -- --include-ignored --test-threads=1
+    WGPU_BACKEND=vulkan cargo test --quiet --workspace --exclude app_features --features record gpu -- --include-ignored --test-threads=1
 
 # Play every gallery scenario in a real window; exits non-zero if any failed.
 # Needs a display.
 gallery-test:
-    cargo run --quiet --example gallery --features gallery -- --run-all
+    cargo run --quiet -p bevy_stagecraft --example gallery --features gallery -- --run-all
 
 # The same on a virtual display and a software GPU (lavapipe), as CI does.
 gallery-test-headless:

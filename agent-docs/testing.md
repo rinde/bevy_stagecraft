@@ -3,6 +3,9 @@
 - Test names are sentences stating the claim, for example
   `clicking_a_disabled_button_does_nothing`.
 - Tests drive a plain Bevy UI, never a game.
+- `crates/app_features` tests the crate with `multi_threaded` and without
+  `debug`, as an app would have it. Test it only with `-p`, and exclude it from
+  `--workspace` test runs: packages that are built together share features.
 - Helpers that more than one test binary needs go in `tests/common`; the shared
   `App*` types are in `tests/app_types`, apart, so that a binary with its own can
   still use the helpers. Unit tests take their scratch directories from `TestDir`

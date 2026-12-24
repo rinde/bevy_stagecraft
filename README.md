@@ -15,7 +15,16 @@ Bevy version must match the one the crate uses, `=0.20.1`):
 ```toml
 [dev-dependencies]
 bevy_stagecraft = { git = "https://github.com/rinde/bevy_stagecraft", rev = "<commit>" }
+# Optional: names the system in a panic report, in tests only.
+bevy = { version = "=0.20.1", default-features = false, features = ["debug"] }
 ```
+
+The names of systems, commands and observers in a
+[panic report](agent-docs/usage/panics.md) need Bevy's `debug` feature, which
+is not one of Bevy's default features. The `bevy` line above turns it on for
+tests, examples and benchmarks, not for `cargo build` or `cargo run`.
+`default-features = false` there takes away none of the features the app's own
+`bevy` dependency asks for.
 
 ## The three runners
 

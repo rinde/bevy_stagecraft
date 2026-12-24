@@ -108,8 +108,9 @@ fi
 # 4. Warm the build cache so the first `just test` is quick. Backgrounded so
 #    the session does not wait; `--force` runs it in the foreground.
 warm() {
-    cargo build --workspace --all-targets --all-features &&
-        cargo test --workspace --all-targets --all-features --no-run
+    cargo build --workspace --exclude app_features --all-targets --all-features &&
+        cargo test --workspace --exclude app_features --all-targets --all-features --no-run &&
+        cargo test -p app_features --no-run
 }
 if [[ $force -eq 1 ]]; then
     warm

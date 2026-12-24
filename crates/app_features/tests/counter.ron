@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    format_version: 3,
+    name: "counter from a file",
+    setup: App(Counter),
+    steps: [
+        MoveTo(Text("Add")),
+        Click(Left),
+        Check(App(Added(1))),
+    ],
+    expect: [Shows("Added 1")],
+)
