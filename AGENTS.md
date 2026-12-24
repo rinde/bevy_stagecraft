@@ -20,8 +20,9 @@ The crate takes Bevy types only. Applications extend it through its extension
 points, each the app's one reflected enum found by Bevy's automatic
 registration (no registration call, nothing looked up by name): setups
 (`#[reflect(AppSetup)]`, the world builders), views (`#[reflect(AppView)]`),
-targets (`#[reflect(AppTarget)]`) and checks (`#[reflect(AppCheck)]`); and
-probes over the world.
+targets (`#[reflect(AppTarget)]`), checks (`#[reflect(AppCheck)]`) and actions
+(`#[reflect(AppAction)]`, what happens between two steps); and probes over the
+world.
 
 ## Rules for every change
 

@@ -26,6 +26,7 @@ mod steps;
 
 use crate::{
     check::{CapturedValues, Check, screenshot::Pictures, suggest::NoiseFilter},
+    extension::AppActionValue,
     headless::ExternallyDriven,
     input::{SyntheticEvent, SyntheticInput, SyntheticInputSystems},
     probe::check_hover,
@@ -97,6 +98,10 @@ enum Op {
         waited: u32,
     },
     Caption(String),
+    App {
+        step: usize,
+        action: AppActionValue,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -370,7 +375,10 @@ impl ScenarioPlayer {
             run.ops.iter().all(|op| {
                 !matches!(
                     op,
-                    Op::Frame(..) | Op::Check { waited: 1.., .. } | Op::Act { waited: 1.., .. }
+                    Op::Frame(..)
+                        | Op::App { .. }
+                        | Op::Check { waited: 1.., .. }
+                        | Op::Act { waited: 1.., .. }
                 )
             })
         })
@@ -759,6 +767,12 @@ impl ScenarioPlayer {
                     }
                 }
                 Op::Caption(text) => report.caption = Some(text),
+                Op::App { step, action } => {
+                    if let Err(message) = action.apply(world) {
+                        run.abort(report, step, message);
+                    }
+                    return;
+                }
             }
         }
     }

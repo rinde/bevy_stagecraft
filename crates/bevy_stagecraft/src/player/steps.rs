@@ -278,6 +278,10 @@ impl Running {
             }),
             Step::Capture { name, value } => self.capture(world, report, index, name, &value),
             Step::Caption(text) => self.ops.push_back(Op::Caption(text)),
+            Step::App(action) => self.ops.push_back(Op::App {
+                step: index,
+                action,
+            }),
         }
     }
 

@@ -197,6 +197,7 @@ pub fn describe_step(
         Step::Check(check) => format!("Check: {check}"),
         Step::Capture { name, value } => format!("Capture {name:?}: {value}"),
         Step::Caption(text) => text.clone(),
+        Step::App(action) => format!("App: {action}"),
         Step::Timeout(frames, inner) => format!(
             "{} (waits up to {frames} frames)",
             describe_step(inner, last, descriptions)

@@ -6,7 +6,7 @@
 //! script loads. A value or type the registry cannot read is an error, never a silent skip.
 //!
 //! A file that uses a form or optional field added after version 3 first shipped (`Group`,
-//! `Capture`, `action_timeout`, `scale_factor`, `variants`) is a newer version.
+//! `Capture`, `App` as a step, `action_timeout`, `scale_factor`, `variants`) is a newer version.
 
 use alloc::sync::Arc;
 use core::fmt;
@@ -600,6 +600,9 @@ fn resolve_steps(
             Step::Check(check) => resolve_check(types, check, &used_by)?,
             Step::Capture { value, .. } => value
                 .problem(types)
+                .map_err(|problem| load_error(problem, &used_by, false))?,
+            Step::App(action) => action
+                .type_against(types)
                 .map_err(|problem| load_error(problem, &used_by, false))?,
             _ => {}
         }

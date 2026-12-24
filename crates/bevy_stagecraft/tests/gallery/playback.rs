@@ -2,8 +2,8 @@ use crate::common::*;
 use crate::support::*;
 use bevy::{app::AppExit, prelude::*};
 use bevy_stagecraft::{
-    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, NoiseFilter, Scenario,
-    ScenarioResult, Speed, Step,
+    AppAction, Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, NoiseFilter,
+    ReflectAppAction, Scenario, ScenarioResult, Speed, Step,
     player::{ScenarioReport, ScenarioStatus},
 };
 
@@ -287,4 +287,48 @@ fn a_skipped_or_fixme_scenario_is_not_played_and_says_why() {
     assert!(!state.is_playing(), "the player never starts");
     assert!(state.status().contains("skip: flaky"), "{}", state.status());
     assert_eq!(count(app.world()), 0, "the app was not played");
+}
+
+#[derive(Reflect, Debug, Clone)]
+#[reflect(AppAction)]
+enum CountAction {
+    Set(u32),
+}
+
+impl AppAction for CountAction {
+    fn apply(&self, world: &mut World) -> Result<(), String> {
+        let Self::Set(count) = self;
+        world.insert_resource(Count(*count));
+        Ok(())
+    }
+}
+
+#[test]
+fn an_app_step_is_one_step_of_one_frame_and_is_listed_with_its_value() {
+    let scenario = Scenario::new("set").setup(spawn_app).steps([
+        Step::wait(3),
+        Step::app(CountAction::Set(7)),
+        Step::wait(3),
+    ]);
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().group("Actions", [scenario])).with_reset(reset_app),
+    );
+    ask(&mut app, GalleryAction::Select(0));
+    ask(&mut app, GalleryAction::StepStep);
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!((frames(app.world()), count(app.world())), (3, 0));
+    ask(&mut app, GalleryAction::StepStep);
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!((frames(app.world()), count(app.world())), (4, 7));
+    assert!(
+        texts(&mut app)
+            .iter()
+            .any(|text| text.contains("2. App: Set(7)")),
+        "{:?}",
+        texts(&mut app)
+    );
 }

@@ -5,8 +5,8 @@ name, window size, action timeout, setup, view, variants, steps, expect list),
 and `Scenario::from_ron`
 reads one back, so a scenario can be written in Rust or as a file and
 converted either way. Closures cannot be serialized, so a script holds the
-app's setup, view, targets and checks as values of its own reflected enums,
-inside `App(..)`; nothing is looked up by a name. Types that checks name, and
+app's setup, view, targets, checks and actions as values of its own reflected
+enums, inside `App(..)`; nothing is looked up by a name. Types that checks name, and
 the app's own types, are looked up in `Registry::types`, so a whole file is
 checked when it loads, with no world at hand. It starts with every type that
 derives `Reflect`; share the app's own registry instead with
@@ -30,7 +30,8 @@ the same way later in version 3: a `Named(..)` or `File(..)` setup, a view
 given by name (`view: "top_down"`) and a `Custom(resolver: .., argument: ..)`
 target are refused with a load error saying to write `App(..)`. The script's
 `action_timeout` and the `Timeout(..)` and `Force(..)` steps came later in
-version 3 and only add forms, as do `Group(..)` and `Capture(..)` (below). Any other older file
+version 3 and only add forms, as do `Group(..)`, `Capture(..)` (below) and the
+`App(..)` step. Any other older file
 is also a newer one.
 
 ```ron
