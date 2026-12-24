@@ -1,0 +1,26 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+    # Without this only the dependencies in Cargo.toml move, not the rest of the lockfile.
+    allow:
+      - dependency-type: all
+    # `bevy*`, so that a lockfile update does not move Bevy's own crates past the pin.
+    ignore:
+      - dependency-name: "bevy*"
+    groups:
+      cargo:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # Its ref is the Rust version, which must stay equal to rust-toolchain.toml.
+    ignore:
+      - dependency-name: dtolnay/rust-toolchain
+    groups:
+      github-actions:
+        patterns: ["*"]
