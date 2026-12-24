@@ -92,7 +92,13 @@ impl TargetDescriptions {
                 label: Some(label), ..
             } => label.clone(),
             Target::Role { role, label: None } => format!("{role:?}"),
-            Target::Within(_, inner) => self.describe(inner),
+            Target::Within(outer, inner) => {
+                format!("{} in {}", self.describe(inner), self.describe(outer))
+            }
+            // The parentheses tell it from an `Nth` container: `Save in Row #1`.
+            Target::Nth(index, inner) if matches!(**inner, Target::Within(..)) => {
+                format!("({}) #{index}", self.describe(inner))
+            }
             Target::Nth(index, inner) => format!("{} #{index}", self.describe(inner)),
         }
     }

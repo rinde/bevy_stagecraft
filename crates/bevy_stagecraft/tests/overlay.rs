@@ -282,8 +282,23 @@ fn an_apps_target_reads_as_its_ron_unless_the_app_words_it() {
     let within = Target::Within(Box::new(Target::text("Rail")), Box::new(point()));
     assert_eq!(
         describe_step(&Step::glide(within, 5), None, &words),
-        "Glide to lattice point 3, 4"
+        "Glide to lattice point 3, 4 in Rail"
     );
+}
+
+#[test]
+fn a_within_target_names_its_container() {
+    let words = TargetDescriptions::default();
+    let save = |side| Target::within(Target::name(side), Target::text("Save"));
+    let drag = Step::drag(save("Left"), save("Right"), 5);
+    assert_eq!(
+        describe_step(&drag, None, &words),
+        "Drag Save in Left to Save in Right"
+    );
+    let of_match = Target::nth(1, save("Row"));
+    let of_container = Target::within(Target::nth(1, Target::name("Row")), Target::text("Save"));
+    assert_eq!(words.describe(&of_match), "(Save in Row) #1");
+    assert_eq!(words.describe(&of_container), "Save in Row #1");
 }
 
 #[test]
