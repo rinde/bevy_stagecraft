@@ -86,10 +86,11 @@ The API is documented in rustdoc: `cargo doc --open`.
 | [Keyboard](agent-docs/usage/keyboard.md) | you type text, replace a field's text or tap keys |
 | [A panic in the app](agent-docs/usage/panics.md) | a panic in the app under test fails a step, a check or the setup, or ends the test |
 | [Extension points](agent-docs/usage/extension-points.md) | the app needs its own checks, setups, views, targets or actions |
-| [Checks](agent-docs/usage/checks.md) | you assert on text, state, counts, targets, tree snapshots or captured values |
+| [Checks](agent-docs/usage/checks.md) | you assert on text, state, counts, targets or tree snapshots |
 | [Scenarios as RON](agent-docs/usage/ron-format.md) | you write scenarios as files, or group steps by name |
 | [Variants](agent-docs/usage/variants.md) | a scenario must run at other window sizes, scale factors, text sizes or themes |
 | [Annotations](agent-docs/usage/annotations.md) | you tag a scenario, skip it, mark it fixme or expect it to fail |
+| [Captured values](agent-docs/usage/captures.md) | a check compares with something read earlier in the script |
 | [Recording](agent-docs/usage/recording.md) | you record for review or read the trace |
 | [Screenshot checks](agent-docs/usage/screenshots.md) | you compare pictures with baselines |
 | [Gallery](agent-docs/usage/gallery.md) | you play scenarios in a window or edit their files while it runs |

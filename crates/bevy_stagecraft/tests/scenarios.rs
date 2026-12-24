@@ -12,9 +12,9 @@ use bevy::{
     ui_widgets::{Activate, Button, ScrollArea},
 };
 use bevy_stagecraft::{
-    AppCheck, AppTarget, AppTargetValue, Check, CheckResult, HeadlessPlugins, Modifiers, Outcome,
-    Probe, ReflectAppCheck, ReflectAppTarget, ResolvedTarget, Scenario, ScenarioPlayerPlugin,
-    ScenarioReport, Step, Target, TargetDescriptions,
+    AppCheck, AppTarget, AppTargetValue, Check, CheckResult, HeadlessPlugins, Measure, Modifiers,
+    Outcome, Probe, ReflectAppCheck, ReflectAppTarget, ResolvedTarget, Scenario,
+    ScenarioPlayerPlugin, ScenarioReport, Step, Target, TargetDescriptions,
 };
 
 #[derive(Resource, Default, Reflect)]
@@ -348,6 +348,42 @@ fn a_failed_check_is_reported_once_in_the_words_of_the_app() {
         [r#"step 3 (Check: "Row 99" is shown): no UI node shows "Row 99""#]
     );
     assert_eq!(report.step_words[1], "Click: the button");
+}
+
+#[test]
+fn checks_and_captures_word_their_targets_as_the_app_does() {
+    let pause = || Target::text("Pause");
+    let report = Scenario::new("described checks")
+        .setup(|world| {
+            spawn_ui(world);
+            world
+                .get_resource_or_init::<TargetDescriptions>()
+                .add(|target| matches!(target, Target::Text(_)).then(|| "the button".to_owned()));
+        })
+        .step(Step::capture(
+            "width",
+            Measure::component::<ComputedNode>(pause(), "size.x"),
+        ))
+        .step(Step::check(!Check::exists(pause())))
+        .expect_check(Check::within(
+            1,
+            Check::Any(vec![Check::disabled(pause()), Check::hovered(pause())]),
+        ))
+        .run_headless_traced();
+    let (report, trace) = report;
+    let step = "not: the button exists";
+    assert_eq!(report.step_words[1], format!("Check: {step}"));
+    assert_eq!(
+        report.step_words[0],
+        "Capture \"width\": `ComputedNode.size.x` of the button"
+    );
+    assert_eq!(report.checks[0].name, step);
+    assert_eq!(
+        report.checks[1].name,
+        "within 1 frame: any of [the button is disabled; the button is under the pointer]"
+    );
+    let captured = &trace.step(0).expect("the capture").captured;
+    assert_eq!(captured[0].measured, "`ComputedNode.size.x` of the button");
 }
 
 #[test]

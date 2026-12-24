@@ -14,7 +14,10 @@ use super::{
     reading::{Read, Reading},
     reflect,
 };
-use crate::targets::{Detail, Target};
+use crate::{
+    targets::{Detail, Target},
+    wording::TargetDescriptions,
+};
 
 /// What a `Capture` step reads from the world, named for later comparison.
 ///
@@ -131,6 +134,12 @@ impl Measure {
                 unit,
             } => reflect::capture_field(world, &types, root, path, field, unit),
         }
+    }
+}
+
+impl Measure {
+    pub(crate) fn words(&self, descriptions: &TargetDescriptions) -> String {
+        Reading::from(self).worded(&|target| descriptions.describe(target))
     }
 }
 

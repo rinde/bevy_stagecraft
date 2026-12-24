@@ -41,6 +41,7 @@ use crate::{
     extension::AppCheckValue,
     problem::Problem,
     targets::{Detail, Lookup, Target, require_ui_node},
+    wording::TargetDescriptions,
 };
 
 /// What a check asks of the world.
@@ -416,6 +417,63 @@ impl Check {
         }
         self.to_string()
     }
+
+    /// [`Display`](fmt::Display) with the targets in the app's words.
+    pub(crate) fn words(&self, descriptions: &TargetDescriptions) -> String {
+        self.worded(&|target| descriptions.describe(target))
+    }
+
+    fn worded(&self, name_of: NameTarget<'_>) -> String {
+        match self {
+            Self::App(value) => value.to_string(),
+            Self::Shows(text) => format!("\"{text}\" is shown"),
+            Self::Hovered(target) => format!("{} is under the pointer", name_of(target)),
+            Self::Count { is, .. } | Self::Resource { is, .. } | Self::Component { is, .. } => {
+                let subject = self
+                    .reading()
+                    .map_or_else(String::new, |(reading, _)| reading.worded(name_of));
+                format!("{subject} {is}")
+            }
+            Self::InState { value, .. } => format!("{} is {value}", self.subject()),
+            Self::Disabled(_)
+            | Self::Checked(_)
+            | Self::Selected(_)
+            | Self::Pressed(_)
+            | Self::Focused(_)
+            | Self::Visible(_)
+            | Self::OnTop(_)
+            | Self::Exists(_) => widget_parts(self).map_or_else(String::new, |(state, target)| {
+                format!("{} {}", name_of(target), state.words())
+            }),
+            Self::TextOf(target, matching) => format!("text of {} {matching}", name_of(target)),
+            Self::Screenshot {
+                name,
+                of: None,
+                tolerance,
+            } => format!("screenshot `{name}` matches ({tolerance})"),
+            Self::Screenshot {
+                name,
+                of: Some(target),
+                tolerance,
+            } => format!(
+                "screenshot `{name}` of {} matches ({tolerance})",
+                name_of(target)
+            ),
+            Self::Tree { of, .. } => format!("tree of {} matches", name_of(of)),
+            Self::Not(inner) => format!("not: {}", inner.worded(name_of)),
+            Self::All(checks) => format!("all of [{}]", list(checks, name_of)),
+            Self::Any(checks) => format!("any of [{}]", list(checks, name_of)),
+            Self::Within(frames, inner) => {
+                format!("within {}: {}", frame_count(*frames), inner.worded(name_of))
+            }
+        }
+    }
+}
+
+pub(crate) type NameTarget<'a> = &'a dyn Fn(&Target) -> String;
+
+pub(crate) fn as_written(target: &Target) -> String {
+    format!("{target:?}")
 }
 
 /// # Errors
@@ -486,10 +544,10 @@ fn field_registration<'r>(
     reflect::field_type(types, registration, path, field)
 }
 
-fn list(checks: &[Check]) -> String {
+fn list(checks: &[Check], name_of: NameTarget<'_>) -> String {
     checks
         .iter()
-        .map(ToString::to_string)
+        .map(|check| check.worded(name_of))
         .collect::<Vec<_>>()
         .join("; ")
 }
@@ -501,42 +559,6 @@ pub(crate) fn frame_count(frames: u16) -> String {
 
 impl fmt::Display for Check {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::App(value) => write!(f, "{value}"),
-            Self::Shows(text) => write!(f, "\"{text}\" is shown"),
-            Self::Hovered(target) => write!(f, "{target:?} is under the pointer"),
-            Self::Count { is, .. } | Self::Resource { is, .. } | Self::Component { is, .. } => {
-                write!(f, "{} {is}", self.subject())
-            }
-            Self::InState { value, .. } => write!(f, "{} is {value}", self.subject()),
-            Self::Disabled(_)
-            | Self::Checked(_)
-            | Self::Selected(_)
-            | Self::Pressed(_)
-            | Self::Focused(_)
-            | Self::Visible(_)
-            | Self::OnTop(_)
-            | Self::Exists(_) => widget_parts(self).map_or(Ok(()), |(state, target)| {
-                write!(f, "{target:?} {}", state.words())
-            }),
-            Self::TextOf(target, matching) => write!(f, "text of {target:?} {matching}"),
-            Self::Screenshot {
-                name,
-                of: None,
-                tolerance,
-            } => write!(f, "screenshot `{name}` matches ({tolerance})"),
-            Self::Screenshot {
-                name,
-                of: Some(target),
-                tolerance,
-            } => write!(f, "screenshot `{name}` of {target:?} matches ({tolerance})"),
-            Self::Tree { of, .. } => write!(f, "tree of {of:?} matches"),
-            Self::Not(inner) => write!(f, "not: {inner}"),
-            Self::All(checks) => write!(f, "all of [{}]", list(checks)),
-            Self::Any(checks) => write!(f, "any of [{}]", list(checks)),
-            Self::Within(frames, inner) => {
-                write!(f, "within {}: {inner}", frame_count(*frames))
-            }
-        }
+        f.write_str(&self.worded(&as_written))
     }
 }

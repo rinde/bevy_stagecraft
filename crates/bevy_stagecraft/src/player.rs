@@ -139,6 +139,7 @@ struct Aim {
 #[derive(Debug)]
 struct Running {
     scenario: Scenario,
+    descriptions: TargetDescriptions,
     /// Groups are flattened away, so a grouped script plays frame for frame like an ungrouped one.
     plan: Vec<Step>,
     next_step: usize,
@@ -727,7 +728,7 @@ impl ScenarioPlayer {
         };
         if let Some(message) = setup.err().or_else(invalid) {
             report.setup_failure = Some(message);
-            record_expects(report, &scenario, &[]);
+            record_expects(report, &scenario, &[], &descriptions);
             report.frames = 1;
             report.finished = true;
             return Phase::Idle;
@@ -749,6 +750,7 @@ impl ScenarioPlayer {
         }
         Phase::Running(Box::new(Running {
             scenario,
+            descriptions,
             plan,
             next_step: 0,
             ops: VecDeque::new(),

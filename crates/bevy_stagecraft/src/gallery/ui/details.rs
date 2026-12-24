@@ -194,7 +194,7 @@ fn spawn_scenario(
     if !entry.description.is_empty() {
         label(panel, entry.description.clone(), DIM);
     }
-    let checks = check_lines(scenario, report, theme);
+    let checks = check_lines(scenario, report, theme, descriptions);
     if checks.is_empty() {
         label(panel, "No checks", DIM);
     }
@@ -225,7 +225,7 @@ fn rewrite_scenario(
     theme: &OverlayTheme,
     descriptions: &TargetDescriptions,
 ) {
-    let checks = check_lines(scenario, report, theme);
+    let checks = check_lines(scenario, report, theme, descriptions);
     let steps = step_lines(scenario, report, theme, descriptions);
     for (line, mut text, mut color) in lines {
         let wanted = match *line {
@@ -248,17 +248,18 @@ fn check_lines(
     scenario: &Scenario,
     report: &ScenarioReport,
     theme: &OverlayTheme,
+    descriptions: &TargetDescriptions,
 ) -> Vec<(String, Color)> {
     let step_checks = flatten(scenario.script())
         .into_iter()
         .filter_map(|flat| match flat.step {
-            Step::Check(check) => Some((CheckKind::Step, check.to_string())),
+            Step::Check(check) => Some((CheckKind::Step, check.words(descriptions))),
             _ => None,
         });
     let expects = scenario
         .expects()
         .into_iter()
-        .map(|check| (CheckKind::Expect, check.to_string()));
+        .map(|check| (CheckKind::Expect, check.words(descriptions)));
     let mut seen_step = 0;
     let mut seen_expect = 0;
     let mut lines = Vec::new();
