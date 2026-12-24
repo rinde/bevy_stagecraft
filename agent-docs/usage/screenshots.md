@@ -58,7 +58,9 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   in the same run passes or fails as usual, but the report and the pictures
   stay those of the mismatch. One that `Within` waits out is not kept.
 - `RIN_UPDATE_SNAPSHOTS=1` (or inserting `ScreenshotSettings { update: true }`)
-  rewrites every baseline with the picture taken, and the check passes.
+  rewrites every baseline with the picture taken, and the check passes. The
+  report has `Updated` for a rewritten baseline, `Created` for one that was not
+  there.
 - A `Screenshot` anywhere inside `Not` never writes a baseline: it is compared
   with the file on disk, also when updating, and fails if there is none. An
   update run does not list that comparison in the report. A difference under
