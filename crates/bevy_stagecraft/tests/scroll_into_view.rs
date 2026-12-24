@@ -43,8 +43,8 @@ fn scrolling(height: f32) -> impl Bundle {
     )
 }
 
-fn spawn_rows(world: &mut World, list: Entity) {
-    for row in 0..ROWS {
+fn spawn_rows(world: &mut World, list: Entity, rows: u32) {
+    for row in 0..rows {
         let label = format!("Row {row}");
         world
             .spawn((
@@ -71,7 +71,7 @@ fn root(world: &mut World) {
 fn a_list(world: &mut World) {
     root(world);
     let list = world.spawn((List, ScrollArea, scrolling(200.0))).id();
-    spawn_rows(world, list);
+    spawn_rows(world, list, ROWS);
 }
 
 fn a_list_in_a_page(world: &mut World) {
@@ -88,13 +88,48 @@ fn a_list_in_a_page(world: &mut World) {
     let list = world
         .spawn((List, ScrollArea, scrolling(200.0), ChildOf(page)))
         .id();
-    spawn_rows(world, list);
+    spawn_rows(world, list, ROWS);
 }
 
 fn a_list_that_does_not_scroll(world: &mut World) {
     root(world);
     let list = world.spawn((List, scrolling(200.0))).id();
-    spawn_rows(world, list);
+    spawn_rows(world, list, ROWS);
+}
+
+fn a_list_taller_than_the_window(world: &mut World) {
+    root(world);
+    let list = world.spawn((List, ScrollArea, scrolling(3000.0))).id();
+    spawn_rows(world, list, 100);
+}
+
+#[derive(Component)]
+struct Grown;
+
+/// Puts rows above the others once the list has first scrolled, as content that loads late does.
+fn grow_above_once_scrolled(
+    mut commands: Commands,
+    lists: Query<(Entity, &ScrollPosition), (With<List>, Without<Grown>)>,
+) {
+    for (list, position) in &lists {
+        if position.0.y > 0.0 {
+            let rows: Vec<Entity> = (0..10)
+                .map(|_| {
+                    commands
+                        .spawn(Node {
+                            height: px(ROW_HEIGHT),
+                            flex_shrink: 0.0,
+                            ..Node::default()
+                        })
+                        .id()
+                })
+                .collect();
+            commands
+                .entity(list)
+                .insert(Grown)
+                .insert_children(0, &rows);
+        }
+    }
 }
 
 fn a_button_outside_any_list(world: &mut World) {
@@ -188,6 +223,42 @@ fn an_area_that_does_not_scroll_fails_naming_scroll_area() {
         failure(&report, 0),
         "Text(\"Row 40\") is not visible: its middle is clipped away; nothing scrolled: \
          the app does not use Bevy's `ScrollArea` there (still after 5 frames)"
+    );
+}
+
+#[test]
+fn a_scroll_area_that_cannot_show_the_widget_is_not_reported_as_missing() {
+    let scenario = Scenario::new("too tall")
+        .setup(a_list_taller_than_the_window)
+        .step(Step::scroll_into_view(Target::text("Row 80")).with_timeout(SHORT_TIMEOUT));
+    let (report, _) = run(&scenario);
+    assert_eq!(
+        failure(&report, 0),
+        "Text(\"Row 80\") is not visible: its middle lies outside the window; \
+         the `ScrollArea`s around it cannot bring it into view (still after 5 frames)"
+    );
+}
+
+#[test]
+fn content_that_shifts_after_the_first_scroll_is_scrolled_to_again() {
+    let scenario = click_row(a_list, "Row 40");
+    let mut app = scenario.headless_app();
+    app.add_systems(Update, grow_above_once_scrolled);
+    let report = scenario.run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(clicked(&app), ["Row 40"]);
+}
+
+#[test]
+fn the_trace_keeps_why_a_scroll_failed() {
+    let (_, trace) = Scenario::new("stuck")
+        .setup(a_list_that_does_not_scroll)
+        .step(Step::scroll_into_view(Target::text("Row 40")).with_timeout(SHORT_TIMEOUT))
+        .run_headless_traced();
+    let found = &trace.step(0).expect("what step 0 recorded").targets;
+    assert!(
+        matches!(&found[0].found, Err(why) if why.contains("clipped away")),
+        "{found:?}"
     );
 }
 

@@ -9,7 +9,7 @@ use bevy::{
 use super::{Op, Running, ScenarioReport};
 use crate::{
     scenario::Step,
-    targets::{NotActionable, Sighting, Target, sight, stable},
+    targets::{NotActionable, ResolvedTarget, Sighting, Target, sight, stable},
 };
 
 impl Running {
@@ -48,42 +48,57 @@ impl Running {
         target: &Target,
         forced: bool,
     ) -> Result<(), NotActionable> {
-        let sighting = sight(world, target, self.detail, forced);
+        let result = self.try_scroll(world, index, target, forced);
         if self.tracing {
-            self.trace_target(index, target, sighting.as_ref().map(|seen| seen.found));
+            self.trace_target(index, target, result.as_ref().copied());
         }
-        let Sighting {
-            widget,
-            out_of_view,
-            ..
-        } = sighting?;
-        let label = format!("{target:?}");
-        if forced {
-            scroll_areas_to(world, widget);
-        } else if let Some(reason) = out_of_view {
-            // Bevy scrolls by the last layout, so asking again before the next one misses.
-            if self.scrolled != Some(index) {
-                stable(world, widget, &label)?;
-                if scroll_areas_to(world, widget) {
-                    self.scrolled = Some(index);
-                }
-            }
-            return Err(NotActionable::Yet(if self.scrolled == Some(index) {
-                format!("{reason} after scrolling")
-            } else {
-                format!(
-                    "{reason}; nothing scrolled: the app does not use Bevy's `ScrollArea` there"
-                )
-            }));
-        }
+        result?;
         self.frame(index, Vec::new());
         Ok(())
     }
+
+    fn try_scroll(
+        &mut self,
+        world: &mut World,
+        index: usize,
+        target: &Target,
+        forced: bool,
+    ) -> Result<ResolvedTarget, NotActionable> {
+        let Sighting {
+            found,
+            widget,
+            out_of_view,
+        } = sight(world, target, self.detail, forced)?;
+        let areas = areas_around(world, widget);
+        if forced {
+            scroll(world, widget, &areas);
+            return Ok(found);
+        }
+        let Some(reason) = out_of_view else {
+            return Ok(found);
+        };
+        // Bevy scrolls by the last layout, so asking again before the next one misses.
+        match stable(world, widget, &format!("{target:?}")) {
+            Ok(()) => {
+                if scroll(world, widget, &areas) {
+                    self.scrolled = Some(index);
+                }
+            }
+            Err(moving) if self.scrolled != Some(index) => return Err(moving),
+            Err(_) => {}
+        }
+        Err(NotActionable::Yet(if self.scrolled == Some(index) {
+            format!("{reason} after scrolling")
+        } else if areas.is_empty() {
+            format!("{reason}; nothing scrolled: the app does not use Bevy's `ScrollArea` there")
+        } else {
+            format!("{reason}; the `ScrollArea`s around it cannot bring it into view")
+        }))
+    }
 }
 
-/// Bevy's event scrolls only the nearest `ScrollArea`, so each area asks the next one out to
-/// show it. Returns whether any of them moved.
-fn scroll_areas_to(world: &mut World, widget: Entity) -> bool {
+/// From the inside out.
+fn areas_around(world: &World, widget: Entity) -> Vec<Entity> {
     let mut areas = Vec::new();
     let mut current = widget;
     while let Some(parent) = world.get::<ChildOf>(current).map(ChildOf::parent) {
@@ -92,6 +107,12 @@ fn scroll_areas_to(world: &mut World, widget: Entity) -> bool {
         }
         current = parent;
     }
+    areas
+}
+
+/// Bevy's event scrolls only the nearest `ScrollArea`, so each area asks the next one out to
+/// show it. Returns whether any of them moved.
+fn scroll(world: &mut World, widget: Entity, areas: &[Entity]) -> bool {
     let positions = |world: &World| -> Vec<_> {
         areas
             .iter()

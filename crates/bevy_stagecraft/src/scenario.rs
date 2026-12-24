@@ -193,7 +193,7 @@ pub enum Step {
         y: f32,
     },
     /// Scrolls every Bevy `ScrollArea` around the widget until its middle is visible, and does
-    /// nothing if it already is. Moving and clicking never scroll by themselves.
+    /// nothing if it already is, unless forced. Moving and clicking never scroll by themselves.
     ScrollIntoView(Target),
     Key {
         key: KeyCode,

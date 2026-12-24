@@ -28,11 +28,13 @@ actionable, as a person would have to scroll to it too.
 in a file) triggers Bevy's `ScrollIntoView` event for it, and for each
 `ScrollArea` around it from the inside out, then waits until its middle is
 visible. A widget that already is stays where it is. It needs a target that
-names a widget, not a position, and `Timeout(..)` and `Force(..)` wrap it.
+names a widget, not a position. `Timeout(..)` and `Force(..)` wrap it; forced,
+it asks once and waits for nothing, also for a widget that already shows.
 
-Only Bevy's `ScrollArea` answers the event. Where nothing scrolls, the step
-fails saying so. An inner area taller than the one around it may not come to
-show the widget; `Wheel` scrolls it by a distance instead.
+Only Bevy's `ScrollArea` answers the event. A step that cannot bring the widget
+into view fails, saying whether there is no `ScrollArea` around it or the ones
+there cannot show it. An inner area much taller than the one around it may not
+come to show the widget; `Wheel` scrolls it by a distance instead.
 
 ```ron
 steps: [
