@@ -9,7 +9,7 @@ use bevy::{
     camera::NormalizedRenderTarget,
     input::{
         ButtonInput,
-        keyboard::{Key, KeyCode, KeyboardInput},
+        keyboard::{Key, KeyCode, KeyboardFocusLost, KeyboardInput},
         mouse::{MouseButton, MouseScrollUnit},
     },
     picking::{
@@ -949,4 +949,43 @@ fn typing_a_capital_releases_only_the_shift_it_pressed() {
     input.type_character('B');
     app.update();
     assert!(!shift_held(&app));
+}
+
+#[test]
+fn typing_a_capital_presses_a_shift_again_that_bevy_released() {
+    let mut app = ui_app();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_key(KeyCode::ShiftLeft);
+    app.update();
+    app.world_mut().write_message(KeyboardFocusLost);
+    app.update();
+    let keys = app.world().resource::<ButtonInput<KeyCode>>();
+    assert!(!keys.pressed(KeyCode::ShiftLeft));
+
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .type_character('B');
+    app.update();
+    let keys = app.world().resource::<ButtonInput<KeyCode>>();
+    assert!(keys.just_pressed(KeyCode::ShiftLeft));
+    assert!(keys.just_released(KeyCode::ShiftLeft));
+}
+
+#[test]
+fn typing_a_capital_leaves_a_shift_that_is_still_queued() {
+    let mut app = ui_app();
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.move_cursor(BUTTON_CENTER);
+    input.forget_cursor();
+    input.press_key(KeyCode::ShiftLeft);
+    app.update();
+    assert!(!app.world().resource::<SyntheticInput>().is_empty());
+
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .type_character('B');
+    app.update();
+    let keys = app.world().resource::<ButtonInput<KeyCode>>();
+    assert!(keys.pressed(KeyCode::ShiftLeft));
 }

@@ -77,7 +77,7 @@ pub struct SyntheticInput {
     cursor: Option<Vec2>,
     /// A release queued before the forget must not be held.
     forgot_this_update: bool,
-    /// As of the last event queued, which is ahead of `ButtonInput`.
+    /// Ahead of `ButtonInput` only while an event for the key is queued.
     shift_left_held: bool,
 }
 
@@ -252,8 +252,11 @@ impl Plugin for SyntheticInputPlugin {
             )
             .add_systems(
                 Last,
-                despawn_ended_touch_pointers
-                    .in_set(SyntheticInputSystems::DespawnEndedTouchPointers),
+                (
+                    forget_released_shift,
+                    despawn_ended_touch_pointers
+                        .in_set(SyntheticInputSystems::DespawnEndedTouchPointers),
+                ),
             );
     }
 }
@@ -616,6 +619,22 @@ fn take_back_forgotten_location(
         if *id == PointerId::Mouse {
             pointer.location = None;
         }
+    }
+}
+
+/// Bevy releases keys on its own, for example when the window loses focus.
+fn forget_released_shift(
+    mut input: ResMut<SyntheticInput>,
+    held: Option<Res<ButtonInput<KeyCode>>>,
+) {
+    let queued = |queued: &Option<SyntheticEvent>| {
+        matches!(queued, Some(SyntheticEvent::Key(KeyCode::ShiftLeft, _)))
+    };
+    if input.shift_left_held
+        && held.is_some_and(|held| !held.pressed(KeyCode::ShiftLeft))
+        && !input.queue.iter().any(queued)
+    {
+        input.shift_left_held = false;
     }
 }
 
