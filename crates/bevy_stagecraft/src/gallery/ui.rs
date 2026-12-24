@@ -3,6 +3,7 @@
 mod catalog;
 mod controls;
 mod details;
+mod follow;
 mod layout;
 mod pick;
 mod trace;
@@ -28,6 +29,7 @@ pub(super) use self::{
     catalog::{filter_entries, rebuild_catalogue},
     controls::style_controls,
     details::update_details,
+    follow::{follow_steps, reveal_selected},
     layout::{scroll_catalogue, split_panels},
     trace::followed_step,
     window::{RecordingOnly, place_scenarios_window, spawn_window},
