@@ -84,7 +84,8 @@ impl ScenarioReport {
                 .any(|record| matches!(record.outcome, Outcome::Fail(_)))
     }
 
-    /// Only a failed step or check, or a run error, of a finished run is an expected failure.
+    /// Only a failed step or check, or a run error, of a finished run is an expected failure;
+    /// with no steps and no checks, nothing is.
     #[must_use]
     pub fn status(&self, should_fail: bool) -> ScenarioStatus {
         match (self.passed(), should_fail) {
