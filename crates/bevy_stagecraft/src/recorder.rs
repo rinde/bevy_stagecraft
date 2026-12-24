@@ -887,7 +887,6 @@ impl Recorder {
         shared_name: Option<String>,
         capture: bool,
     ) -> Result<PlayedScenario, ScenarioError> {
-        let name = scenario.name().to_owned();
         let (width, height) = scenario.window().unwrap_or(DEFAULT_WINDOW_SIZE);
         let mut plugins = RecorderPlugins::default().with_window_size(width, height);
         if let Some(scale_factor) = scenario.scale() {
@@ -907,11 +906,27 @@ impl Recorder {
             app.finish();
             app.cleanup();
         })?;
+        let played = self.play_built(&mut app, scenario, refused, shared_name, capture);
+        if played.is_err() {
+            discard_pictures(&mut app);
+        }
+        played
+    }
+
+    fn play_built(
+        &self,
+        app: &mut App,
+        scenario: &Scenario,
+        refused: Option<String>,
+        shared_name: Option<String>,
+        capture: bool,
+    ) -> Result<PlayedScenario, ScenarioError> {
+        let name = scenario.name().to_owned();
         if let Some(mut pictures) = app.world_mut().get_resource_mut::<Pictures>() {
             pictures.refuse_baselines(shared_name);
         }
 
-        let ((setup, settled), panics) = catch_panics(&mut app, |app| {
+        let ((setup, settled), panics) = catch_panics(app, |app| {
             scenario.fit_rem_size(app.world_mut());
             let mut setup = refused.map_or_else(|| scenario.run_setup(app.world_mut()), Err);
             if setup.is_ok() {
@@ -967,11 +982,11 @@ impl Recorder {
                 return Err(ScenarioError::NeverFinished);
             }
             app.update();
-            reduce_pictures(&mut app, &mut pictures);
+            reduce_pictures(app, &mut pictures);
         }
         sync_error_handler(app.world_mut());
         // The app keeps updating until the pictures are back, and may still panic.
-        let (drained, panics) = catch_panics(&mut app, |app| Self::drain(app, &mut pictures));
+        let (drained, panics) = catch_panics(app, |app| Self::drain(app, &mut pictures));
         // A panic can keep a picture from arriving; report the panic then.
         if panics.is_empty() {
             drained?;
@@ -1025,6 +1040,15 @@ impl Recorder {
             missing => Err(ScenarioError::NoPictures { missing }),
         }
     }
+}
+
+// A readback still pending when the thread ends aborts the process.
+fn discard_pictures(app: &mut App) {
+    if let Some(mut captures) = app.world_mut().get_resource_mut::<Captures>() {
+        captures.enabled = false;
+    }
+    // The scenario's own error is the one to report.
+    let _ = catch_panics(app, |app| Recorder::drain(app, &mut Reel::default()));
 }
 
 fn reduce_pictures(app: &mut App, pictures: &mut Reel) {
