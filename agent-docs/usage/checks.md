@@ -169,6 +169,9 @@ and locators in the manner of Playwright's:
 | `Target::within(outer, inner)`                    | `Within(Name("second row"), Text("Delete"))`     | the match of `inner` below a match of `outer`             |
 | `Target::nth(1, target)`                          | `Nth(1, Text("Delete"))`                         | the match at this index, from 0, in hierarchy order        |
 
+`Within` narrows before `Nth` counts: `Within(Name("second row"), Nth(0,
+Text("Delete")))` is the first "Delete" below that row, wherever else one is.
+
 A test id is a unit struct with `#[derive(Component, Reflect)]` and
 `#[reflect(Component)]`, written by its short type path (its full one where
 two registered types share the short one); a misspelt or non-component type is

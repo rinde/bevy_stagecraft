@@ -98,20 +98,10 @@ fn matches_among(
                 among(node) && outers.iter().any(|outer| is_below(world, node, *outer))
             })
         }
-        Target::Nth(index, inner) => match matches(world, inner, detail) {
-            Matches::Nodes(nodes) => nodes.get(*index).map_or_else(
-                || {
-                    Matches::Missing(if nodes.is_empty() {
-                        missing(world, inner, detail)
-                    } else {
-                        format!(
-                            "{target:?} counts from 0, but only {} match {inner:?}",
-                            count_of(nodes.len())
-                        )
-                    })
-                },
-                |node| Matches::Nodes(vec![*node]),
-            ),
+        Target::Nth(index, inner) => match matches_among(world, inner, detail, among) {
+            Matches::Nodes(nodes) => {
+                Matches::Nodes(nodes.get(*index).copied().into_iter().collect())
+            }
             other => other,
         },
     };
@@ -238,19 +228,40 @@ fn nothing_matches(world: &World, target: &Target) -> String {
         }
         Target::Role { role, label: None } => format!("there is no {role:?}"),
         Target::Component(name) => format!("no entity has a `{name}`"),
-        Target::Within(outer, inner) => match matches(world, inner, Detail::Full) {
+        Target::Within(outer, inner) => nothing_below(world, outer, inner),
+        Target::Nth(_, inner) => match matches(world, inner, Detail::Full) {
             Matches::Nodes(nodes) if !nodes.is_empty() => format!(
-                "{inner:?} matches {}, but none below {outer:?}",
+                "{target:?} counts from 0, but only {} match {inner:?}",
                 count_of(nodes.len())
             ),
-            _ => format!(
-                "{}, below {outer:?} or anywhere",
-                nothing_matches(world, inner)
-            ),
+            _ => nothing_matches(world, inner),
         },
-        Target::Screen(_) | Target::World(_) | Target::App(_) | Target::Nth(..) => {
+        Target::Screen(_) | Target::World(_) | Target::App(_) => {
             format!("nothing matches {target:?}")
         }
+    }
+}
+
+fn nothing_below(world: &World, outer: &Target, inner: &Target) -> String {
+    if let Target::Nth(_, counted) = inner {
+        let narrowed = Target::within(outer.clone(), (**counted).clone());
+        return match matches(world, &narrowed, Detail::Omitted) {
+            Matches::Nodes(nodes) if !nodes.is_empty() => format!(
+                "{inner:?} counts from 0, but only {} match {counted:?} below {outer:?}",
+                count_of(nodes.len())
+            ),
+            _ => nothing_below(world, outer, counted),
+        };
+    }
+    match matches(world, inner, Detail::Full) {
+        Matches::Nodes(nodes) if !nodes.is_empty() => format!(
+            "{inner:?} matches {}, but none below {outer:?}",
+            count_of(nodes.len())
+        ),
+        _ => format!(
+            "{}, below {outer:?} or anywhere",
+            nothing_matches(world, inner)
+        ),
     }
 }
 
