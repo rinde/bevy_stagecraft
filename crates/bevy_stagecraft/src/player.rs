@@ -365,15 +365,19 @@ impl ScenarioPlayer {
         })
     }
 
-    /// How many frames, one or two, the next update is sure to play: a second one only
-    /// plays when its input is queued, which is not known for a step yet to start, and
-    /// neither it nor the first does more than wait or move the mouse.
+    /// How many frames, one or two, the next update is sure to play and may share.
     #[cfg(feature = "gallery")]
     pub(crate) fn sure_frames(&self) -> u8 {
-        let two = self.run().is_some_and(|run| {
-            run.ops.front().is_some_and(may_share_update)
-                && run.ops.get(1).is_some_and(may_share_update)
-        });
+        let Phase::Running(run) = &self.phase else {
+            return 1;
+        };
+        let mut ahead = run.frames_ahead();
+        let two = run.scenes_ready
+            && match ahead.next() {
+                // Ending an update inside a later step loses the trace point of this one.
+                Some(1) => ahead.next() == Some(1),
+                first => first.is_some(),
+            };
         if two { 2 } else { 1 }
     }
 
@@ -408,11 +412,36 @@ impl ScenarioPlayer {
     }
 }
 
+impl Running {
+    /// The frames of each step to come that play whatever the app does and may share an update,
+    /// up to the first that is not known to.
+    fn frames_ahead(&self) -> impl Iterator<Item = u32> {
+        let ops = self.ops.iter().filter(|op| !matches!(op, Op::Caption(_)));
+        let queued = ops
+            .clone()
+            .map_while(|op| match op {
+                Op::Frame(_, events) if may_share_update(events) => Some(1),
+                _ => None,
+            })
+            .sum::<u32>();
+        let all_queued = ops.count() == queued as usize;
+        let planned = self.plan.get(self.next_step..).filter(|_| all_queued);
+        core::iter::once(queued)
+            .chain(
+                planned
+                    .unwrap_or_default()
+                    .iter()
+                    .map_while(steps::shareable_frames),
+            )
+            .filter(|frames| *frames > 0)
+    }
+}
+
 /// Other input needs an update to itself: the app sees two frames of one update at once.
-#[cfg(feature = "gallery")]
-fn may_share_update(op: &Op) -> bool {
-    matches!(op, Op::Frame(_, events)
-        if events.iter().all(|event| matches!(event, SyntheticEvent::MoveCursor(_))))
+fn may_share_update(events: &[SyntheticEvent]) -> bool {
+    events
+        .iter()
+        .all(|event| matches!(event, SyntheticEvent::MoveCursor(_)))
 }
 
 fn tracing(player: Option<bevy::ecs::system::Res<ScenarioPlayer>>) -> bool {
@@ -590,7 +619,7 @@ fn play(world: &mut World) {
     advance_world(world, true);
 }
 
-/// With `settled` false it moves on only when the next op is a frame of input, so a hover
+/// With `settled` false it moves on only to a frame that may share an update, so a hover
 /// check or target lookup never sees stale state.
 pub(crate) fn advance_world(world: &mut World, settled: bool) {
     let Some(mut player) = world.remove_resource::<ScenarioPlayer>() else {
@@ -719,7 +748,7 @@ impl ScenarioPlayer {
         let Phase::Running(run) = &mut self.phase else {
             return;
         };
-        if !settled && !matches!(run.ops.front(), Some(Op::Frame(..))) {
+        if !settled && run.frames_ahead().next().is_none() {
             return;
         }
         report.frames += 1;
