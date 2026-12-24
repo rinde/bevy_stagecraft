@@ -905,6 +905,93 @@ fn a_click_on_a_slider_or_a_filled_field_is_not_offered_to_the_apps_target() {
     }
 }
 
+#[test]
+fn a_gesture_from_a_slider_or_a_filled_field_keeps_its_positions_wherever_it_ends() {
+    let dir = dir("session-positional-gestures");
+    let mut app = app(&dir);
+    app.insert_resource(Lattice);
+    let at = |left: f32, top: f32| Node {
+        position_type: PositionType::Absolute,
+        left: px(left),
+        top: px(top),
+        width: px(200),
+        height: px(40),
+        ..Node::default()
+    };
+    app.world_mut().spawn((Slider::default(), at(100.0, 250.0)));
+    app.world_mut()
+        .spawn((TextInput, EditableText::new("filled"), at(100.0, 350.0)));
+    for _ in 0..2 {
+        app.update();
+    }
+    let end = Vec2::new(263.0, 330.0);
+    let slider = Vec2::new(150.0, 270.0);
+    let field = Vec2::new(150.0, 370.0);
+    let mut record = |name: &str, gesture: &dyn Fn(&mut App)| {
+        session::start(app.world_mut(), name).expect("starts");
+        gesture(&mut app);
+        session::stop(app.world_mut()).expect("saved").script.steps
+    };
+
+    for (name, from) in [("slider", slider), ("field", field)] {
+        let steps = record(name, &|app| real_drag(app, from, end));
+        assert!(
+            steps.iter().any(|step| matches!(
+                step,
+                Step::Drag { to, .. } if *to == Target::screen(end)
+            )),
+            "{name}: {steps:?}"
+        );
+    }
+
+    let bent = record("bent", &|app| {
+        real_move(app, slider);
+        real_button(app, ButtonState::Pressed);
+        real_glide(app, slider, end);
+        real_button(app, ButtonState::Released);
+    });
+    let other_button = record("other-button", &|app| {
+        real_move(app, slider);
+        real_button(app, ButtonState::Pressed);
+        real_move(app, end);
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            let window = primary(app);
+            let button = MouseButton::Right;
+            write_window_input(
+                app,
+                MouseButtonInput {
+                    button,
+                    state,
+                    window,
+                },
+            );
+            app.update();
+        }
+        real_button(app, ButtonState::Released);
+    });
+    let touch = record("touch", &|app| {
+        real_touch(app, TouchPhase::Started, slider);
+        for frame in 1..=10_u8 {
+            let position = slider.lerp(end, f32::from(frame) / 10.0);
+            real_touch(app, TouchPhase::Moved, position);
+        }
+        real_touch(app, TouchPhase::Ended, end);
+    });
+    for steps in [bent, other_button, touch] {
+        let saved = format!("{steps:?}");
+        assert!(!saved.contains("App("), "{saved}");
+    }
+
+    let steps = record("after", &|app| real_drag(app, end, Vec2::new(463.0, 330.0)));
+    assert!(
+        steps.iter().any(|step| matches!(
+            step,
+            Step::Drag { to, .. } if *to == Target::app(SessionTarget::Cell(4, 3))
+        )),
+        "{steps:?}"
+    );
+}
+
 #[derive(Component, Reflect, Debug, Default)]
 #[reflect(Component)]
 struct Tagged;
