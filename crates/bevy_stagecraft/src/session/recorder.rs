@@ -29,7 +29,7 @@ use super::{
     SessionError,
     checkpoint_keys::NameEntry,
     primary_window, read_log,
-    saved::{file_text, with_checks},
+    saved::{LastWrite, with_checks},
     setup_files::SetupFiles,
     target,
 };
@@ -710,10 +710,9 @@ impl SessionRecorder {
             expect: candidates.clone(),
         };
         let path = config.dir.join(format!("{}.ron", active.stem));
-        let written = file_text(&script).ok();
         let mut saved = SavedSession {
             path,
-            written,
+            written: LastWrite::default(),
             script,
             candidates,
             checkpoints,

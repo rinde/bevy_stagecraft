@@ -4,6 +4,7 @@ use std::{
     fs,
     io::{ErrorKind, Write as _},
     path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
 };
 
 use super::{SessionError, recorder::stem_of, setup_files::SetupFiles};
@@ -31,7 +32,36 @@ pub struct SavedSession {
     /// The steps without any checkpoint's checks, which [`Self::save_checks`] puts back.
     pub(super) recorded: Vec<Step>,
     pub(super) setup_files: SetupFiles,
-    pub(super) written: Option<String>,
+    pub(super) written: LastWrite,
+}
+
+/// The text last written for a session, which [`SavedSession::save`] sets through `&self`.
+#[derive(Debug, Default)]
+pub(super) struct LastWrite(Mutex<Option<String>>);
+
+impl LastWrite {
+    fn get(&self) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set(&self, text: String) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(text);
+    }
+}
+
+impl Clone for LastWrite {
+    fn clone(&self) -> Self {
+        Self(Mutex::new(self.get()))
+    }
+}
+
+impl PartialEq for LastWrite {
+    fn eq(&self, other: &Self) -> bool {
+        self.get() == other.get()
+    }
 }
 
 impl SavedSession {
@@ -44,7 +74,10 @@ impl SavedSession {
     /// a different file of a captured file's name.
     pub fn save(&self) -> Result<(), SessionError> {
         self.restore_setup_files()?;
-        write_text(&self.path, &file_text(&self.script)?)
+        let text = file_text(&self.script)?;
+        write_text(&self.path, &text)?;
+        self.written.set(text);
+        Ok(())
     }
 
     /// The first write: moves `path` to a free name, none of `held`, rather than replace a file.
@@ -56,15 +89,18 @@ impl SavedSession {
         loop {
             match fs::File::create_new(&self.path) {
                 Ok(mut file) => {
-                    return file.write_all(text.as_bytes()).map_err(|error| {
+                    file.write_all(text.as_bytes()).map_err(|error| {
                         drop(file);
                         // A partial file would send the retry to another name.
                         drop(fs::remove_file(&self.path));
                         cannot_write(&self.path, &error)
-                    });
+                    })?;
+                    self.written.set(text);
+                    return Ok(());
                 }
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                     if fs::read(&self.path).is_ok_and(|found| found == text.as_bytes()) {
+                        self.written.set(text);
                         return Ok(());
                     }
                     // A file system that ignores case can hide the file from the listing.
@@ -124,12 +160,12 @@ impl SavedSession {
         self.rewrite(&before)
     }
 
-    /// `before` is what [`Self::save`] would have written, which covers a save since `written`.
-    fn rewrite(&mut self, before: &str) -> Result<(), SessionError> {
+    /// A file holding `before`, what [`Self::save`] would have written, loses nothing either.
+    fn rewrite(&self, before: &str) -> Result<(), SessionError> {
         match fs::read(&self.path) {
             Ok(found)
                 if found != before.as_bytes()
-                    && self.written.as_deref().map(str::as_bytes) != Some(&found) =>
+                    && self.written.get().map(String::into_bytes).as_ref() != Some(&found) =>
             {
                 return Err(SessionError::Edited {
                     path: self.path.clone(),
@@ -143,9 +179,7 @@ impl SavedSession {
             }
             Ok(_) | Err(_) => {}
         }
-        self.save()?;
-        self.written = Some(file_text(&self.script)?);
-        Ok(())
+        self.save()
     }
 }
 
