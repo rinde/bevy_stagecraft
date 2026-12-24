@@ -134,6 +134,11 @@ fn finger_suffix(finger: u8) -> String {
     }
 }
 
+fn frame_count(frames: u16) -> String {
+    let plural = if frames == 1 { "" } else { "s" };
+    format!("{frames} frame{plural}")
+}
+
 /// Where the steps, oldest first, left the pointer.
 #[must_use]
 pub fn last_pointer_target<'a, I>(steps: I) -> Option<Cow<'a, Target>>
@@ -195,8 +200,9 @@ pub fn describe_step(
         Step::TouchCancel { finger } => format!("Touch cancel{}", finger_suffix(*finger)),
         Step::TouchTap(target) => format!("Tap {}", descriptions.describe(target)),
         Step::LongPress { target, frames } => format!(
-            "Long press {} ({frames} frames)",
-            descriptions.describe(target)
+            "Long press {} ({})",
+            descriptions.describe(target),
+            frame_count((*frames).max(1))
         ),
         Step::TouchDrag { from, to, .. } => format!(
             "Touch drag {} to {}",
@@ -219,7 +225,7 @@ pub fn describe_step(
         Step::Fill { text, into } => {
             format!("Fill {} with {text:?}", descriptions.describe(into))
         }
-        Step::Wait(frames) => format!("Wait {frames} frames"),
+        Step::Wait(frames) => format!("Wait {}", frame_count(*frames)),
         Step::Check(check) => format!("Check: {check}"),
         Step::Capture { name, value } => format!("Capture {name:?}: {value}"),
         Step::Caption(text) => text.clone(),
@@ -227,8 +233,9 @@ pub fn describe_step(
         Step::Resize { width, height } => format!("Resize the window to {width} x {height}"),
         Step::Rescale(scale_factor) => format!("Rescale the window to {scale_factor}"),
         Step::Timeout(frames, inner) => format!(
-            "{} (waits up to {frames} frames)",
-            describe_step(inner, last, descriptions)
+            "{} (waits up to {})",
+            describe_step(inner, last, descriptions),
+            frame_count(*frames)
         ),
         Step::Force(inner) => format!("{} (forced)", describe_step(inner, last, descriptions)),
         Step::Group { name, steps } => format!("{name} ({} steps)", flatten(steps).len()),
@@ -289,4 +296,42 @@ pub fn current_step_text(
         None,
         descriptions,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::math::Vec2;
+
+    use super::*;
+
+    fn words(step: &Step) -> String {
+        describe_step(step, None, &TargetDescriptions::default())
+    }
+
+    #[test]
+    fn a_frame_count_of_one_is_worded_in_the_singular() {
+        let at = || Target::Screen(Vec2::ZERO);
+        let described = TargetDescriptions::default().describe(&at());
+        assert_eq!(words(&Step::Wait(0)), "Wait 0 frames");
+        assert_eq!(words(&Step::Wait(1)), "Wait 1 frame");
+        assert_eq!(words(&Step::Wait(2)), "Wait 2 frames");
+        assert_eq!(
+            words(&Step::long_press(at(), 1)),
+            format!("Long press {described} (1 frame)")
+        );
+        assert_eq!(
+            words(&Step::long_press(at(), 2)),
+            format!("Long press {described} (2 frames)")
+        );
+        assert_eq!(
+            words(&Step::Timeout(1, Box::new(Step::Wait(2)))),
+            "Wait 2 frames (waits up to 1 frame)"
+        );
+    }
+
+    #[test]
+    fn a_long_press_of_no_frames_is_worded_as_the_one_frame_it_holds() {
+        let step = Step::long_press(Target::Screen(Vec2::ZERO), 0);
+        assert!(words(&step).ends_with("(1 frame)"));
+    }
 }
