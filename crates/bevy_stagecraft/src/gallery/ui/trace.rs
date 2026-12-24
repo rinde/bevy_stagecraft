@@ -3,9 +3,9 @@
 use bevy::ecs::hierarchy::ChildSpawnerCommands;
 
 use super::{
-    controls::{Control, StaticShade, control_text},
+    controls::{Control, StaticShade, control_text, panel_button},
     outcomes,
-    widgets::{DIM, TEXT, label, outcome_mark, panel_button, row},
+    widgets::{DIM, TEXT, label, outcome_mark, row},
 };
 use crate::{
     check::suggest::SnapshotChange,

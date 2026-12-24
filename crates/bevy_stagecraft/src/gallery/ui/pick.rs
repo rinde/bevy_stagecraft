@@ -3,8 +3,8 @@
 use bevy::ecs::hierarchy::ChildSpawnerCommands;
 
 use super::{
-    controls::Control,
-    widgets::{DIM, TEXT, label, panel_button, row},
+    controls::{Control, panel_button},
+    widgets::{DIM, TEXT, label, row},
 };
 use crate::{check::pick::Picked, gallery::pick::spelled, overlay::OverlayTheme};
 
