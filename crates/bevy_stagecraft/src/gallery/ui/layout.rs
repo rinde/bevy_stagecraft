@@ -27,7 +27,7 @@ use crate::{
     gallery::{
         Gallery, GalleryState,
         input::{ScenariosScroll, scenarios_pointer},
-        state::GalleryTab,
+        state::{GalleryTab, StepList},
     },
     targets::NotUnderTest,
 };
@@ -155,6 +155,7 @@ pub(in crate::gallery) fn split_panels(
 
 pub(in crate::gallery) fn scroll_catalogue(
     mut scroll: ResMut<ScenariosScroll>,
+    mut state: ResMut<GalleryState>,
     hovers: Option<Res<HoverMap>>,
     parents: Query<&ChildOf>,
     details: Query<Entity, With<Details>>,
@@ -178,6 +179,9 @@ pub(in crate::gallery) fn scroll_catalogue(
                     .any(|entity| details.contains(entity))
             })
     });
+    if over_details && state.shows_steps() {
+        state.step_list = StepList::Left;
+    }
     for (node, mut position, is_details) in &mut lists {
         if is_details == over_details {
             let end = scroll_end(node);
@@ -190,7 +194,7 @@ pub(in crate::gallery) fn scroll_catalogue(
 }
 
 /// How far down layout lets a list scroll, in logical pixels.
-fn scroll_end(node: &ComputedNode) -> f32 {
+pub(super) fn scroll_end(node: &ComputedNode) -> f32 {
     let border = node.border().min_inset.y + node.border().max_inset.y;
     let size = node.size().y;
     let end = node.content_size().y + node.scrollbar_size.y.min(size) - size + border;

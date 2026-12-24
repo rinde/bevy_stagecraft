@@ -14,6 +14,7 @@ mod responsive;
 mod clock;
 mod filter_tags;
 mod focus;
+mod follow;
 mod input;
 mod jump;
 mod layout;

@@ -68,6 +68,7 @@ the tooling modules fit together is in
 | `gallery::ui::controls` | The buttons: their words, actions and shades. | `gallery/ui/controls.rs` |
 | `gallery::ui::catalog` | The scenario list and which entries show. | `gallery/ui/catalog.rs` |
 | `gallery::ui::layout` | The catalog and details panels: room and scrolling. | `gallery/ui/layout.rs` |
+| `gallery::ui::follow` | Keeps the playing step and the selected scenario in view. | `gallery/ui/follow.rs` |
 | `gallery::ui::details` | The details panel: the Scenario tab and the checklist. | `gallery/ui/details.rs` |
 | `gallery::ui::trace` | The Trace tab. | `gallery/ui/trace.rs` |
 | `gallery::ui::pick` | The pick panel. | `gallery/ui/pick.rs` |

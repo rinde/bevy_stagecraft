@@ -35,6 +35,8 @@ pub(super) fn start(world: &mut World, state: &mut GalleryState, kind: ListedKin
     }
     state.status.clear();
     state.listed = Some(ListedRun::new(kind, queue));
+    // Its first scenario may be the selected one, scrolled out of view.
+    state.reveal_selected();
     if !play_next(world, state) {
         set_drive(world, state, Drive::Paused);
     }
