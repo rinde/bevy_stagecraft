@@ -228,6 +228,22 @@ fn a_newer_format_is_refused_even_if_the_rest_is_unreadable() {
 }
 
 #[test]
+fn a_misspelled_optional_field_is_a_load_error_naming_it() {
+    for body in [
+        "steps: [TouchUp(fingre: 1)]",
+        "steps: [MoveTo(Role(role: Button, lable: \"OK\"))]",
+        "steps: [Check(Screenshot(name: \"a\", fo: Name(\"b\")))]",
+        "steps: [Capture(name: \"a\", value: Resource(path: \"Activations.0\", uint: Logical))]",
+    ] {
+        let error = load(body).unwrap_err();
+        assert!(
+            error.to_string().contains("Unexpected field named"),
+            "{body}: {error}"
+        );
+    }
+}
+
+#[test]
 fn typos_are_syntax_errors_and_the_apps_setup_and_view_load_as_its_values() {
     let error = Scenario::from_ron("(format_version: 1, name: \"x\", stpes: [])").unwrap_err();
     assert!(matches!(error, LoadError::Syntax(_)), "{error}");

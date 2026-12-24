@@ -65,7 +65,7 @@ is also a newer one.
         Check(Component(target: Text("Speed"), path: "Gauge.value", is: Gt(0.5))),
         Check(InState(state: "Mode", value: Editing)),
         Check(Disabled(Text("Save"))),
-        Check(TextOf(Text("Score"), StartsWith("Score: "))),
+        Check(TextOf(Name("Score"), StartsWith("Score: "))),
         Check(Tree(of: Name("Toolbar"), matches: "- panel:\n  - button \"Pause\"")),
         Check(Within(30, Shows("Saved"))),
         Capture(name: "ghosts", value: Count(with: ["Ghost"])), // keep a value
@@ -90,6 +90,9 @@ build the check from the full path (`Check::count_of(["my_game::Label"])`,
 `Target::Component("my_game::Label".into())`). A value is plain RON read as the
 field's type, so `Eq(Lay)` is the variant `Lay` of whatever enum the field
 holds.
+
+A field that the form does not have, such as a misspelled optional one, is a load
+error.
 
 A mistake in the form of a check is reported as a syntax error, listing the
 forms a check can take.

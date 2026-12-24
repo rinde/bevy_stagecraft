@@ -32,7 +32,7 @@ const ACTUAL_SUFFIX: &str = "actual";
 const DIFF_SUFFIX: &str = "diff";
 
 /// Noise a renderer adds is not a regression. In a file:
-/// `tolerance: (colour: 4, pixels: 0.01)`, leaving out what is unchanged.
+/// `tolerance: (color: 4, pixels: 0.01)`, leaving out what is unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Tolerance {
