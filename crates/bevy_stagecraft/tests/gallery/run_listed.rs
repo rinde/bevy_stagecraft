@@ -343,6 +343,18 @@ fn run_all_asked_again_halfway_keeps_the_chosen_variant() {
 }
 
 #[test]
+fn run_all_after_a_stopped_run_goes_back_to_the_chosen_variant() {
+    let mut app = wide_fails_app();
+    ask(&mut app, GalleryAction::RunAll);
+    run_to_variant(&mut app, 1);
+    ask(&mut app, GalleryAction::TogglePlay);
+    assert_eq!(chosen(&app), 1, "a stopped run keeps the variant shown");
+    ask(&mut app, GalleryAction::RunAll);
+    run_to_the_end(&mut app, "Run all");
+    assert_eq!(chosen(&app), 0);
+}
+
+#[test]
 fn choosing_a_file_that_does_not_load_stops_the_run() {
     let dir = scenario_dir("run-all-broken-choice");
     let good = Scenario::new("a")

@@ -37,11 +37,10 @@ pub(super) fn start(world: &mut World, state: &mut GalleryState, kind: ListedKin
         .clone_into(&mut state.status);
         return Verdict::Refused;
     }
-    // A running one has `state.variant` on the variant it plays.
+    // An earlier run, stopped too, leaves `state.variant` on the one it reached.
     let chosen = state
         .listed
         .as_ref()
-        .filter(|_| state.is_running_listed())
         .map_or(state.variant, |run| run.chosen);
     state.status.clear();
     state.listed = Some(ListedRun::new(kind, queue, chosen));
