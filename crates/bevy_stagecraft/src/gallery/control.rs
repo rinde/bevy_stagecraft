@@ -310,7 +310,7 @@ fn save_as_setup(world: &mut World, state: &mut GalleryState) {
 fn show_tab(state: &mut GalleryState, tab: GalleryTab) {
     state.tab = tab;
     if state.is_picking() {
-        "Stop picking to see the panel".clone_into(&mut state.status);
+        state.set_playback_status("Stop picking to see the panel");
     }
 }
 
