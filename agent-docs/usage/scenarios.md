@@ -63,7 +63,9 @@ conditions, in order, are in
 [`targets/actionable.rs`](../../crates/bevy_stagecraft/src/targets/actionable.rs).
 A move only points, so it does not need the widget to be enabled: hovering a
 disabled button is fine, clicking it is not. A press checks the widget the move
-before it went to: still there, enabled, and still receiving the pointer.
+before it went to: still there, enabled, and still receiving the pointer. A
+widget scrolled out of a list is not visible until
+[`ScrollIntoView`](input.md#scrolling-a-widget-into-view) shows it.
 
 The wait lasts at most 60 frames (`DEFAULT_ACTION_TIMEOUT`), or what the
 scenario says with `Scenario::action_timeout(frames)` (`action_timeout: 120`
@@ -85,8 +87,8 @@ node, fails at once: waiting would not fix the script. Positions (`Screen`,
 wait. `step.forced()` (`Force(Click(Left))`, Playwright's `force`) acts at
 once, with none of these checks and no hover check after it, for a script that
 means to click a disabled or covered widget. `Timeout(..)` and `Force(..)`
-wrap one `MoveTo`, `Glide`, `Drag`, `Click` or `Press`, a `Type` that has an
-`into`, or a `TouchDown`, `TouchMove`, `TouchTap` or `TouchDrag`; around
+wrap one `MoveTo`, `ScrollIntoView`, `Glide`, `Drag`, `Click` or `Press`, a
+`Type` that has an `into`, or a `TouchDown`, `TouchMove`, `TouchTap` or `TouchDrag`; around
 anything else the scenario is refused.
 
 A file with a mistake in the script's shape is refused when it loads, and a

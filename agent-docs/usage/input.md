@@ -20,6 +20,32 @@ logical pixels, and the first move of a run counts from the window's top left
 corner. Touch steps write none. While a script or pick mode has the mouse, the
 gallery drops the real device's motion.
 
+## Scrolling a widget into view
+
+`MoveTo` and `Click` never scroll: a widget whose middle is clipped away is not
+actionable, as a person would have to scroll to it too.
+`Step::scroll_into_view(Target::text("Row 40"))` (`ScrollIntoView(Text("Row 40"))`
+in a file) triggers Bevy's `ScrollIntoView` event for it, and for each
+`ScrollArea` around it from the inside out, then waits until its middle is
+visible. A widget that already is stays where it is. It needs a target that
+names a widget, not a position. `Timeout(..)` and `Force(..)` wrap it; forced,
+it asks once and waits for nothing, also for a widget that already shows.
+
+Only Bevy's `ScrollArea` answers the event. A step that cannot bring the widget
+into view fails, saying whether there is no `ScrollArea` around it or the ones
+there cannot show it. An inner area much taller than the one around it may not
+come to show the widget; `Wheel` scrolls it by a distance instead.
+
+```ron
+steps: [
+    ScrollIntoView(Text("Row 40")),
+    MoveTo(Text("Row 40")),
+    Click(Left),
+],
+```
+
+It only adds a form to format version 3, so every older file still loads.
+
 ## Double clicks and press times
 
 They follow the script, not the machine, in all three runners. At

@@ -15,6 +15,14 @@ fn play(steps: Vec<Step>) -> ScenarioReport {
         .setup(|world: &mut World| {
             world.init_resource::<Marker>();
             world.spawn(Camera2d);
+            world.spawn((
+                Name::new("panel"),
+                Node {
+                    width: px(10),
+                    height: px(10),
+                    ..default()
+                },
+            ));
         })
         .steps(steps)
         .run_headless();
@@ -46,6 +54,8 @@ fn every_kind_of_step() -> Vec<Step> {
         Step::touch_drag(at(10.0), at(50.0), 0),
         Step::touch_drag(at(10.0), at(50.0), 5),
         Step::wheel(0.0, 10.0),
+        Step::scroll_into_view(Target::Name("panel".into())),
+        Step::scroll_into_view(Target::Name("panel".into())).forced(),
         Step::Key {
             key: KeyCode::KeyA,
             modifiers: default(),

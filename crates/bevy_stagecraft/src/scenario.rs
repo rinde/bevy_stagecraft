@@ -192,6 +192,9 @@ pub enum Step {
         x: f32,
         y: f32,
     },
+    /// Scrolls every Bevy `ScrollArea` around the widget until its middle is visible, and does
+    /// nothing if it already is, unless forced. Moving and clicking never scroll by themselves.
+    ScrollIntoView(Target),
     Key {
         key: KeyCode,
         #[serde(default, skip_serializing_if = "no_modifiers")]
@@ -307,6 +310,11 @@ impl Step {
     }
 
     #[must_use]
+    pub const fn scroll_into_view(target: Target) -> Self {
+        Self::ScrollIntoView(target)
+    }
+
+    #[must_use]
     pub const fn click() -> Self {
         Self::Click(MouseButton::Left)
     }
@@ -395,6 +403,7 @@ impl Step {
             | Self::TouchUp { .. }
             | Self::TouchCancel { .. }
             | Self::Wheel { .. }
+            | Self::ScrollIntoView(_)
             | Self::Key { .. }
             | Self::KeyUp { .. } => 1,
             Self::Tap { .. } | Self::TouchTap(_) => 2,
@@ -498,6 +507,7 @@ impl Step {
         matches!(
             self,
             Self::MoveTo(_)
+                | Self::ScrollIntoView(_)
                 | Self::Glide { .. }
                 | Self::Drag { .. }
                 | Self::TouchDown { .. }
@@ -514,6 +524,7 @@ impl Step {
     pub(crate) fn targets(&self) -> Vec<&Target> {
         match self {
             Self::MoveTo(target)
+            | Self::ScrollIntoView(target)
             | Self::Glide { target, .. }
             | Self::Type {
                 into: Some(target), ..
@@ -545,6 +556,7 @@ impl Step {
     pub(crate) fn targets_mut(&mut self) -> Vec<&mut Target> {
         match self {
             Self::MoveTo(target)
+            | Self::ScrollIntoView(target)
             | Self::Glide { target, .. }
             | Self::Type {
                 into: Some(target), ..

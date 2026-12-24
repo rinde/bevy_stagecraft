@@ -36,6 +36,7 @@ use crate::{
     problem::{Problem, bad_app_value, did_you_mean, no_app_type, several_message},
     ron_text::ron_options,
     scenario::{Scenario, Step, with_group_path},
+    targets::Target,
 };
 
 /// The script format this crate writes. Files older than [`OLDEST_FORMAT_VERSION`] or newer
@@ -534,6 +535,13 @@ fn check_steps<'a>(
         let used_by = with_group_path(path, &format!("step {}", *index + 1));
         *index += 1;
         check_wrapper(step, &used_by)?;
+        if let Step::ScrollIntoView(target @ (Target::Screen(_) | Target::World(_))) = step.inner()
+        {
+            return Err(LoadError::Invalid {
+                used_by,
+                message: format!("`ScrollIntoView` needs a widget, and {target:?} is a position"),
+            });
+        }
         match step {
             Step::Check(check) => check_shape(check, captured, &used_by, "this step", types)?,
             Step::Capture { name, value } => {
@@ -695,7 +703,7 @@ fn check_wrapper(step: &Step, used_by: &str) -> Result<(), LoadError> {
     Err(LoadError::Invalid {
         used_by: used_by.to_owned(),
         message: format!(
-            "`Timeout(..)` and `Force(..)` wrap one MoveTo, Glide, Drag, Click, Press, Type with an `into`, or TouchDown, TouchMove, TouchTap or TouchDrag, not {inner:?}; \
+            "`Timeout(..)` and `Force(..)` wrap one MoveTo, ScrollIntoView, Glide, Drag, Click, Press, Type with an `into`, or TouchDown, TouchMove, TouchTap or TouchDrag, not {inner:?}; \
              a check waits with `Check(Within(frames, ..))`"
         ),
     })

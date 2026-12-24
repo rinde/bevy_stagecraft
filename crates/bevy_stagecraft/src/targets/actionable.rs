@@ -18,8 +18,8 @@ use bevy::{
 };
 
 use super::{
-    Action, Detail, Lookup, NotActionable, PointerSpace, ResolvedTarget, Target, is_tooling,
-    locate_with,
+    Action, Detail, Lookup, NotActionable, PointerSpace, ResolvedTarget, Sighting, Target,
+    is_tooling, locate_with,
 };
 use crate::probe::{describe_entity, is_within};
 
@@ -37,7 +37,15 @@ pub(super) fn actionable(
         return Ok(resolved);
     };
     let label = format!("{target:?}");
-    visible(world, widget, resolved.position, &label)?;
+    shown(world, widget, &label)?;
+    in_view(world, widget, resolved.position).map_err(|why| {
+        let hint = if why == CLIPPED {
+            " (a `ScrollIntoView` step scrolls to it)"
+        } else {
+            ""
+        };
+        not_visible(&label, &format!("{why}{hint}"))
+    })?;
     stable(world, widget, &label)?;
     if action == Action::Press {
         enabled(world, widget, &label)?;
@@ -90,26 +98,69 @@ pub(super) fn find(
     }
 }
 
-fn visible(world: &World, widget: Entity, at: Vec2, label: &str) -> Result<(), NotActionable> {
-    let not_visible = |why: &str| NotActionable::Yet(format!("{label} is not visible: {why}"));
+const CLIPPED: &str = "its middle is clipped away";
+
+fn not_visible(label: &str, why: &str) -> NotActionable {
+    NotActionable::Yet(format!("{label} is not visible: {why}"))
+}
+
+/// A `forced` sighting asks only that the target names a widget.
+pub(super) fn sight(
+    world: &World,
+    target: &Target,
+    detail: Detail,
+    forced: bool,
+) -> Result<Sighting, NotActionable> {
+    let found = find(world, target, detail)?;
+    let label = format!("{target:?}");
+    let Some(widget) = found.widget else {
+        return Err(NotActionable::Never(format!(
+            "{label} names no widget to scroll to"
+        )));
+    };
+    let out_of_view = if forced {
+        None
+    } else {
+        shown(world, widget, &label)?;
+        in_view(world, widget, found.position)
+            .err()
+            .map(|why| format!("{label} is not visible: {why}"))
+    };
+    Ok(Sighting {
+        found,
+        widget,
+        out_of_view,
+    })
+}
+
+/// What no scrolling would change.
+fn shown(world: &World, widget: Entity, label: &str) -> Result<(), NotActionable> {
     if world
         .get::<InheritedVisibility>(widget)
         .is_some_and(|visibility| !visibility.get())
     {
-        return Err(not_visible("it is hidden"));
+        return Err(not_visible(label, "it is hidden"));
     }
     let Some(node) = world.get::<ComputedNode>(widget) else {
-        return Err(not_visible("it has not been laid out yet"));
+        return Err(not_visible(label, "it has not been laid out yet"));
     };
     if node.size().cmple(Vec2::ZERO).any() {
-        return Err(not_visible("it takes up no room on screen"));
+        return Err(not_visible(label, "it takes up no room on screen"));
     }
+    Ok(())
+}
+
+/// Why the middle of the widget, `at`, cannot be seen.
+fn in_view(world: &World, widget: Entity, at: Vec2) -> Result<(), &'static str> {
+    let Some(node) = world.get::<ComputedNode>(widget) else {
+        return Ok(());
+    };
     let space = PointerSpace::of(world, widget, node);
     if world
         .get::<CalculatedClip>(widget)
         .is_some_and(|clip| !clip.contains_point(space.to_layout(at)))
     {
-        return Err(not_visible("its middle is clipped away"));
+        return Err(CLIPPED);
     }
     let window = world
         .try_query_filtered::<&Window, With<PrimaryWindow>>()
@@ -117,17 +168,17 @@ fn visible(world: &World, widget: Entity, at: Vec2, label: &str) -> Result<(), N
     if let Some(size) = window
         && (at.cmplt(Vec2::ZERO).any() || at.cmpge(size).any())
     {
-        return Err(not_visible("its middle lies outside the window"));
+        return Err("its middle lies outside the window");
     }
     if !space.in_viewport(at) {
-        return Err(not_visible("its middle lies outside its camera's viewport"));
+        return Err("its middle lies outside its camera's viewport");
     }
     Ok(())
 }
 
 /// Change detection says whether the widget moved. The last frame is everything since the
 /// player's own system last ran.
-fn stable(world: &World, widget: Entity, label: &str) -> Result<(), NotActionable> {
+pub(super) fn stable(world: &World, widget: Entity, label: &str) -> Result<(), NotActionable> {
     let Ok(entity) = world.get_entity(widget) else {
         return Err(NotActionable::Yet(format!("{label} is gone")));
     };
