@@ -22,7 +22,7 @@ use bevy::{
     window::{ExitSystems, close_when_requested},
 };
 
-mod catalogue;
+mod catalog;
 mod clock;
 mod control;
 mod input;
@@ -32,7 +32,7 @@ mod state;
 mod ui;
 mod watch;
 
-pub use catalogue::{Gallery, GalleryEntry, GalleryGroup, WATCH_INTERVAL};
+pub use catalog::{Gallery, GalleryEntry, GalleryGroup, WATCH_INTERVAL};
 #[doc(hidden)]
 pub use clock::PacedUpdate;
 pub use input::scenarios_pointer;
@@ -291,9 +291,9 @@ impl Plugin for GalleryPlugin {
             Update,
             (
                 watch::reload_changed_files,
-                ui::rebuild_catalogue.after(watch::reload_changed_files),
+                ui::rebuild_catalog.after(watch::reload_changed_files),
                 ui::place_scenarios_window,
-                (ui::scroll_catalogue, ui::follow_steps, ui::reveal_selected).chain(),
+                (ui::scroll_catalog, ui::follow_steps, ui::reveal_selected).chain(),
                 ui::split_panels,
                 ui::style_controls,
                 ui::filter_entries,

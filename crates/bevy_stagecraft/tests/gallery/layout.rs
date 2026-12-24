@@ -34,7 +34,7 @@ fn panel_heights(app: &mut App) -> (f32, f32) {
         })
         .collect();
     lists.sort_by(|a, b| a.0.total_cmp(&b.0));
-    assert_eq!(lists.len(), 2, "the catalogue and the details panel");
+    assert_eq!(lists.len(), 2, "the catalog and the details panel");
     (lists[0].1, lists[1].1)
 }
 
@@ -74,7 +74,7 @@ fn the_scenarios_window_has_its_own_camera_and_the_overlay_stays_with_the_app() 
 }
 
 #[test]
-fn the_scenarios_window_is_a_second_window_with_a_catalogue_of_results() {
+fn the_scenarios_window_is_a_second_window_with_a_catalog_of_results() {
     let mut app = gallery_app();
     let primary = primary(&mut app);
     let second = scenarios_window(&mut app);
@@ -114,37 +114,31 @@ fn the_scenarios_window_is_a_second_window_with_a_catalogue_of_results() {
 }
 
 #[test]
-fn a_long_catalogue_and_a_long_list_of_steps_share_the_window_half_and_half() {
+fn a_long_catalog_and_a_long_list_of_steps_share_the_window_half_and_half() {
     let mut app = app_with(GalleryPlugin::new(gallery_of(60)).with_reset(reset_app));
     ask(&mut app, GalleryAction::Select(0));
     settle(&mut app);
-    let (catalogue, details) = panel_heights(&mut app);
-    assert!(
-        catalogue > 100.0 && details > 100.0,
-        "{catalogue} {details}"
-    );
-    assert!(
-        (catalogue - details).abs() < 2.0,
-        "{catalogue} vs {details}"
-    );
+    let (catalog, details) = panel_heights(&mut app);
+    assert!(catalog > 100.0 && details > 100.0, "{catalog} {details}");
+    assert!((catalog - details).abs() < 2.0, "{catalog} vs {details}");
 }
 
 #[test]
-fn a_long_catalogue_leaves_a_selected_scenarios_details_a_fifth_at_least() {
+fn a_long_catalog_leaves_a_selected_scenarios_details_a_fifth_at_least() {
     let mut app = app_with(GalleryPlugin::new(gallery_of(60)).with_reset(reset_app));
     settle(&mut app);
-    let (catalogue, details) = panel_heights(&mut app);
-    let share = details / (catalogue + details);
+    let (catalog, details) = panel_heights(&mut app);
+    let share = details / (catalog + details);
     assert!((share - 0.2).abs() < 0.01, "the details panel had {share}");
 }
 
 #[test]
-fn a_short_catalogue_gives_the_rest_to_a_long_list_of_steps() {
+fn a_short_catalog_gives_the_rest_to_a_long_list_of_steps() {
     let mut app = app_with(GalleryPlugin::new(gallery_of(2)).with_reset(reset_app));
     ask(&mut app, GalleryAction::Select(0));
     settle(&mut app);
-    let (catalogue, details) = panel_heights(&mut app);
-    assert!(details > catalogue * 1.5, "{catalogue} vs {details}");
-    let share = catalogue / (catalogue + details);
-    assert!(share >= 0.19, "the catalogue had {share}");
+    let (catalog, details) = panel_heights(&mut app);
+    assert!(details > catalog * 1.5, "{catalog} vs {details}");
+    let share = catalog / (catalog + details);
+    assert!(share >= 0.19, "the catalog had {share}");
 }

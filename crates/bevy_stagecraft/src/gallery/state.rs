@@ -12,7 +12,7 @@ use bevy::{ecs::resource::Resource, text::RemSize};
 
 use super::{
     Gallery,
-    catalogue::{FileStamp, stamp_of},
+    catalog::{FileStamp, stamp_of},
     clock::Pace,
     run::{Drive, Run},
 };

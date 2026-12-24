@@ -3,13 +3,13 @@
 Watch scenarios play in a real app, in a loop. `GalleryPlugin` goes into an
 ordinary windowed app (for example `DefaultPlugins`) next to the app's own
 plugins. The app under test runs untouched in the primary window; a second OS
-window, **Scenarios**, with its own UI camera, holds the catalogue (grouped,
+window, **Scenarios**, with its own UI camera, holds the catalog (grouped,
 with descriptions and each entry's last result), play and pause, step one
 frame, step to the next step, restart, speed (1/4x, 1/2x, 1x, 2x), loop on and
 off, **Take over**, **Export RON**, **Save as setup**, **Record**, **New: empty world** / **New: current state**, **Pick**, the live list of
 the selected scenario's checks, and its steps (see below). Space plays and pauses, Right steps a frame, Down steps to the next
 step and Left restarts, read from the Scenarios window only.
-A name that several entries have is followed, in the catalogue and in the run-all log, by
+A name that several entries have is followed, in the catalog and in the run-all log, by
 the entry's path below its watched directory (`shop/buy.ron`), where it has a file.
 With loop off a finished run stays finished, and Play runs it again. **Pick** pauses the script, or a jump on its way.
 A control that is refused (a file that does not load, Restart with nothing selected, Record when the setup cannot be captured) keeps the trace, the suggested checks and what the script holds.
@@ -17,12 +17,12 @@ A control that is refused (a file that does not load, Restart with nothing selec
 `Scenario::run_in` does not play on an app with `GalleryPlugin`, which advances the player itself:
 it runs nothing and reports a failed setup that says so.
 
-The **Filter** field limits the catalogue to the entries whose name, description, group title or path below the watched directory contains
+The **Filter** field limits the catalog to the entries whose name, description, group title or path below the watched directory contains
 every word typed, ignoring case.
 A group with no entry left is hidden. Click the field to type.
 Backspace deletes, and Enter, Escape or a click elsewhere in the window ends typing.
 While the field has focus the keys are the field's, not the shortcuts.
-Typing changes what the catalogue shows, and so what the next **Run all** plays.
+Typing changes what the catalog shows, and so what the next **Run all** plays.
 
 `GalleryPlugin::with_filter("text")` starts with the field set to `text`. One match is
 selected and plays at once; several are listed with nothing selected; none warns and
@@ -42,7 +42,7 @@ open, paused on the last scenario played, whether loop is on or not. These runs 
 only the Record / Stop recording button (and Retry save after a failed write) and the status line,
 to sit beside the app while recording.
 
-The window's height is shared between the catalogue and the details panel: half each, unless one needs less than that, when the other gets the rest, and neither gets under a fifth.
+The window's height is shared between the catalog and the details panel: half each, unless one needs less than that, when the other gets the rest, and neither gets under a fifth.
 
 The list of steps scrolls along with the step that plays. Once you turn the wheel over it, it stays
 where you put it until the scenario starts again (a restart, a jump, the next loop); it also holds
@@ -191,7 +191,7 @@ replaces its entry, and restarts the scenario if it is the selected one, so an
 edited check shows its new result without restarting the app. A new file is
 added to the group, also one in a new subfolder, and announced in the status
 line unless the gallery wrote it itself. A file that fails to load (a
-syntax error, an unknown type) shows its `LoadError` under its catalogue entry
+syntax error, an unknown type) shows its `LoadError` under its catalog entry
 and in the status line, and the last version that loaded keeps working; a file
 that never loaded has an entry, named by its path below the directory, that
 cannot be played (and fails **Run all**). A deleted file keeps its entry,
@@ -201,10 +201,10 @@ such as `window_size`, so a reload gives the same result as the first load.
 
 Files are looked at every `WATCH_INTERVAL` (30) updates by modification time
 and size, with no extra dependency; this is part of feature `gallery` only.
-Changes made in the gallery (a check added by **Pick**) live in the catalogue
+Changes made in the gallery (a check added by **Pick**) live in the catalog
 until the file is read again, so **Export RON** them first.
 
-To run the whole catalogue unattended (run-all), add `.with_run_all()` to the plugin
+To run the whole catalog unattended (run-all), add `.with_run_all()` to the plugin
 (the example does so with `--run-all`; `just gallery-test` is the one command).
 Every entry is reset, set up and played once, in order, with the controls off.
 A failing scenario does not stop the rest. At the end the outcome is logged

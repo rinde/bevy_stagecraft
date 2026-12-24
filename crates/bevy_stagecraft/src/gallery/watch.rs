@@ -4,9 +4,7 @@
 
 use bevy::ecs::system::{Local, ResMut};
 
-use super::{
-    Gallery, GalleryAction, GalleryEntry, GalleryState, Reload, catalogue::WATCH_INTERVAL,
-};
+use super::{Gallery, GalleryAction, GalleryEntry, GalleryState, Reload, catalog::WATCH_INTERVAL};
 
 fn is_own(gallery: &Gallery, state: &GalleryState, index: usize) -> bool {
     gallery

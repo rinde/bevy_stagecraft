@@ -23,7 +23,7 @@ fn entry_shown(app: &mut App, name: &str) -> bool {
     let label = texts
         .iter(world)
         .find(|(_, text)| text.0 == name)
-        .expect("the catalogue lists the entry")
+        .expect("the catalog lists the entry")
         .0;
     let head = world.get::<ChildOf>(label).expect("a head").parent();
     let item = world.get::<ChildOf>(head).expect("an entry").parent();
@@ -207,7 +207,7 @@ fn a_click_elsewhere_in_the_scenarios_window_takes_the_focus_from_the_filter_fie
 }
 
 #[test]
-fn choosing_a_tag_in_the_gallery_filters_the_catalogue_and_none_clears_it() {
+fn choosing_a_tag_in_the_gallery_filters_the_catalog_and_none_clears_it() {
     let mut app = variant_app([adds(2).tags(["bridge"]), adds(3)], default_and_large());
     ask(&mut app, GalleryAction::SelectTag(Some("bridge".into())));
     assert_eq!(app.world().resource::<GalleryState>().tag(), Some("bridge"));

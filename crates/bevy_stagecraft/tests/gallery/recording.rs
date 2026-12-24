@@ -620,7 +620,7 @@ fn the_wheel_scrolls_long_checklists_while_the_pointer_is_over_them() {
             .map(|(_, position)| position.0.y)
             .fold(0.0, f32::max)
     };
-    assert!(others <= 0.0, "the catalogue stayed put");
+    assert!(others <= 0.0, "the catalog stayed put");
 }
 
 #[test]

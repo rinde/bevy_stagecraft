@@ -6,7 +6,7 @@ use super::playback::set_drive;
 use crate::{
     check::Check,
     gallery::{
-        catalogue::Gallery,
+        catalog::Gallery,
         pick::spelled,
         run::Drive,
         state::{GalleryAction, GalleryState, Picking},

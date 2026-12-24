@@ -14,7 +14,7 @@ use super::Verdict;
 use crate::{
     gallery::{
         GalleryReset,
-        catalogue::Gallery,
+        catalog::Gallery,
         run::{Drive, Run, RunPhase},
         state::{GalleryState, PendingStep, ScenarioResult},
     },

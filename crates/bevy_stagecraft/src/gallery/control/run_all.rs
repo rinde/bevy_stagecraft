@@ -9,7 +9,7 @@ use bevy::{
 use super::playback::select;
 use crate::{
     gallery::{
-        catalogue::Gallery,
+        catalog::Gallery,
         run::Run,
         state::{GalleryState, ScenarioOutcome},
     },

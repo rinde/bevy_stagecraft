@@ -485,7 +485,7 @@ mod tests {
 
     #[test]
     fn a_file_restored_with_the_same_stamp_is_reloaded_and_reported() {
-        let dir = TestDir::new("catalogue-restored");
+        let dir = TestDir::new("catalog-restored");
         let file = dir.join("a.ron");
         let away = dir.join("elsewhere");
         let text = Scenario::new("a")
@@ -504,7 +504,7 @@ mod tests {
             gallery.get(0).and_then(GalleryEntry::error),
             Some("The file is gone")
         );
-        assert_ne!(gallery.revision(), revision, "the catalogue is told");
+        assert_ne!(gallery.revision(), revision, "the catalog is told");
 
         // A rename keeps the modification time and length: the same stamp.
         fs::rename(&away, &file).expect("moved back");
@@ -512,7 +512,7 @@ mod tests {
         let reloads = gallery.poll_files();
         assert!(matches!(reloads.as_slice(), [Reload::Changed(0)]));
         assert!(gallery.get(0).is_some_and(|entry| entry.error().is_none()));
-        assert_ne!(gallery.revision(), revision, "the catalogue is told again");
+        assert_ne!(gallery.revision(), revision, "the catalog is told again");
     }
 
     #[test]
