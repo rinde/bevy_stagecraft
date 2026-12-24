@@ -168,7 +168,8 @@ impl SyntheticInput {
 
     /// The next update clears the window's cursor position and takes the mouse
     /// pointer off whatever it was over. With events already queued, they still
-    /// happen at the old position and the update after does this instead. A
+    /// happen at the old position and only the update after clears the window's
+    /// cursor position; a queued move also delays the pointer until then. A
     /// button released later, with no move in between, sends `PointerCancel` to
     /// what it pressed, unless that was dragged or is under the pointer again.
     pub fn forget_cursor(&mut self) {
