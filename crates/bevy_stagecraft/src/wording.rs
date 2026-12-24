@@ -112,6 +112,15 @@ const fn button_name(button: MouseButton) -> &'static str {
     }
 }
 
+const fn double_button_name(button: MouseButton) -> &'static str {
+    match button {
+        MouseButton::Left => "Double-click",
+        MouseButton::Right => "Double right-click",
+        MouseButton::Middle => "Double middle-click",
+        MouseButton::Back | MouseButton::Forward | MouseButton::Other(_) => "Double-click button",
+    }
+}
+
 fn finger_suffix(finger: u8) -> String {
     if finger == 0 {
         String::new()
@@ -160,6 +169,7 @@ pub fn describe_step(
         Step::Press(_) => with_target("Press"),
         Step::Release(_) => with_target("Release"),
         Step::Click(button) => with_target(button_name(*button)),
+        Step::DoubleClick(button) => with_target(double_button_name(*button)),
         Step::Drag { from, to, .. } => format!(
             "Drag {} to {}",
             descriptions.describe(from),
@@ -178,6 +188,10 @@ pub fn describe_step(
         Step::TouchUp { finger } => format!("Touch up{}", finger_suffix(*finger)),
         Step::TouchCancel { finger } => format!("Touch cancel{}", finger_suffix(*finger)),
         Step::TouchTap(target) => format!("Tap {}", descriptions.describe(target)),
+        Step::LongPress { target, frames } => format!(
+            "Long press {} ({frames} frames)",
+            descriptions.describe(target)
+        ),
         Step::TouchDrag { from, to, .. } => format!(
             "Touch drag {} to {}",
             descriptions.describe(from),
