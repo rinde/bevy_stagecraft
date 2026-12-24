@@ -22,7 +22,8 @@ A screenshot check needs pixels, and only the recorder has a renderer. The
 for the picture of the frame it just played, the recorder takes it, and the
 player's check then compares it with the baseline. A world without `Pictures`
 (headless, gallery) skips screenshot checks, which is recorded as skipped and
-does not fail the scenario.
+does not fail the scenario. The check still takes a frame there
+([determinism.md](determinism.md#waiting-for-a-picture)).
 
 The steps, all in `recorder.rs` (`RecorderSupport`):
 

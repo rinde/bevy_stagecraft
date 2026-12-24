@@ -131,9 +131,10 @@ crate-private `Pictures` resource (`check::screenshot`). Before polling a
 check that holds a screenshot, the player asks for a picture and waits (one
 picture for all the expectations pending at the end); the
 recorder answers it in `Last` (reusing the recording's own frame where it has
-one), hides the overlay for it and puts the overlay back. A world without
+one), hides the overlay for it and puts the overlay back. The app's clock stands
+still meanwhile ([determinism.md](determinism.md#waiting-for-a-picture)). A world without
 `Pictures` (headless, gallery) never gets an answer, so those checks end as
-skipped. Before a run, `Recorder` gives it the reason when that scenario shares
+skipped, after a frame. Before a run, `Recorder` gives it the reason when that scenario shares
 its baselines with another, and its screenshot checks are then broken. The pure
 compare, crop and diff code is ungated; PNG encoding needs feature `record`.
 

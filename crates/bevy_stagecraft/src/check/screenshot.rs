@@ -296,6 +296,8 @@ pub(crate) struct Pictures {
     /// stopped scenario is not taken for the next one's.
     token: u32,
     waited: u32,
+    /// Whether the recorder stopped the app's clock for this update.
+    clock_stopped: bool,
     /// Per screenshot and whether it is inside a [`Check::Not`].
     judgements: Vec<(Check, bool, Judgement)>,
     /// Not yet in the report, each with the index of the check it is from.
@@ -309,6 +311,10 @@ pub(crate) struct Pictures {
 }
 
 impl Pictures {
+    pub(crate) const fn clock_stopped(&self) -> bool {
+        self.clock_stopped
+    }
+
     pub(crate) fn reset(&mut self) {
         self.phase = Phase::Idle;
         self.token = self.token.wrapping_add(1);
@@ -337,8 +343,9 @@ impl Pictures {
     fn advance(&mut self) -> Option<Result<Picture, String>> {
         match core::mem::take(&mut self.phase) {
             Phase::Idle => self.want(),
+            // Or the input after the check would land in an update with no time.
             #[cfg(feature = "record")]
-            Phase::Ready(picture) => return Some(picture),
+            Phase::Ready(picture) if !self.clock_stopped => return Some(picture),
             waiting => {
                 self.waited += 1;
                 if self.waited > MAX_PICTURE_FRAMES {
@@ -365,6 +372,14 @@ impl Pictures {
             self.phase = Phase::Requested;
             self.token
         })
+    }
+
+    pub(crate) const fn is_in_flight(&self) -> bool {
+        matches!(self.phase, Phase::Wanted | Phase::Requested)
+    }
+
+    pub(crate) const fn set_clock_stopped(&mut self, stopped: bool) {
+        self.clock_stopped = stopped;
     }
 
     pub(crate) const fn is_wanted(&self) -> bool {

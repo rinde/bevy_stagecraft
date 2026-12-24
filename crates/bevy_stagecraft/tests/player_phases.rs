@@ -8,7 +8,7 @@
 
 use bevy::prelude::*;
 use bevy_stagecraft::{
-    Scenario, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, Step, Target,
+    Check, Scenario, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, Step, Target,
 };
 
 const LIMIT: usize = 500;
@@ -118,4 +118,25 @@ fn run_in_plays_to_the_end_of_an_app_whose_player_has_a_halt_point() {
     let report = scenario().run_in(&mut app);
     assert!(report.passed(), "{:?}", report.failures());
     assert!(!player(&mut app).is_active());
+}
+
+#[test]
+fn a_screenshot_check_takes_a_frame_where_no_picture_is_taken() {
+    let waits = scenario().run_headless().frames;
+    let step = scenario().steps([Step::check(Check::screenshot("step"))]);
+    assert_eq!(step.run_headless().frames, waits + 1);
+    let expect = step.expect_check(Check::screenshot("end"));
+    assert_eq!(expect.run_headless().frames, waits + 2);
+}
+
+#[test]
+fn a_screenshot_check_in_its_frame_is_not_at_a_step_boundary() {
+    let mut app = ready_app();
+    let scenario = scenario().steps([Step::check(Check::screenshot("step"))]);
+    let steps = scenario.script().len();
+    player(&mut app).start(scenario);
+    update_until(&mut app, |player| player.steps_started() == steps);
+    assert!(!player(&mut app).at_step_boundary());
+    app.update();
+    assert!(player(&mut app).at_step_boundary());
 }

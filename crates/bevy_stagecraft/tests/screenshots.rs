@@ -7,11 +7,12 @@
 
 mod common;
 
+use core::time::Duration;
 use std::{fs, path::Path};
 
 use bevy::{camera::Viewport, prelude::*};
 use bevy_stagecraft::{
-    Check, Recorder, RecorderPlugins, Scenario, ScreenshotSettings, Step, Target,
+    Check, FRAME_STEP, Recorder, RecorderPlugins, Scenario, ScreenshotSettings, Step, Target,
 };
 use common::{dir, near, srgb8};
 
@@ -256,4 +257,128 @@ fn gpu_scenarios_with_one_name_and_no_screenshot_pass() {
         .expect("checking works");
 
     assert!(!checked.any_failed(), "{:?}", checked.scenarios);
+}
+
+#[derive(Resource, Default)]
+struct Clicks(Vec<(u8, Duration)>);
+
+fn clicks_around_screenshots(dir: &Path) -> Scenario {
+    Scenario::new("Clicks around screenshots")
+        .window_size(320, 240)
+        .with_base_dir(dir)
+        .setup(|world| {
+            world.init_resource::<Clicks>();
+            world.spawn(Camera2d);
+            world
+                .spawn(Node {
+                    width: px(100),
+                    height: px(100),
+                    ..Node::default()
+                })
+                .observe(
+                    |click: On<PointerClick>, time: Res<Time>, mut clicks: ResMut<Clicks>| {
+                        clicks.0.push((click.count, time.elapsed()));
+                    },
+                );
+        })
+        .steps([
+            Step::move_to(Target::screen(Vec2::splat(50.0))),
+            Step::click(),
+            // With the click's and the checks' own frames, just inside the double-click interval.
+            Step::wait(27),
+            Step::check(Check::screenshot("first")),
+            Step::check(Check::screenshot("second")),
+            Step::click(),
+        ])
+}
+
+fn second_click(app: &App) -> (u8, Duration) {
+    match app
+        .world()
+        .get_resource::<Clicks>()
+        .map(|clicks| clicks.0.as_slice())
+    {
+        Some([(_, first), (count, second)]) => (*count, second.saturating_sub(*first)),
+        clicks => panic!("expected two clicks, got {clicks:?}"),
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_waiting_for_a_picture_passes_no_app_time_and_ages_no_click() {
+    let dir = dir("recorder-screenshot-clock");
+    let scenario = clicks_around_screenshots(&dir);
+    let mut headless = scenario.headless_app();
+    let report = scenario.run_in(&mut headless);
+    assert!(report.passed(), "failures: {:?}", report.failures());
+
+    // The first run writes the baselines.
+    let _ = scenario.run_in(&mut recorder_app(false));
+    let mut recorded = recorder_app(false);
+    let played = scenario.run_in(&mut recorded);
+    assert!(played.passed(), "failures: {:?}", played.failures());
+    assert!(
+        played.frames > report.frames,
+        "the recorder waited for the pictures"
+    );
+    assert_eq!(second_click(&headless).0, 2);
+    assert_eq!(second_click(&recorded), second_click(&headless));
+}
+
+/// The app time of each update that saw the key down.
+#[derive(Resource, Default)]
+struct Held(Vec<Duration>);
+
+fn held_after_a_screenshot(dir: &Path) -> Scenario {
+    Scenario::new("Held after a screenshot")
+        .window_size(320, 240)
+        .with_base_dir(dir)
+        .setup(|world| {
+            world.init_resource::<Held>();
+            world.spawn(Camera2d);
+        })
+        .steps([
+            Step::wait(2),
+            Step::check(Check::screenshot("before")),
+            Step::Key {
+                key: KeyCode::Space,
+                modifiers: default(),
+            },
+            Step::wait(3),
+            Step::KeyUp {
+                key: KeyCode::Space,
+                modifiers: default(),
+            },
+        ])
+}
+
+fn held(scenario: &Scenario, mut app: App) -> Vec<Duration> {
+    app.add_systems(
+        Update,
+        |keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, held: Option<ResMut<Held>>| {
+            if keys.pressed(KeyCode::Space)
+                && let Some(mut held) = held
+            {
+                held.0.push(time.delta());
+            }
+        },
+    );
+    let report = scenario.run_in(&mut app);
+    assert!(report.passed(), "failures: {:?}", report.failures());
+    app.world()
+        .get_resource::<Held>()
+        .map_or_else(Vec::new, |held| held.0.clone())
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_input_after_a_screenshot_check_gets_the_same_app_time_as_headless() {
+    let dir = dir("recorder-screenshot-held");
+    let scenario = held_after_a_screenshot(&dir);
+    let headless = held(&scenario, scenario.headless_app());
+    assert!(!headless.is_empty() && headless.iter().all(|delta| *delta == FRAME_STEP));
+
+    // The first run writes the baseline.
+    let _ = scenario.run_in(&mut recorder_app(false));
+    assert_eq!(held(&scenario, recorder_app(false)), headless);
 }

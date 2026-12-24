@@ -145,6 +145,14 @@ struct Running {
     scenes_waited: u32,
     scenes_ready: bool,
     expect_waited: u32,
+    picture_frame: PictureFrame,
+}
+
+/// The frame a screenshot check takes where no picture is taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PictureFrame {
+    NotPlaying,
+    Playing,
 }
 
 #[derive(Debug, Default)]
@@ -385,16 +393,17 @@ impl ScenarioPlayer {
     #[must_use]
     pub fn at_step_boundary(&self) -> bool {
         self.run().is_none_or(|run| {
-            run.ops.iter().all(|op| {
-                !matches!(
-                    op,
-                    Op::Frame(..)
-                        | Op::App { .. }
-                        | Op::Window { .. }
-                        | Op::Check { waited: 1.., .. }
-                        | Op::Act { waited: 1.., .. }
-                )
-            })
+            run.picture_frame == PictureFrame::NotPlaying
+                && run.ops.iter().all(|op| {
+                    !matches!(
+                        op,
+                        Op::Frame(..)
+                            | Op::App { .. }
+                            | Op::Window { .. }
+                            | Op::Check { waited: 1.., .. }
+                            | Op::Act { waited: 1.., .. }
+                    )
+                })
         })
     }
 }
@@ -691,6 +700,7 @@ impl ScenarioPlayer {
             scenes_waited: 0,
             scenes_ready: false,
             expect_waited: 0,
+            picture_frame: PictureFrame::NotPlaying,
         }))
     }
 

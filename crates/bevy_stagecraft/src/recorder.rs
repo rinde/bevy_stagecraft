@@ -3,7 +3,7 @@
 //! Without a GPU, set `WGPU_BACKEND=vulkan` and install lavapipe.
 
 use alloc::{collections::BTreeMap, sync::Arc};
-use core::fmt;
+use core::{fmt, time::Duration};
 use std::{path, path::Path, path::PathBuf};
 
 use bevy::{
@@ -25,7 +25,7 @@ use bevy::{
         query::{Added, With},
         resource::Resource,
         schedule::{IntoScheduleConfigs, SystemSet},
-        system::{Commands, IntoSystem, ParamSet, Query, Res, ResMut},
+        system::{Commands, IntoSystem, Local, ParamSet, Query, Res, ResMut},
         world::World,
     },
     image::{Image, ImagePlugin},
@@ -37,6 +37,7 @@ use bevy::{
         view::window::screenshot::{Screenshot, ScreenshotCaptured},
     },
     sprite_render::SpriteRenderPlugin,
+    time::{TimeSystems, TimeUpdateStrategy},
     ui::{DefaultUiCamera, IsDefaultUiCamera, UiPlugin, UiSystems},
     ui_render::UiRenderPlugin,
     window::{PrimaryWindow, Window, WindowRef},
@@ -211,6 +212,7 @@ impl Plugin for RecorderSupport {
             .add_observer(store_capture)
             .add_observer(store_check_picture)
             .add_systems(First, show_overlay_again)
+            .add_systems(First, stop_clock_for_picture.before(TimeSystems))
             .add_systems(Startup, create_target)
             .add_systems(
                 PreUpdate,
@@ -313,6 +315,25 @@ fn show_overlay_again(mut pictures: ResMut<Pictures>, mut roots: Query<&mut Visi
         if let Ok(mut visibility) = roots.get_mut(entity) {
             *visibility = before;
         }
+    }
+}
+
+/// A headless run waits for no picture, so no time may pass on the app's clock here.
+fn stop_clock_for_picture(
+    mut pictures: ResMut<Pictures>,
+    player: Option<Res<ScenarioPlayer>>,
+    mut strategy: ResMut<TimeUpdateStrategy>,
+    mut running: Local<Option<TimeUpdateStrategy>>,
+) {
+    // A run that aborts mid-wait leaves the picture awaited.
+    let stop = pictures.is_in_flight() && player.is_some_and(|player| player.is_active());
+    pictures.set_clock_stopped(stop);
+    if stop {
+        let stopped = TimeUpdateStrategy::ManualDuration(Duration::ZERO);
+        let previous = core::mem::replace(&mut *strategy, stopped);
+        running.get_or_insert(previous);
+    } else if let Some(previous) = running.take() {
+        *strategy = previous;
     }
 }
 
