@@ -6,8 +6,8 @@ use std::{fs, path::Path};
 use bevy::{
     app::AppExit,
     ecs::{
+        entity::Entity,
         message::{Message, MessageCursor, Messages},
-        query::With,
         resource::Resource,
         world::World,
     },
@@ -21,7 +21,7 @@ use bevy::{
     },
     math::Vec2,
     time::{Real, Time},
-    window::{CursorMoved, PrimaryWindow, Window},
+    window::{CursorMoved, Window},
 };
 
 use super::{
@@ -38,7 +38,7 @@ use crate::{
     check::suggest::{WorldSnapshot, suggest_checks},
     extension::{Setup, View, capture_setup, current_view},
     headless::FRAME_STEP,
-    script::{FORMAT_VERSION, Script},
+    script::{FORMAT_VERSION, Script, check_window_size},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +52,8 @@ pub(super) struct Active {
     name: String,
     stem: String,
     window_size: Option<(u32, u32)>,
+    /// The window's size as last logged.
+    size: Option<(u32, u32)>,
     setup: Option<Setup>,
     setup_files: SetupFiles,
     view: Option<View>,
@@ -338,7 +340,36 @@ fn unread<M: Message + Clone>(world: &World, cursor: &mut MessageCursor<M>) -> V
         .map_or_default(|messages| cursor.read(messages).cloned().collect())
 }
 
+/// In whole logical pixels, as a script has it. A minimized window can be 0 x 0, which no script
+/// can ask for.
+fn logical_size(world: &World, window: Entity) -> Option<(u32, u32)> {
+    let size = world
+        .get::<Window>(window)?
+        .resolution
+        .size()
+        .round()
+        .as_uvec2();
+    check_window_size((size.x, size.y))
+        .is_ok()
+        .then_some((size.x, size.y))
+}
+
 impl Active {
+    /// The display's scale factor is not the scenario's to fix, so a change of it that keeps the
+    /// logical size logs nothing.
+    fn log_size(&mut self, world: &World, window: Entity, frame: u32) {
+        let Some(size) = logical_size(world, window) else {
+            return;
+        };
+        if self.size.replace(size) != Some(size) {
+            let (width, height) = size;
+            self.events.push(RecordedEvent {
+                frame,
+                kind: RecordedKind::Resized { width, height },
+            });
+        }
+    }
+
     /// A finger that came down before the session began, or that touches down twice, is ignored.
     fn log_touch(&mut self, world: &World, frame: u32, touch: &TouchInput) {
         let position = tidy(touch.position);
@@ -449,6 +480,8 @@ impl SessionRecorder {
         active.elapsed += delta;
         let frame = frame_of(active.elapsed);
         let world: &World = world;
+        // Before the input, whose positions are in the new window.
+        active.log_size(world, window, frame);
 
         // Kinds are not ordered against each other, so the cursor moves before anything is pressed.
         if let Some(position) = moves
@@ -557,15 +590,8 @@ impl SessionRecorder {
         let view = current_view(world)
             .map_err(|error| SessionError::new(format!("the app's view is unknown: {error}")))?;
         let before = config.hooks.snapshot(world);
-        let (_, cursor) = primary_window(world).unzip();
-        let window_size = world
-            .query_filtered::<&Window, With<PrimaryWindow>>()
-            .iter(world)
-            .next()
-            .map(|window| {
-                let size = window.resolution.size().round().as_uvec2();
-                (size.x, size.y)
-            });
+        let (window, cursor) = primary_window(world).unzip();
+        let window_size = window.and_then(|window| logical_size(world, window));
         // Whatever arrived before now is not part of the session.
         drop(unread(world, &mut self.cursors.moved));
         drop(unread(world, &mut self.cursors.buttons));
@@ -577,6 +603,7 @@ impl SessionRecorder {
             name: name.to_owned(),
             stem,
             window_size,
+            size: window_size,
             setup,
             setup_files,
             view,

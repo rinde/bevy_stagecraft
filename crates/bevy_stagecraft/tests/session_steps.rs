@@ -1143,3 +1143,62 @@ fn touch_leaves_the_scripts_mouse_pointer_alone() {
         "{steps:?}"
     );
 }
+
+const fn resized(frame: u32, width: u32, height: u32) -> RecordedEvent {
+    at(frame, RecordedKind::Resized { width, height })
+}
+
+#[test]
+fn a_drag_of_the_windows_edge_is_one_resize() {
+    let steps = convert(&[
+        resized(1, 700, 600),
+        moved(3, 690.0, 10.0),
+        resized(4, 500, 600),
+        moved(6, 500.0, 10.0),
+        resized(60, 400, 600),
+    ]);
+
+    assert_eq!(
+        steps,
+        [
+            Step::Wait(60),
+            Step::resize(400, 600),
+            Step::MoveTo(Target::screen(Vec2::new(500.0, 10.0))),
+            Step::Wait(8),
+        ]
+    );
+}
+
+#[test]
+fn a_press_or_a_long_pause_ends_a_resize() {
+    for between in [&[key(10, KeyCode::Enter, ButtonState::Pressed)][..], &[]] {
+        let mut events = vec![resized(1, 700, 600)];
+        events.extend_from_slice(between);
+        events.push(resized(100, 400, 600));
+
+        let resizes: Vec<Step> = convert(&events)
+            .into_iter()
+            .filter(|step| matches!(step, Step::Resize { .. }))
+            .collect();
+
+        assert_eq!(
+            resizes,
+            [Step::resize(700, 600), Step::resize(400, 600)],
+            "{between:?}"
+        );
+    }
+}
+
+#[test]
+fn a_checkpoint_splits_a_resize() {
+    let events = [
+        resized(1, 700, 600),
+        at(2, RecordedKind::Checkpoint),
+        resized(3, 400, 600),
+    ];
+
+    let logged = read_log(&events, 3, &StepOptions::default());
+
+    let before = &logged.steps[..logged.checkpoints[0]];
+    assert_eq!(before, [Step::Wait(1), Step::resize(700, 600)]);
+}

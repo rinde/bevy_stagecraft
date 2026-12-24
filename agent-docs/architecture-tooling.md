@@ -81,7 +81,9 @@ Read: [`check::pick`](../crates/bevy_stagecraft/src/check/pick.rs),
 
 `SessionPlugin` (`session/mod.rs`, logging in `session/recorder.rs`) logs the
 primary window's real mouse, keyboard and touch input as `RecordedEvent`s stamped with a frame counter at the fixed
-1/60 s, so playback does not depend on the frame rate of the session. On stop,
+1/60 s, so playback does not depend on the frame rate of the session. The
+window's size is not read from messages but compared with the last one logged
+each update, so it is seen whoever set it. On stop,
 the pure `session::log` (`steps_from_events`, `read_log`) turns the log into
 steps and says where each checkpoint falls; it needs no window, so it is tested
 without one. Clicks are named through `target_alternatives`, and the app's
