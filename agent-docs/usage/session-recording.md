@@ -29,6 +29,10 @@ no `Rescale` is written.
 A key, mouse button or finger already down when the recording starts gets no
 step, its release included, whether you or a script held it.
 
+In the gallery, a mouse button that a script holds when **Record** or **New:
+empty world** is pressed is canceled, not just released: each widget it pressed
+gets `Pointer<Cancel>`, and nothing is clicked, dragged to an end or dropped.
+
 An `AppExit` during a recording (closing the window writes one) stops it, saves
 it as a stop does and logs the path, or the error if it cannot be written; the
 app then exits, so nothing can retry an unwritten one. An exit that writes no
