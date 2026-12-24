@@ -38,6 +38,7 @@ the tooling modules fit together is in
 | `player::pressed` | The input a run left down, and its release. | `player/pressed.rs` |
 | `player::run` | The `Scenario::run_in` family and `run_headless`. | `player/run.rs` |
 | `player::catch` | Keeps the app's panics so they fail the step. | `player/catch.rs` |
+| `window_change` | Resizes and rescales the primary window and sends the platform's messages. | `window_change.rs` |
 | `targets` | `Target` and how it resolves to one entity or position. | `targets.rs`, `targets/` |
 | `targets::actionable` | Playwright-style auto-waiting: is a target ready for the pointer. | `targets/actionable.rs` |
 | `probe` | `Probe`: generic helpers over the `World`. | `probe.rs` |

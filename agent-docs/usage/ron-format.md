@@ -30,8 +30,8 @@ the same way later in version 3: a `Named(..)` or `File(..)` setup, a view
 given by name (`view: "top_down"`) and a `Custom(resolver: .., argument: ..)`
 target are refused with a load error saying to write `App(..)`. The script's
 `action_timeout` and the `Timeout(..)` and `Force(..)` steps came later in
-version 3 and only add forms, as do `Group(..)`, `Capture(..)` (below) and the
-`App(..)` step. Any other older file
+version 3 and only add forms, as do `Group(..)`, `Capture(..)` (below), the
+`App(..)` step and the `Resize(..)` and `Rescale(..)` steps. Any other older file
 is also a newer one.
 
 ```ron
@@ -50,6 +50,8 @@ is also a newer one.
         MoveTo(Within(Name("second row"), Role(role: Button, label: "Delete"))),
         MoveTo(Nth(1, Text("Delete"))),
         ScrollIntoView(Text("Row 40")),             // scroll the list to it
+        Resize(width: 400, height: 600),           // a new window size
+        Rescale(2.0),                              // a display with another scale
         Timeout(120, MoveTo(Text("Loaded"))),     // wait longer for this one
         Force(Click(Left)),                        // click without the checks
         DoubleClick(Left),                         // two clicks, counted as double

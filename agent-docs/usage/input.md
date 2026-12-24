@@ -46,6 +46,32 @@ steps: [
 
 It only adds a form to format version 3, so every older file still loads.
 
+## Resizing and rescaling the window
+
+`Step::resize(400, 600)` (`Resize(width: 400, height: 600)`) gives the primary
+window a new size in logical pixels, and `Step::rescale(2.0)` (`Rescale(2.0)`)
+a new scale factor, keeping the logical size, as a move to another display
+does. Each takes one frame and sends the app `WindowResized` and
+`WindowScaleFactorChanged` as a platform would. A rescale changes the physical
+size, so it sends both. The script's pointer keeps its logical position, and in
+the gallery the real pointer is not moved.
+
+```ron
+steps: [
+    Resize(width: 400, height: 600),
+    Rescale(2.0),
+    Click(Left),
+],
+```
+
+The values follow the rules of `window_size` and `scale_factor`: a width and
+height above zero, and a finite scale factor above zero, or the script does not
+load. A `Screen(..)` position after a resize is in the new window.
+
+It works headless and in the gallery. In a real window the platform also
+reports the change, so the app may get a message twice, and a window manager
+may refuse the size. The [recorder](recording.md) refuses the scenario.
+
 ## Double clicks and press times
 
 `Step::double_click()` (`DoubleClick(Left)` in a file) clicks twice where the

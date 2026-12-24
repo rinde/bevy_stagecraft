@@ -216,6 +216,11 @@ cursor position. The camera that would have been the default UI camera is
 marked `IsDefaultUiCamera`, since Bevy never picks a camera that renders to an
 image. Do not add the player or the overlay plugin yourself.
 
+A scenario with a [`Resize` or `Rescale`](input.md#resizing-and-rescaling-the-window)
+step is not recorded or checked: its outcome is `ScenarioError::ResizesWindow`,
+since the recorder draws into one picture of a fixed size. Such a step also fails
+in a `run_in` on a `RecorderPlugins` app.
+
 It needs a GPU, or lavapipe without one: `WGPU_BACKEND=vulkan` after
 `sudo apt-get install -y mesa-vulkan-drivers libvulkan1`. `just test-gpu` runs
 the recorder's tests on the backend wgpu picks, and `just test-gpu-headless`

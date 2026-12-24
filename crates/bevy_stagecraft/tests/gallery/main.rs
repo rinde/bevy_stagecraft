@@ -8,6 +8,8 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../responsive/mod.rs"]
+mod responsive;
 
 mod clock;
 mod filter_tags;
@@ -20,6 +22,7 @@ mod pick;
 mod playback;
 mod reasons;
 mod recording;
+mod resize;
 mod run_all;
 mod run_listed;
 mod speeds;

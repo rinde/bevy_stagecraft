@@ -529,6 +529,12 @@ fn has_screenshot(scenario: &Scenario) -> bool {
         || scenario.expects().iter().any(Check::has_screenshot)
 }
 
+fn changes_the_window(scenario: &Scenario) -> bool {
+    flatten(scenario.script())
+        .iter()
+        .any(|flat| matches!(flat.step, Step::Resize { .. } | Step::Rescale(_)))
+}
+
 /// Why each scenario may not use its baselines: others in the run would overwrite them.
 fn shared_names(planned: &[Planned<'_>]) -> Vec<Option<String>> {
     let mut groups: BTreeMap<(&str, PathBuf), Vec<&str>> = BTreeMap::new();
@@ -734,6 +740,12 @@ impl Recorder {
         }
         if variant.skips(written) {
             return (RecordingOutcome::Skipped, None);
+        }
+        if changes_the_window(written) {
+            return (
+                RecordingOutcome::Errored(ScenarioError::ResizesWindow),
+                None,
+            );
         }
         let refused = variant.problem(written).map(|problem| problem.to_string());
         match self.play(&planned.scenario, refused, shared_name, capture) {

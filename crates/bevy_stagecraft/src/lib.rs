@@ -43,6 +43,7 @@ mod tooling;
 pub mod trace;
 mod type_lookup;
 pub mod variant;
+mod window_change;
 pub mod wording;
 
 pub use annotation::{Disabled, TAGS_ENV, TagFilter};
