@@ -48,7 +48,26 @@ It only adds a form to format version 3, so every older file still loads.
 
 ## Double clicks and press times
 
-They follow the script, not the machine, in all three runners. At
+`Step::double_click()` (`DoubleClick(Left)` in a file) clicks twice where the
+pointer is, a frame apart, so the app gets a `PointerClick` with `count` 1 and
+then 2. As for a person, a click shortly before it counts too, so the counts
+then carry on from that one. `Step::long_press(target, frames)`
+(`LongPress(target: Text("Row 3"), frames: 40)`) is the long form of
+`TouchTap`: finger 0 goes down on the target, stays `frames` frames and lifts,
+so `PointerClick::duration` is that long. It takes one frame more than
+`frames`. Both wait for their target as `Click` and `TouchTap` do, and
+`Timeout(..)` and `Force(..)` wrap them. The session recorder writes separate
+clicks and touch steps, which replay the same.
+
+```ron
+steps: [
+    MoveTo(Text("Row 3")),
+    DoubleClick(Left),
+    LongPress(target: Text("Row 3"), frames: 40),
+],
+```
+
+Click counts and press times follow the script, not the machine, in all three runners. At
 Bevy's 500 ms `multi_click_interval`, a press up to 30 frames after the last
 click makes a double click, and `PointerClick::duration` counts 1/60 s per
 frame, less about 8 ms. A gap of exactly 30 frames can still come out as two
@@ -139,8 +158,8 @@ for the primary window (logical positions), so `Touches` works, and a
 touch pointer, which exists from the finger going down until it lifts. The
 cursor and `Hovered` never move. `finger` is 0 unless a step says, and is left
 out of a file when it is 0. In Rust, `Step::touch_down_with`, `touch_move_with`,
-`touch_up_with` and `touch_cancel_with` take the finger; `TouchTap` and
-`TouchDrag` always use finger 0.
+`touch_up_with` and `touch_cancel_with` take the finger; `TouchTap`,
+`LongPress` and `TouchDrag` always use finger 0.
 
 The steps are `TouchDown`, `TouchMove`, `TouchUp`, `TouchCancel` (the system
 takes the finger away: no click, `Pointer<Out>` only, see below), `TouchTap`

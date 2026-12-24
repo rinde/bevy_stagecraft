@@ -56,7 +56,7 @@ check only your app can make is a variant of its own `AppCheck` enum.
 Scripts need no `Wait` that guesses how long the UI takes to settle. As
 Playwright's auto-waiting does, a step that acts on a target that names a
 widget (`MoveTo`, `Glide`, `Drag`, the touch steps that put a finger on a
-target, and a `Click` or `Press` right after a move to a widget) first waits,
+target, and a `Click`, `DoubleClick` or `Press` right after a move to a widget) first waits,
 one frame at a time, until the target exists, is visible, is stable, is
 enabled (for a step that presses) and receives the pointer. The five
 conditions, in order, are in
@@ -87,9 +87,9 @@ node, fails at once: waiting would not fix the script. Positions (`Screen`,
 wait. `step.forced()` (`Force(Click(Left))`, Playwright's `force`) acts at
 once, with none of these checks and no hover check after it, for a script that
 means to click a disabled or covered widget. `Timeout(..)` and `Force(..)`
-wrap one `MoveTo`, `ScrollIntoView`, `Glide`, `Drag`, `Click` or `Press`, a
-`Type` that has an `into`, or a `TouchDown`, `TouchMove`, `TouchTap` or `TouchDrag`; around
-anything else the scenario is refused.
+wrap one `MoveTo`, `ScrollIntoView`, `Glide`, `Drag`, `Click`, `DoubleClick` or `Press`, a
+`Type` that has an `into`, or a `TouchDown`, `TouchMove`, `TouchTap`, `LongPress` or
+`TouchDrag`; around anything else the scenario is refused.
 
 A file with a mistake in the script's shape is refused when it loads, and a
 scenario built in Rust with the same mistake fails when it starts, as a setup

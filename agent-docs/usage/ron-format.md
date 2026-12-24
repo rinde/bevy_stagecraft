@@ -52,6 +52,8 @@ is also a newer one.
         ScrollIntoView(Text("Row 40")),             // scroll the list to it
         Timeout(120, MoveTo(Text("Loaded"))),     // wait longer for this one
         Force(Click(Left)),                        // click without the checks
+        DoubleClick(Left),                         // two clicks, counted as double
+        LongPress(target: Text("Row 3"), frames: 40), // hold a finger, then lift
         MoveBurst([(200.0, 305.0), (200.0, 310.0)]), // two moves in one frame
         Group(name: "open the menu", steps: [      // named, nestable
             Click(Left),

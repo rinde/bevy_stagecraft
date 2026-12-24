@@ -706,7 +706,7 @@ fn check_wrapper(step: &Step, used_by: &str) -> Result<(), LoadError> {
     Err(LoadError::Invalid {
         used_by: used_by.to_owned(),
         message: format!(
-            "`Timeout(..)` and `Force(..)` wrap one MoveTo, ScrollIntoView, Glide, Drag, Click, Press, Type with an `into`, or TouchDown, TouchMove, TouchTap or TouchDrag, not {inner:?}; \
+            "`Timeout(..)` and `Force(..)` wrap one MoveTo, ScrollIntoView, Glide, Drag, Click, DoubleClick, Press, Type with an `into`, or TouchDown, TouchMove, TouchTap, LongPress or TouchDrag, not {inner:?}; \
              a check waits with `Check(Within(frames, ..))`"
         ),
     })
