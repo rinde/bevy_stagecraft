@@ -49,10 +49,10 @@ types (see [The app's own setups, views and targets](extension-points.md#the-app
 - `AppView::current` names the view, the script's `view: App(..)`.
 - `AppTarget::at` is offered every click that hit no widget it can name
   (rails turns ground clicks into lattice points); the rest stay
-  `screen(..)`. Only a click on a widget with a role or on a text is named; a
+  `screen(..)`. Only a click on a widget with a role or on a text is named. A
   click on a slider or a text field that holds text, where the position
-  matters, or on a bare panel keeps its position. Drags and touches follow the
-  same rule.
+  matters, is always `screen(..)`: `AppTarget::at` is not asked. Drags and
+  touches follow the same rule.
 
 and through `SessionHooks`:
 

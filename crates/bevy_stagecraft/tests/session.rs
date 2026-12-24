@@ -22,7 +22,7 @@ use bevy::{
     text::EditableText,
     time::TimeUpdateStrategy,
     ui::{ComputedNode, ScrollPosition, UiGlobalTransform, px},
-    ui_widgets::{Activate, Button, ScrollArea, TextInput},
+    ui_widgets::{Activate, Button, ScrollArea, Slider, TextInput},
     window::ExitSystems,
 };
 use bevy_stagecraft::{
@@ -803,6 +803,43 @@ fn the_apps_own_target_is_offered_clicks_that_hit_no_label() {
         "{:?}",
         saved.script.steps
     );
+}
+
+#[test]
+fn a_click_on_a_slider_or_a_filled_field_is_not_offered_to_the_apps_target() {
+    let dir = dir("session-positional");
+    let mut app = app(&dir);
+    app.insert_resource(Lattice);
+    let at = |left: f32, top: f32| Node {
+        position_type: PositionType::Absolute,
+        left: px(left),
+        top: px(top),
+        width: px(200),
+        height: px(40),
+        ..Node::default()
+    };
+    app.world_mut().spawn((Slider::default(), at(100.0, 250.0)));
+    app.world_mut().spawn((
+        Slider::default(),
+        at(100.0, 300.0),
+        children![Text::new("Volume")],
+    ));
+    app.world_mut()
+        .spawn((TextInput, EditableText::new("filled"), at(100.0, 350.0)));
+    for _ in 0..2 {
+        app.update();
+    }
+    for (name, position) in [
+        ("slider", Vec2::new(263.0, 270.0)),
+        ("slider-label", Vec2::new(110.0, 310.0)),
+        ("field", Vec2::new(263.0, 370.0)),
+    ] {
+        assert_eq!(
+            recorded_target(&mut app, name, position),
+            Target::screen(position),
+            "{name}"
+        );
+    }
 }
 
 #[derive(Component, Reflect, Debug, Default)]
