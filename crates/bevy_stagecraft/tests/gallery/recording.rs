@@ -171,6 +171,56 @@ fn export_leaves_an_entry_loaded_from_a_subfolder_of_the_export_directory() {
     assert!(!dir.join("recording.ron").exists());
 }
 
+#[test]
+fn export_finds_the_file_that_holds_the_scenario_past_a_gap() {
+    let dir = dir("gallery-export-gap");
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let mut app = app_with(
+        GalleryPlugin::new(gallery())
+            .with_reset(reset_app)
+            .with_export_dir(&dir),
+    );
+    ask(&mut app, GalleryAction::Select(0));
+    ask(&mut app, GalleryAction::Export);
+    for name in ["add_2-2.ron", "add_2-10.ron"] {
+        std::fs::copy(dir.join("add_2.ron"), dir.join(name)).expect("copied");
+    }
+    std::fs::remove_file(dir.join("add_2.ron")).expect("removed");
+    let before = files(&dir);
+
+    ask(&mut app, GalleryAction::Export);
+    assert_eq!(files(&dir), before);
+    assert!(status(&app).contains("add_2-2.ron"), "{}", status(&app));
+}
+
+#[test]
+fn export_writes_the_last_good_version_of_a_file_that_no_longer_loads() {
+    let dir = scenario_dir("export-broken");
+    let text = Scenario::new("Recording")
+        .steps([Step::wait(1)])
+        .to_ron()
+        .expect("a scenario exports");
+    std::fs::write(dir.join("recording.ron"), &text).expect("written");
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().directory("Files", &dir, &Registry::default()))
+            .with_reset(reset_app)
+            .with_export_dir(&dir),
+    );
+    std::fs::write(dir.join("recording.ron"), "(broken").expect("written");
+    let_the_gallery_look(&mut app);
+
+    ask(&mut app, GalleryAction::Select(0));
+    ask(&mut app, GalleryAction::Export);
+    assert!(status(&app).contains("recording-2.ron"), "{}", status(&app));
+    assert_eq!(
+        files(&dir),
+        [
+            ("recording-2.ron".to_owned(), text),
+            ("recording.ron".to_owned(), "(broken".to_owned()),
+        ]
+    );
+}
+
 fn status(app: &App) -> String {
     app.world().resource::<GalleryState>().status().to_owned()
 }

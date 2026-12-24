@@ -182,6 +182,7 @@ fn export(world: &World, state: &mut GalleryState) {
     };
     if let Some(source) = entry.source()
         && !entry.is_edited()
+        && entry.error().is_none()
         && is_below(source, &state.export_dir)
     {
         state.status = format!("Nothing to export: loaded from {}", source.display());
@@ -222,25 +223,54 @@ enum Exported {
     AlreadyThere(PathBuf),
 }
 
-/// Takes the first of `{stem}.ron`, `{stem}-2.ron`, ... that is free or holds `ron`.
+/// Writes nothing if `{stem}.ron`, `{stem}-2.ron`, ... holds `ron`, else takes the first free one.
 fn write_without_replacing(dir: &Path, stem: &str, ron: &str) -> io::Result<Exported> {
     fs::create_dir_all(dir)?;
+    if let Some(path) = holding(dir, stem, ron)? {
+        return Ok(Exported::AlreadyThere(path));
+    }
     for number in 1..=u32::MAX {
-        let path = dir.join(format!("{}.ron", save::numbered_stem(stem, number)));
+        let path = dir.join(export_file_name(stem, number));
         match fs::File::create_new(&path) {
             Ok(mut file) => {
                 file.write_all(ron.as_bytes())?;
                 return Ok(Exported::Written(path));
             }
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                if fs::read(&path).is_ok_and(|held| held == ron.as_bytes()) {
-                    return Ok(Exported::AlreadyThere(path));
-                }
-            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
     }
     Err(io::Error::other("every file name is taken"))
+}
+
+fn export_file_name(stem: &str, number: u32) -> String {
+    format!("{}.ron", save::numbered_stem(stem, number))
+}
+
+fn export_number(file_name: &str, stem: &str) -> Option<u32> {
+    let rest = file_name.strip_suffix(".ron")?.strip_prefix(stem)?;
+    let number = if rest.is_empty() {
+        1
+    } else {
+        rest.strip_prefix('-')?.parse().ok()?
+    };
+    (file_name == export_file_name(stem, number)).then_some(number)
+}
+
+/// Looks past gaps in the numbering, which a deleted file leaves.
+fn holding(dir: &Path, stem: &str, ron: &str) -> io::Result<Option<PathBuf>> {
+    let mut exports = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let name = entry?.file_name();
+        if let Some(number) = name.to_str().and_then(|name| export_number(name, stem)) {
+            exports.push((number, dir.join(name)));
+        }
+    }
+    exports.sort();
+    Ok(exports
+        .into_iter()
+        .map(|(_, path)| path)
+        .find(|path| fs::read(path).is_ok_and(|held| held == ron.as_bytes())))
 }
 
 /// Does nothing but say so while a script plays: the world differs every frame.

@@ -171,8 +171,9 @@ scenario's setup. See
 **Export RON** writes the selected scenario into the export directory (`with_export_dir`)
 under its name, and never replaces a file: a taken name becomes `{name}-2.ron`, and so on.
 The status line shows the file. Nothing is written when one of those files already holds
-exactly this scenario, or when the entry was loaded from the export directory or a
-subfolder of it and **Pick** has added no check to it since.
+exactly this scenario, even past a gap in the numbers. Nor is it when the entry was loaded
+from the export directory or a subfolder of it, its file still loads and **Pick** has added
+no check to it since.
 
 ## Editing scenario files while the gallery runs
 
