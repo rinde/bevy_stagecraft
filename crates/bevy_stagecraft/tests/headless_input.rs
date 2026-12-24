@@ -557,6 +557,43 @@ fn a_move_queued_right_after_forgetting_the_cursor_is_hovered() {
 }
 
 #[test]
+fn a_click_queued_right_before_forgetting_the_cursor_reaches_what_is_there() {
+    let mut app = ui_app();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.click(MouseButton::Left);
+    input.forget_cursor();
+    input.click(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Activations>().0, 1);
+    assert_eq!(window_cursor(&mut app), None);
+    assert_eq!(mouse_location(&mut app), None);
+}
+
+#[test]
+fn a_release_queued_after_forgetting_a_cursor_with_input_before_it_clicks_nothing() {
+    let mut app = ui_app();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.tap_key(KeyCode::KeyA);
+    input.forget_cursor();
+    input.release_button(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Activations>().0, 0);
+    assert!(app.world().resource::<SyntheticInput>().is_empty());
+}
+
+#[test]
 fn events_queued_before_forgetting_the_cursor_keep_its_position() {
     let mut app = ui_app();
     app.init_resource::<PointerPositions>().add_systems(

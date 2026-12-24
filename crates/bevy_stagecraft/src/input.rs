@@ -75,7 +75,6 @@ pub struct SyntheticInput {
     queue: VecDeque<Option<SyntheticEvent>>,
     target: Option<NormalizedRenderTarget>,
     cursor: Option<Vec2>,
-    cursor_forgotten: bool,
     /// A release queued before the forget must not be held.
     forgot_this_update: bool,
     /// As of the last event queued, which is ahead of `ButtonInput`.
@@ -192,15 +191,14 @@ impl SyntheticInput {
     }
 
     /// The next update clears the window's cursor position and takes the mouse
-    /// pointer off whatever it was over. With events already queued, they still
-    /// happen at the old position and only the update after clears the window's
-    /// cursor position; a queued move also delays the pointer until then. A
-    /// button released later, with no move in between, sends `PointerCancel` to
-    /// what it pressed, unless that was dragged or is under the pointer again. One
-    /// queued before the pointer is off it waits for that, as does what follows.
+    /// pointer off whatever it was over. With events already queued, that update
+    /// sends them at the old position and only the one after does this, then
+    /// sends what was queued after the call. A button released later, with no
+    /// move in between, sends `PointerCancel` to what it pressed, unless that was
+    /// dragged or is under the pointer again. One queued before the pointer is off
+    /// it waits for that, as does what follows.
     pub fn forget_cursor(&mut self) {
         self.queue.push_back(None);
-        self.cursor_forgotten = true;
     }
 
     #[must_use]
@@ -214,8 +212,6 @@ impl SyntheticInput {
                 return queued;
             }
             self.cursor = None;
-            // A move sent just before put the pointer back on a widget.
-            self.cursor_forgotten = true;
             self.forgot_this_update = true;
         }
         None
@@ -572,19 +568,15 @@ fn forget_mouse_pointer(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
     input.forgot_this_update = false;
-    if !input.cursor_forgotten {
+    // Events queued before the forget still need the pointer where it is.
+    if !matches!(input.queue.front(), Some(None)) {
         return;
     }
-    input.cursor_forgotten = false;
     if let Some(mut captures) = captures {
         captures.release(PointerId::Mouse);
     }
-    // Events queued before forgetting still read the window's cursor.
-    let events_first = matches!(input.queue.front(), Some(Some(_))) && input.queue.contains(&None);
-    if !events_first {
-        for mut window in &mut windows {
-            window.set_cursor_position(None);
-        }
+    for mut window in &mut windows {
+        window.set_cursor_position(None);
     }
     for (id, mut pointer) in &mut pointers {
         if *id == PointerId::Mouse {
@@ -705,11 +697,28 @@ fn window_target(window: Entity) -> Option<NormalizedRenderTarget> {
         .map(NormalizedRenderTarget::Window)
 }
 
+#[derive(SystemParam)]
+struct CursorWriters<'w> {
+    moved: MessageWriter<'w, CursorMoved>,
+    motion: MessageWriter<'w, MouseMotion>,
+}
+
+impl CursorWriters<'_> {
+    fn write(&mut self, entity: Entity, window: &mut Window, position: Vec2, delta: Vec2) {
+        window.set_cursor_position(Some(position));
+        self.moved.write(CursorMoved {
+            window: entity,
+            position,
+            delta: Some(delta),
+        });
+        self.motion.write(MouseMotion { delta });
+    }
+}
+
 fn drain_synthetic_input(
     mut input: ResMut<SyntheticInput>,
     mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
-    mut cursor_moved: MessageWriter<CursorMoved>,
-    mut mouse_motion: MessageWriter<MouseMotion>,
+    mut cursor_writers: CursorWriters,
     mut mouse_buttons: MessageWriter<MouseButtonInput>,
     mut wheel: MessageWriter<MouseWheel>,
     mut keys: MessageWriter<KeyboardInput>,
@@ -746,14 +755,7 @@ fn drain_synthetic_input(
             SyntheticEvent::MoveCursor(position) => {
                 let delta = position - input.cursor.unwrap_or_default();
                 input.cursor = Some(position);
-                input.cursor_forgotten = false;
-                window.set_cursor_position(Some(position));
-                cursor_moved.write(CursorMoved {
-                    window: window_entity,
-                    position,
-                    delta: Some(delta),
-                });
-                mouse_motion.write(MouseMotion { delta });
+                cursor_writers.write(window_entity, &mut window, position, delta);
                 pointer_inputs.write(PointerInput::new(
                     PointerId::Mouse,
                     location(position),
@@ -819,6 +821,10 @@ fn drain_synthetic_input(
                     location(position),
                 ));
             }
+        }
+        // The next update forgets, after picking has seen what was just sent.
+        if matches!(input.queue.front(), Some(None)) {
+            break;
         }
     }
 }
