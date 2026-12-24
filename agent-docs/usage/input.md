@@ -53,7 +53,8 @@ window a new size in logical pixels, and `Step::rescale(2.0)` (`Rescale(2.0)`)
 a new scale factor, keeping the logical size, as a move to another display
 does. Each takes one frame and sends the app `WindowResized` and
 `WindowScaleFactorChanged` as a platform would. A rescale changes the physical
-size, so it sends both. The pointer keeps its logical position.
+size, so it sends both. The script's pointer keeps its logical position, and in
+the gallery the real pointer is not moved.
 
 ```ron
 steps: [

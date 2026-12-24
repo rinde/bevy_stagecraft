@@ -86,3 +86,45 @@ fn the_gallery_puts_its_window_back_after_a_run_that_resized_it() {
     assert_eq!(window_of(&mut app), before);
     assert_eq!(direction(&mut app), FlexDirection::Row, "the app was told");
 }
+
+fn physical_cursor(app: &mut App) -> Option<Vec2> {
+    let entity = primary(app);
+    let window = app.world().get::<Window>(entity).expect("window");
+    window.physical_cursor_position()
+}
+
+/// What winit does when the person moves the pointer over the window.
+fn put_real_cursor(app: &mut App, at: Vec2) {
+    let entity = primary(app);
+    let mut window = app.world_mut().get_mut::<Window>(entity).expect("window");
+    window.set_physical_cursor_position(Some(at.as_dvec2()));
+}
+
+#[test]
+fn a_run_that_rescales_and_the_next_pick_leave_the_real_pointer_where_it_is() {
+    let mut app = app();
+    let at = Vec2::new(300.0, 300.0);
+    put_real_cursor(&mut app, at);
+
+    play(&mut app, 0);
+    app.update();
+    let after_the_run = physical_cursor(&mut app);
+    play(&mut app, 1);
+
+    assert_eq!(app.world().resource::<Clicked>().0, ["Second"]);
+    assert_eq!(after_the_run, Some(at));
+    assert_eq!(physical_cursor(&mut app), Some(at), "after the next pick");
+}
+
+#[test]
+fn a_pick_after_taking_over_a_rescaled_app_leaves_the_real_pointer_where_it_is() {
+    let mut app = app();
+    let at = Vec2::new(300.0, 300.0);
+    play(&mut app, 0);
+    ask(&mut app, GalleryAction::TakeOver);
+    put_real_cursor(&mut app, at);
+
+    play(&mut app, 1);
+
+    assert_eq!(physical_cursor(&mut app), Some(at));
+}

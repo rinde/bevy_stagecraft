@@ -12,7 +12,11 @@ use bevy::{
     window::{PrimaryWindow, Window, WindowEvent, WindowResized, WindowScaleFactorChanged},
 };
 
-use crate::script::{check_scale_factor, check_window_size};
+use crate::{
+    headless::ExternallyDriven,
+    input::SyntheticInput,
+    script::{check_scale_factor, check_window_size},
+};
 
 #[cfg(feature = "record")]
 pub(crate) const UNRECORDABLE: &str = "the recorder cannot record a scenario with `Resize` or \
@@ -55,9 +59,26 @@ impl WindowChange {
             Self::Rescale(scale_factor) => {
                 check_scale_factor(scale_factor)?;
                 set_window(world, window, size, Some(scale_factor));
+                keep_pointer(world, window);
             }
         }
         Ok(())
+    }
+}
+
+/// The window keeps the cursor in physical pixels and the script's pointer is logical. The
+/// gallery shows that pointer itself, and here would move the person's.
+fn keep_pointer(world: &mut World, window: Entity) {
+    if world.contains_resource::<ExternallyDriven>() {
+        return;
+    }
+    let cursor = world
+        .get_resource::<SyntheticInput>()
+        .and_then(SyntheticInput::cursor);
+    if let Some(mut window) = world.get_mut::<Window>(window)
+        && cursor.is_some()
+    {
+        window.set_cursor_position(cursor);
     }
 }
 
@@ -71,7 +92,6 @@ pub(crate) fn set_window(
     let Some(mut window) = world.get_mut::<Window>(entity) else {
         return;
     };
-    let cursor = window.cursor_position();
     let resolution = &window.resolution;
     let (old_scale, old_physical) = (resolution.scale_factor(), resolution.physical_size());
     let new_scale = scale_override.unwrap_or_else(|| resolution.base_scale_factor());
@@ -85,10 +105,6 @@ pub(crate) fn set_window(
         window
             .resolution
             .set_physical_resolution(physical.x, physical.y);
-    }
-    // The window keeps the cursor in physical pixels, and the pointer is logical.
-    if rescaled && cursor.is_some() {
-        window.set_cursor_position(cursor);
     }
     let (width, height) = (window.width(), window.height());
     if rescaled {
