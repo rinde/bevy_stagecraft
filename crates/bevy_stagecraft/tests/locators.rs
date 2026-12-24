@@ -382,6 +382,19 @@ fn not_exists_over_a_target_that_matches_nothing_still_holds() {
 }
 
 #[test]
+fn nth_inside_within_counts_only_below_the_outer_match() {
+    let scenario = Scenario::new("narrowed")
+        .setup(spawn)
+        .steps(click(Target::within(
+            Target::name("second row"),
+            Target::nth(0, Target::text("Delete")),
+        )));
+    let (report, clicks) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(clicks.deleted, ["Pears"]);
+}
+
+#[test]
 fn a_target_that_matches_nothing_suggests_close_matches() {
     let misses = [
         (
@@ -404,6 +417,21 @@ fn a_target_that_matches_nothing_suggests_close_matches() {
         (
             Target::within(Target::name("first row"), Target::text("Pears")),
             "Text(\"Pears\") matches 1 widget, but none below Name(\"first row\")",
+        ),
+        (
+            Target::within(
+                Target::name("first row"),
+                Target::nth(0, Target::text("Pears")),
+            ),
+            "Text(\"Pears\") matches 1 widget, but none below Name(\"first row\")",
+        ),
+        (
+            Target::within(
+                Target::name("first row"),
+                Target::nth(1, Target::text("Delete")),
+            ),
+            "Nth(1, Text(\"Delete\")) counts from 0, but only 1 widget match Text(\"Delete\") \
+             below Name(\"first row\")",
         ),
         (
             Target::within(Target::name("first row"), Target::text("Pasue")),

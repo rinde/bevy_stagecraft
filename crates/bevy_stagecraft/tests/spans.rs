@@ -120,6 +120,13 @@ fn a_whole_text_wins_over_a_first_part() {
                 Target::within(Target::name("split"), Target::text("Score: ")),
                 TextMatch::exact("Score: 42"),
             ),
+            Check::text_of(
+                Target::within(
+                    Target::name("split"),
+                    Target::nth(0, Target::text("Score: ")),
+                ),
+                TextMatch::exact("Score: 42"),
+            ),
         ],
     );
 }

@@ -68,7 +68,7 @@ pub enum Target {
     },
     Within(Box<Self>, Box<Self>),
     /// Counts from 0 in document order (depth first, roots by `Entity`), not layout or
-    /// `UiStack` order.
+    /// `UiStack` order. Inside [`Self::Within`], counts only the matches below the outer one.
     Nth(usize, Box<Self>),
 }
 
