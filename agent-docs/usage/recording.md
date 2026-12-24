@@ -22,7 +22,9 @@ them if you want the glyphs. The app's own targets read as their RON
 (`Station("Alpha")`); add describers to `TargetDescriptions` to word them
 otherwise, also inside `Within` and `Nth`. The step titles in `index.html` and
 `trace.html` use them too, as do the looked-up targets in `trace.html` and the
-gallery's Trace tab.
+gallery's Trace tab. So does the step named in a failure line
+(`ScenarioReport::failures`), as shown by the RON runner, a recording's
+`index.html` and `report.json`, and the gallery's run-all.
 
 The overlay draws through Bevy's default UI camera, which is never a camera
 that renders to an image. If your cameras have custom targets, set the
