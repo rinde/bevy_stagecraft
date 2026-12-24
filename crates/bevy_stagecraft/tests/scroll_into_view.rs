@@ -63,6 +63,11 @@ fn spawn_rows(world: &mut World, list: Entity, rows: u32) {
     }
 }
 
+fn sway(mut list: Single<&mut Node, With<List>>, mut right: Local<bool>) {
+    *right = !*right;
+    list.left = px(i32::from(*right));
+}
+
 fn root(world: &mut World) {
     world.init_resource::<Clicked>();
     world.spawn(Camera2d);
@@ -265,6 +270,22 @@ fn content_that_shifts_after_the_first_scroll_is_scrolled_to_again() {
     let report = scenario.run_in(&mut app);
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(clicked(&app), ["Row 40"]);
+}
+
+#[test]
+fn a_row_of_a_list_that_keeps_moving_is_not_scrolled_to() {
+    let scenario = Scenario::new("moving")
+        .setup(a_list)
+        .step(Step::scroll_into_view(Target::text("Row 40")).with_timeout(SHORT_TIMEOUT));
+    let mut app = scenario.headless_app();
+    app.add_systems(Update, sway);
+    let report = scenario.run_in(&mut app);
+    assert_eq!(
+        failure(&report, 0),
+        "Text(\"Row 40\") is not stable: it moved or changed size during the last frame \
+         (still after 5 frames)"
+    );
+    assert!(offset::<List>(&mut app).abs() < f32::EPSILON);
 }
 
 #[test]

@@ -373,24 +373,32 @@ fn the_pick_outline_follows_a_widget_under_another_cameras_viewport() {
 
 #[test]
 fn a_widget_outside_its_cameras_viewport_is_not_clicked() {
-    let scenario = Scenario::new("cut off").setup(spawn_go).steps(click_go());
-    let mut app = set_up(scenario.headless_app(), 1.0, None);
-    app.add_systems(PostUpdate, |mut cameras: Query<&mut Camera>| {
-        for mut camera in &mut cameras {
-            camera.viewport = Some(Viewport {
-                physical_size: UVec2::new(120, 120),
-                ..Viewport::default()
-            });
-        }
-    });
+    for window_scale in [1.0, 2.0] {
+        let scenario = Scenario::new("cut off")
+            .scale_factor(window_scale)
+            .setup(spawn_go)
+            .steps(click_go());
+        let mut app = set_up(scenario.headless_app(), 1.0, None);
+        app.add_systems(
+            PostUpdate,
+            move |window: Single<&Window, With<PrimaryWindow>>, mut cameras: Query<&mut Camera>| {
+                for mut camera in &mut cameras {
+                    camera.viewport = Some(Viewport {
+                        physical_size: (Vec2::splat(120.0) * window.scale_factor()).as_uvec2(),
+                        ..Viewport::default()
+                    });
+                }
+            },
+        );
 
-    let report = scenario.run_in(&mut app);
+        let report = scenario.run_in(&mut app);
 
-    let failures = format!("{:?}", report.failures());
-    assert!(
-        failures.contains("outside its camera's viewport"),
-        "{failures}"
-    );
+        let failures = format!("{:?}", report.failures());
+        assert!(
+            failures.contains("outside its camera's viewport"),
+            "window scale {window_scale}: {failures}"
+        );
+    }
 }
 
 #[test]

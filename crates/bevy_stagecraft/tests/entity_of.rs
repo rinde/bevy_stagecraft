@@ -9,7 +9,7 @@
 
 mod common;
 
-use bevy::{prelude::*, ui_widgets::Button};
+use bevy::{prelude::*, ui::UiTransform, ui_widgets::Button};
 use bevy_stagecraft::{NotUnderTest, Target, WidgetRole, entity_of, resolve};
 use common::headless_app;
 
@@ -33,6 +33,16 @@ fn a_component_locator_finds_a_bare_entity_without_a_node() {
     );
     let message =
         resolve(world, &Target::component::<SharedSelection>()).expect_err("a pixel needs a Node");
+    assert!(message.ends_with("which is not a UI node"), "{message}");
+}
+
+#[test]
+fn a_ui_transform_alone_does_not_make_an_entity_a_ui_node() {
+    let mut app = headless_app();
+    app.world_mut()
+        .spawn((Name::new("selection"), UiTransform::default()));
+    let message =
+        resolve(app.world(), &Target::name("selection")).expect_err("a pixel needs a Node");
     assert!(message.ends_with("which is not a UI node"), "{message}");
 }
 
