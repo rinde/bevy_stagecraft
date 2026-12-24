@@ -5,7 +5,8 @@ use bevy::{
     ui::{ComputedNode, OverflowAxis, UiGlobalTransform},
 };
 use bevy_stagecraft::{
-    Gallery, GalleryAction, GalleryPlugin, GalleryState, Scenario, Step, player::ScenarioReport,
+    Gallery, GalleryAction, GalleryPlugin, GalleryState, GalleryTab, Scenario, Step,
+    player::ScenarioReport,
 };
 
 const STEPS: usize = 40;
@@ -147,6 +148,42 @@ fn a_list_of_steps_scrolled_by_hand_stays_until_the_scenario_starts_again() {
     assert!(steps_scroll(&mut app) < 1.0, "a new run starts at the top");
     play_to_step(&mut app, 30);
     assert!(in_view(&mut app, &step(30)));
+}
+
+#[test]
+fn the_trace_tab_opens_at_its_top_and_the_list_of_steps_keeps_its_place() {
+    let mut app = app_of([long("long")]);
+    ask(&mut app, GalleryAction::Select(0));
+    play_to_step(&mut app, 30);
+    ask(&mut app, GalleryAction::TogglePlay);
+    settle(&mut app);
+    let followed_to = steps_scroll(&mut app);
+    assert!(followed_to > 0.0);
+
+    ask(&mut app, GalleryAction::ShowTab(GalleryTab::Trace));
+    settle(&mut app);
+    assert!(steps_scroll(&mut app) < 1.0);
+
+    ask(&mut app, GalleryAction::ShowTab(GalleryTab::Scenario));
+    settle(&mut app);
+    assert!((steps_scroll(&mut app) - followed_to).abs() < 1.0);
+    assert!(in_view(&mut app, &step(30)));
+}
+
+#[test]
+fn a_place_scrolled_to_by_hand_is_kept_across_the_trace_tab() {
+    let mut app = app_of([long("long")]);
+    ask(&mut app, GalleryAction::Select(0));
+    play_to_step(&mut app, 30);
+    ask(&mut app, GalleryAction::TogglePlay);
+    wheel_over_steps(&mut app, 3.0);
+    let left_at = steps_scroll(&mut app);
+    ask(&mut app, GalleryAction::ShowTab(GalleryTab::Trace));
+    settle(&mut app);
+    wheel_over_steps(&mut app, -3.0);
+    ask(&mut app, GalleryAction::ShowTab(GalleryTab::Scenario));
+    settle(&mut app);
+    assert!((steps_scroll(&mut app) - left_at).abs() < 1.0);
 }
 
 #[test]

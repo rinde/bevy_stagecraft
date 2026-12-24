@@ -67,6 +67,13 @@ fn reveal(panel: Laid<'_>, position: &ScrollPosition, first: Laid<'_>, last: Lai
         .clamp(0.0, end)
 }
 
+#[derive(Debug, Default)]
+pub(in crate::gallery) struct Followed {
+    run: u32,
+    /// Where the list of steps was, while the panel shows something else.
+    left_at: Option<f32>,
+}
+
 pub(in crate::gallery) fn follow_steps(
     state: Res<GalleryState>,
     report: Res<ScenarioReport>,
@@ -76,8 +83,22 @@ pub(in crate::gallery) fn follow_steps(
     buttons: Query<Laid<'static>, Without<Details>>,
     pointers: Query<(&PointerPressState, &PointerLocation)>,
     scenarios: Query<Entity, With<ScenariosWindow>>,
-    mut run: Local<u32>,
+    mut followed: Local<Followed>,
 ) {
+    let Some((node, transform, mut position)) = details.iter_mut().next() else {
+        return;
+    };
+    // The panel is shared: the Trace tab and the checklists start at their top.
+    if !state.shows_steps() {
+        if followed.left_at.is_none() {
+            followed.left_at = Some(position.0.y);
+            position.0.y = 0.0;
+        }
+        return;
+    }
+    if let Some(left_at) = followed.left_at.take() {
+        position.0.y = left_at;
+    }
     // A line that moves between a press and its release loses the click.
     let held = pointers.iter().any(|(press, at)| {
         press.is_primary_pressed()
@@ -89,14 +110,11 @@ pub(in crate::gallery) fn follow_steps(
                 )
             })
     });
-    if held || !state.shows_steps() {
+    if held {
         return;
     }
-    let Some((node, transform, mut position)) = details.iter_mut().next() else {
-        return;
-    };
-    if *run != state.runs {
-        *run = state.runs;
+    if followed.run != state.runs {
+        followed.run = state.runs;
         position.0.y = 0.0;
     }
     if state.step_list == StepList::Left {
