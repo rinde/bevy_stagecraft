@@ -79,6 +79,10 @@ where they are called; a panic there is a broken check or a target that will
 never resolve, never a missing one.
 `Scenario::run_setup` and `run_view` catch the app's setup and view the same
 way, so every runner gets a panic there as an `Err`, which fails the setup.
+The recorder's build and settle closures, the gallery's reset closure, `AppSetup::capture`
+and `AppView::current` go through `call_app` too. Where the answer only
+adds to a result (`AppTarget::at`, `AppCheck::facts`), a panic is logged and reads
+as no answer, so a recording is not lost to it.
 
 A `Last` system turns what was kept into a failed step: the step last started,
 which aborts the script like any failed step. If no step has started it is the

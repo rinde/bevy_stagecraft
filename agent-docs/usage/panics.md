@@ -27,6 +27,18 @@ A panic directly inside a setup or view, whether a closure, an `AppSetup` or an
 gallery, the app's own `Startup` systems run before any scenario is picked, so a
 panic there still ends the gallery; for one between runs there, see
 [the gallery guide](gallery.md#a-panic-between-runs).
+The crate calls more of the app's code, and a panic directly inside it is caught too:
+
+| Code | What a panic in it does |
+| ---- | ----------------------- |
+| `Recorder::new`'s closure, and the `finish` and `cleanup` of the app it built | each scenario ends as `ScenarioError::Panicked` |
+| `Recorder::settle`'s closure | that scenario ends as `ScenarioError::Panicked`, unless a system panic was caught first: that is reported instead |
+| `GalleryPlugin::with_reset`'s closure | the setup fails and nothing of the scenario runs; **New from empty** does not record |
+| `AppSetup::capture` | a session does not start, and **Save as setup** fails |
+| `AppView::current` | a session does not start |
+| `AppTarget::at` | no app target is offered there, with a warning |
+| `AppCheck::facts` | no facts are read, with a warning; the recording goes on |
+
 Apps that enable Bevy's `multi_threaded` are covered too. At most 256 apps that have played a scenario
 can be alive in one process; a panic in one beyond that ends its test. How the
 player catches it is in

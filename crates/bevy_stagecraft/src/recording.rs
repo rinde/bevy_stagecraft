@@ -74,6 +74,9 @@ pub enum ScenarioError {
     NoPictures {
         missing: u32,
     },
+    /// The closure given to `Recorder::new` or `Recorder::settle` panicked, or building the app
+    /// around the former did.
+    Panicked(String),
 }
 
 impl fmt::Display for ScenarioError {
@@ -91,6 +94,7 @@ impl fmt::Display for ScenarioError {
                 "{missing} picture(s) never came back from the GPU; is there a (software) Vulkan \
                  driver and is WGPU_BACKEND set?"
             ),
+            Self::Panicked(message) => f.write_str(message),
         }
     }
 }

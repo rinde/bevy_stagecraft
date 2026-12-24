@@ -51,6 +51,7 @@ use crate::{
         screenshot::{Picture, Pictures},
         suggest::NoiseFilter,
     },
+    extension::call_app,
     headless::{
         DEFAULT_SCALE_FACTOR, DEFAULT_WINDOW_SIZE, ExternallyDriven, HeadlessPlugins,
         RenderCameraSupport,
@@ -873,13 +874,18 @@ impl Recorder {
         }
         let mut app = App::new();
         app.add_plugins(plugins);
-        (self.build)(&mut app);
+        let building = |part: &mut dyn FnMut()| {
+            call_app(format_args!("building the app"), part).map_err(ScenarioError::Panicked)
+        };
+        building(&mut || (self.build)(&mut app))?;
         // Nothing here would advance the player.
         if app.world().contains_resource::<ExternallyDriven>() {
             return Err(ScenarioError::ExternallyDriven);
         }
-        app.finish();
-        app.cleanup();
+        building(&mut || {
+            app.finish();
+            app.cleanup();
+        })?;
         if let Some(mut pictures) = app.world_mut().get_resource_mut::<Pictures>() {
             pictures.refuse_baselines(shared_name);
         }
@@ -965,7 +971,13 @@ impl Recorder {
     fn settle_app(app: &mut App, settle: Option<&SettleFn>) -> Result<(), ScenarioError> {
         for frame in 1..=MAX_SETTLE_FRAMES {
             app.update();
-            let settled = settle.is_none_or(|settled| settled(app.world_mut()));
+            let settled = match settle {
+                Some(settled) => call_app(format_args!("the settle closure"), || {
+                    settled(app.world_mut())
+                })
+                .map_err(ScenarioError::Panicked)?,
+                None => true,
+            };
             if settled && frame >= MIN_SETTLE_FRAMES {
                 return Ok(());
             }
