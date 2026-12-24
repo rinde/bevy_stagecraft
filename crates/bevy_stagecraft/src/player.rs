@@ -108,10 +108,8 @@ enum Op {
         check: Check,
         waited: u32,
     },
-    SelectAll {
-        step: usize,
-        field: Entity,
-    },
+    SelectAll(Filling),
+    CheckFilled(Filling, String),
     Caption(String),
     App {
         step: usize,
@@ -121,6 +119,14 @@ enum Op {
         step: usize,
         change: WindowChange,
     },
+}
+
+#[derive(Debug, Clone)]
+struct Filling {
+    step: usize,
+    field: Entity,
+    label: String,
+    forced: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -848,7 +854,8 @@ impl ScenarioPlayer {
                         return;
                     }
                 }
-                Op::SelectAll { step, field } => run.select_all(world, report, step, field),
+                Op::SelectAll(filling) => run.select_all(world, report, &filling),
+                Op::CheckFilled(filling, text) => run.check_filled(world, report, &filling, &text),
                 Op::Caption(text) => report.caption = Some(text),
                 Op::App { step, action } => {
                     run.abort_on_error(report, step, action.apply(world));

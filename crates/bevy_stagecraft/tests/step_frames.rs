@@ -4,7 +4,8 @@
 )]
 
 use bevy::{
-    input::keyboard::KeyCode, input::mouse::MouseButton, math::Vec2, prelude::*, text::EditableText,
+    input::keyboard::KeyCode, input::mouse::MouseButton, input_focus::tab_navigation::TabIndex,
+    math::Vec2, prelude::*, text::EditableText, ui_widgets::TextInput,
 };
 use bevy_stagecraft::{Check, Measure, Modifiers, Scenario, ScenarioReport, Step, Target};
 
@@ -27,6 +28,8 @@ fn play(steps: Vec<Step>) -> ScenarioReport {
             ));
             world.spawn((
                 Name::new("field"),
+                TextInput,
+                TabIndex(0),
                 EditableText::new(""),
                 Node {
                     position_type: PositionType::Absolute,

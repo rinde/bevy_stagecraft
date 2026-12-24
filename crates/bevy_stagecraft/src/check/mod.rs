@@ -34,6 +34,7 @@ use self::{
     reading::Reading,
     reflect::{Role, find_type},
     suggest::widget_parts,
+    widget::WidgetState,
 };
 pub use crate::extension::check::{AppCheck, ReflectAppCheck};
 use crate::{
@@ -430,6 +431,10 @@ pub fn tree_snapshot(world: &World, target: &Target) -> Result<String, String> {
             Err(message)
         }
     }
+}
+
+pub(crate) fn has_focus(world: &World, widget: Entity, label: &str) -> Result<(), String> {
+    widget::in_state(world, widget, WidgetState::Focused, label)
 }
 
 pub(crate) fn widget_of(world: &World, node: Entity) -> Entity {

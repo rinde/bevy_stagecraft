@@ -10,13 +10,16 @@ use bevy::{
         touch::TouchPhase,
     },
     math::Vec2,
-    text::{EditableText, TextEdit},
+    text::{EditableText, EditableTextFilter, TextEdit, TextReadWriteMode},
+    ui_widgets::TextInput,
 };
 
-use super::{Aim, CheckKind, Op, Outcome, PictureFrame, Running, ScenarioReport, pressed::Pressed};
+use super::{
+    Aim, CheckKind, Filling, Op, Outcome, PictureFrame, Running, ScenarioReport, pressed::Pressed,
+};
 use crate::{
     check::{
-        Check, Measure,
+        Check, Measure, has_focus,
         screenshot::{self, Pictures, Readiness},
     },
     input::{SyntheticEvent, SyntheticInput, character_events},
@@ -450,13 +453,24 @@ impl Running {
             Step::Fill { text, into } => {
                 let to = self.reach_traced(world, index, into, Action::Press, forced)?;
                 let field = text_field(world, into)?;
+                let filling = Filling {
+                    step: index,
+                    field,
+                    label: format!("{into:?}"),
+                    forced,
+                };
+                // A click may make a `Static` field editable, as on Feathers' number input.
+                if !forced && read_write_mode(world, field) == TextReadWriteMode::ReadOnly {
+                    return Err(NotActionable::Yet(not_editable(&filling.label)));
+                }
                 self.click_ops(index, to, into, forced);
-                self.ops.push_back(Op::SelectAll { step: index, field });
+                self.ops.push_back(Op::SelectAll(filling.clone()));
                 if text.is_empty() {
                     self.frame(index, backspace());
                 } else {
                     self.type_frames(world, index, text);
                 }
+                self.ops.push_back(Op::CheckFilled(filling, text.clone()));
             }
             _ => {}
         }
@@ -481,16 +495,53 @@ impl Running {
         &mut self,
         world: &mut World,
         report: &mut ScenarioReport,
-        step: usize,
-        field: Entity,
+        filling: &Filling,
     ) {
-        match world.get_mut::<EditableText>(field) {
-            Some(mut text) => text.queue_edit(TextEdit::SelectAll),
-            None => self.abort(
+        let Filling {
+            step,
+            field,
+            label,
+            forced,
+        } = filling;
+        if world.get::<EditableText>(*field).is_none() {
+            self.abort(
                 report,
-                step,
+                *step,
                 "the text field is gone: it was despawned after the click".into(),
-            ),
+            );
+        } else if let Err(message) = has_focus(world, *field, label) {
+            self.abort(report, *step, message);
+        } else if !forced && read_write_mode(world, *field) != TextReadWriteMode::Editable {
+            self.abort(report, *step, not_editable(label));
+        } else if let Some(mut text) = world.get_mut::<EditableText>(*field) {
+            text.queue_edit(TextEdit::SelectAll);
+        }
+    }
+
+    /// Only for a field that can drop what is typed: an app may reformat any other's text.
+    pub(super) fn check_filled(
+        &mut self,
+        world: &World,
+        report: &mut ScenarioReport,
+        filling: &Filling,
+        text: &str,
+    ) {
+        let Filling {
+            step, field, label, ..
+        } = filling;
+        let Some(editable) = world.get::<EditableText>(*field) else {
+            return;
+        };
+        let may_drop = editable.max_characters.is_some()
+            || world.get::<EditableTextFilter>(*field).is_some()
+            || world.get::<TextInput>(*field).is_none();
+        let held = editable.value().to_string();
+        if may_drop && held != text {
+            self.abort(
+                report,
+                *step,
+                format!("{label} holds {held:?}, not {text:?}: it did not take what was typed"),
+            );
         }
     }
 
@@ -760,6 +811,17 @@ fn text_field(world: &World, target: &Target) -> Result<Entity, NotActionable> {
         .widget
         .filter(|widget| world.get::<EditableText>(*widget).is_some())
         .ok_or_else(|| NotActionable::Never(format!("{target:?} is not a text field")))
+}
+
+fn read_write_mode(world: &World, field: Entity) -> TextReadWriteMode {
+    world
+        .get::<TextReadWriteMode>(field)
+        .copied()
+        .unwrap_or_default()
+}
+
+fn not_editable(label: &str) -> String {
+    format!("{label} is not editable")
 }
 
 fn backspace() -> Vec<SyntheticEvent> {
