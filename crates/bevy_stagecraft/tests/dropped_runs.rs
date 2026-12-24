@@ -143,6 +143,65 @@ fn run_in_releases_what_an_earlier_run_held() {
     assert_eq!(anything_down(&app), [false; 3]);
 }
 
+#[derive(Resource, Default)]
+struct Heard(Vec<&'static str>);
+
+#[derive(Resource)]
+struct Shortcut;
+
+/// Acts in the update after the release, as a state change does.
+fn hear_release(
+    keys: Res<ButtonInput<KeyCode>>,
+    pending: Option<Res<Shortcut>>,
+    mut heard: ResMut<Heard>,
+    mut commands: Commands,
+) {
+    if pending.is_some() {
+        heard.0.push("shortcut");
+        commands.remove_resource::<Shortcut>();
+    }
+    if keys.just_released(KeyCode::KeyA) {
+        heard.0.push("released");
+        commands.insert_resource(Shortcut);
+    }
+}
+
+#[test]
+fn run_in_releases_what_is_held_before_the_next_setup() {
+    let mut app = ready_app();
+    app.init_resource::<Heard>()
+        .add_systems(Update, hear_release);
+    hold_everything(&mut app);
+    let next = Scenario::new("next")
+        .setup(|world: &mut World| {
+            world.resource_mut::<Heard>().0.push("setup");
+        })
+        .step(Step::wait(1));
+    let report = next.run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(
+        app.world().resource::<Heard>().0,
+        ["released", "shortcut", "setup"]
+    );
+}
+
+#[test]
+fn a_panic_on_the_release_fails_run_in() {
+    let mut app = ready_app();
+    app.add_systems(Update, |keys: Res<ButtonInput<KeyCode>>| {
+        assert!(!keys.just_released(KeyCode::KeyA), "the release broke");
+    });
+    hold_everything(&mut app);
+    let report = Scenario::new("next").setup(spawn_ui).run_in(&mut app);
+    assert!(
+        report
+            .setup_failure
+            .as_ref()
+            .is_some_and(|failure| failure.contains("the release broke")),
+        "{report:?}"
+    );
+}
+
 #[test]
 fn a_panic_on_the_release_fails_the_replacing_run() {
     let mut app = ready_app();

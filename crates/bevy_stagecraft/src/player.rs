@@ -188,6 +188,7 @@ pub struct ScenarioPlayer {
 impl ScenarioPlayer {
     /// The app should have run `scenario.run_setup` and laid its UI out first. What an earlier
     /// run left down is released as by [`ScenarioPlayer::stop`], in an update before this run.
+    /// That is after your setup; to keep the release out of it, `stop` and update twice first.
     pub fn start(&mut self, scenario: Scenario) {
         self.start_after_setup(scenario, Ok(()));
     }
@@ -300,6 +301,10 @@ impl ScenarioPlayer {
         self.halt_before = None;
         self.held = None;
         self.release_pressed();
+    }
+
+    const fn has_releases(&self) -> bool {
+        !self.releases.is_empty()
     }
 
     fn release_pressed(&mut self) {
