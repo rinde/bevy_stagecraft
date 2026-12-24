@@ -514,7 +514,7 @@ pub(crate) fn prepare(
         let judgement = match &picture {
             Ok(_) if claim.is_err() => Judgement::Broken(claim.clone().err().unwrap_or_default()),
             // Comparing with the file this run wrote would pass and drop `Created`.
-            Ok(_) if is_created(records, name) => Judgement::Broken(format!(
+            Ok(_) if !update && is_created(records, name) => Judgement::Broken(format!(
                 "there was no baseline `{name}` before this run: look at the picture the first \
                  check wrote, and run again to compare"
             )),
@@ -541,7 +541,9 @@ pub(crate) fn prepare(
                         ..
                     }) if !nots.is_multiple_of(2) => {}
                     // At once, for `is_created` to see it.
-                    Some(Finding { record, .. }) if record.result == ScreenshotResult::Created => {
+                    Some(Finding { record, .. })
+                        if !update && record.result == ScreenshotResult::Created =>
+                    {
                         put(records, record);
                     }
                     Some(finding) => found.push((index, finding)),
@@ -567,6 +569,10 @@ fn is_created(records: &[ScreenshotRecord], name: &str) -> bool {
 }
 
 fn put(records: &mut Vec<ScreenshotRecord>, record: ScreenshotRecord) {
+    // An update run that asks again rewrites its own new baseline.
+    if record.result == ScreenshotResult::Updated && is_created(records, &record.name) {
+        return;
+    }
     records.retain(|earlier| earlier.name != record.name);
     records.push(record);
 }
@@ -637,11 +643,10 @@ fn write_diagnostics(
                 remove_stale(&diff_path);
             }
         }
-        ScreenshotResult::Matched | ScreenshotResult::Updated => {
+        ScreenshotResult::Matched | ScreenshotResult::Updated | ScreenshotResult::Created => {
             remove_stale(&actual_path);
             remove_stale(&diff_path);
         }
-        ScreenshotResult::Created => {}
     }
     Ok(())
 }
@@ -766,6 +771,10 @@ fn judge(
             Judgement::Holds,
             Some(finding(ScreenshotResult::Updated, None)),
         ),
+        Ok(Compared::Added) => (
+            Judgement::Holds,
+            Some(finding(ScreenshotResult::Created, None)),
+        ),
         // Not `Fails`: `Within` would retry against the new file and `Not` would pass.
         Ok(Compared::Created) => (
             Judgement::Broken(format!(
@@ -799,6 +808,8 @@ fn judge(
 enum Compared {
     Matched,
     Updated,
+    /// Written by an update run where there was none.
+    Added,
     Created,
     Differs {
         message: String,
@@ -828,8 +839,13 @@ fn compare(
 ) -> Result<Compared, String> {
     let (actual_path, diff_path) = diagnostic_paths(baseline, name);
     if mode.update && !mode.negated {
+        let existed = baseline.exists();
         write_png(baseline, actual)?;
-        return Ok(Compared::Updated);
+        return Ok(if existed {
+            Compared::Updated
+        } else {
+            Compared::Added
+        });
     }
     if !baseline.exists() {
         if mode.negated {
@@ -1960,6 +1976,59 @@ mod flow {
                 vec![&ScreenshotResult::Updated],
                 "{test}"
             );
+        }
+    }
+
+    #[test]
+    fn an_update_run_reports_a_first_baseline_as_new_and_a_rewrite_as_updated() {
+        let home = || Check::screenshot("home");
+        let dir = directory("update-new");
+        for (checks, expected) in [
+            (vec![home(), home()], ScreenshotResult::Created),
+            (vec![home()], ScreenshotResult::Updated),
+        ] {
+            let report = run_all(&dir, &checks, SETTLED, true);
+            assert!(report.passed(), "{:?}", report.failures());
+            assert_eq!(
+                report
+                    .screenshots
+                    .iter()
+                    .map(|record| &record.result)
+                    .collect::<Vec<_>>(),
+                vec![&expected]
+            );
+        }
+    }
+
+    #[test]
+    fn a_baseline_stays_new_when_a_later_step_of_an_update_run_rewrites_it() {
+        let dir = directory("update-new-twice");
+        let scenario = home_screen(&dir)
+            .step(Step::check(Check::screenshot("home")))
+            .step(Step::check(Check::screenshot("home")));
+        let report = run_scenario(&scenario, SETTLED, None, true);
+        assert!(report.passed(), "{:?}", report.failures());
+        assert_eq!(
+            report
+                .screenshots
+                .iter()
+                .map(|record| &record.result)
+                .collect::<Vec<_>>(),
+            vec![&ScreenshotResult::Created]
+        );
+    }
+
+    #[test]
+    fn a_baseline_new_in_an_update_run_removes_the_old_pictures_of_a_mismatch() {
+        let home = Check::screenshot("home");
+        let dir = directory("update-new-stale");
+        run(&dir, &home, SETTLED, false);
+        assert!(!run(&dir, &home, UNSETTLED, false).passed());
+        assert!(fs::remove_file(dir.join("home-screen/home.png")).is_ok());
+        assert!(run(&dir, &home, UNSETTLED, true).passed());
+        for picture in ["home.actual.png", "home.diff.png"] {
+            let path = dir.join("home-screen/.diagnostics").join(picture);
+            assert!(!path.exists(), "{picture}");
         }
     }
 

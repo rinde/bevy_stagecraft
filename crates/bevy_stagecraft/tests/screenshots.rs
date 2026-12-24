@@ -227,6 +227,22 @@ fn gpu_keeping_only_failures_keeps_a_new_baseline_and_drops_a_match() {
         .expect("recording works");
     assert!(!passed.any_failed());
     assert!(!third.join("solid-colors").exists());
+
+    fs::remove_file(baselines.join("solid-colors/home.png")).expect("the baseline is there");
+    let fourth = dir.join("fourth");
+    let updated = Recorder::new(|app| {
+        app.insert_resource(ScreenshotSettings { update: true });
+    })
+    .keep_only_failed()
+    .scenario(solid_colors(&baselines, Color::srgb_u8(30, 60, 220)))
+    .record(&fourth)
+    .expect("recording works");
+    assert!(!updated.any_failed());
+    assert!(
+        fourth
+            .join("solid-colors/snapshots/home.baseline.png")
+            .exists()
+    );
 }
 
 #[test]
