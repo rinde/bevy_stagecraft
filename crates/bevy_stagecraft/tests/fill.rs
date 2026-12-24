@@ -10,7 +10,7 @@ mod common;
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     prelude::*,
-    text::{EditableText, TextEditChange},
+    text::{EditableText, EditableTextFilter, TextEditChange, TextReadWriteMode},
     ui::px,
     ui_widgets::{Activate, Button, TextInput},
 };
@@ -205,4 +205,166 @@ fn a_fill_reads_as_replacing_in_the_gallery_and_the_trace() {
         traced.targets.iter().any(|target| target.found.is_ok()),
         "{traced:?}"
     );
+}
+
+fn run_on<B: Bundle>(
+    extra: impl Fn() -> B + Send + Sync + 'static,
+    steps: impl IntoIterator<Item = Step>,
+) -> (ScenarioReport, App) {
+    let mut app = headless_app();
+    let report = Scenario::new("odd field")
+        .setup(move |world: &mut World| {
+            world.spawn(Camera2d);
+            world.spawn((
+                Name::new("Odd"),
+                EditableText::new("12"),
+                Node {
+                    width: px(300),
+                    height: px(80),
+                    ..Node::default()
+                },
+                extra(),
+            ));
+        })
+        .steps(steps.into_iter().chain([Step::wait(2)]))
+        .run_in(&mut app);
+    (report, app)
+}
+
+fn assert_fill_fails(report: &ScenarioReport, expected: &str) {
+    let outcome = &report.steps[0].outcome;
+    assert!(matches!(outcome, Outcome::Fail(_)), "{outcome:?}");
+    let failures = report.failures();
+    assert!(
+        failures.iter().any(|failure| failure.contains(expected)),
+        "{failures:?}"
+    );
+}
+
+fn fill_odd(text: &str) -> Step {
+    Step::fill(text, Target::name("Odd"))
+}
+
+#[test]
+fn filling_a_field_that_is_not_editable_fails_and_leaves_it_alone() {
+    for mode in [TextReadWriteMode::ReadOnly, TextReadWriteMode::Static] {
+        let (report, mut app) = run_on(
+            move || (TextInput, TabIndex(0), mode),
+            [fill_odd("34").with_timeout(3)],
+        );
+        assert_fill_fails(&report, "is not editable (still after 3 frames)");
+        assert_eq!(value_of(&mut app, "Odd"), "12");
+    }
+}
+
+#[test]
+fn a_forced_fill_does_not_ask_whether_the_field_is_editable() {
+    let (report, mut app) = run_on(
+        || (TextInput, TabIndex(0), TextReadWriteMode::ReadOnly),
+        [fill_odd("34").forced()],
+    );
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(value_of(&mut app, "Odd"), "12");
+}
+
+#[test]
+fn a_fill_waits_for_the_field_to_be_editable() {
+    #[derive(Resource, Default)]
+    struct Frames(u8);
+    let mut app = headless_app();
+    app.init_resource::<Frames>().add_systems(
+        Update,
+        |mut frames: ResMut<Frames>, mut modes: Query<&mut TextReadWriteMode>| {
+            frames.0 = frames.0.saturating_add(1);
+            if frames.0 == 8 {
+                for mut mode in &mut modes {
+                    *mode = TextReadWriteMode::Editable;
+                }
+            }
+        },
+    );
+    let report = Scenario::new("later")
+        .setup(|world: &mut World| {
+            spawn_fields(world);
+            let mut modes = world.query::<&mut TextReadWriteMode>();
+            for mut mode in modes.iter_mut(world) {
+                *mode = TextReadWriteMode::ReadOnly;
+            }
+        })
+        .steps([Step::fill("Bye", Target::name("Line")), Step::wait(2)])
+        .run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(value_of(&mut app, "Line"), "Bye");
+}
+
+#[test]
+fn filling_a_field_the_click_does_not_focus_fails() {
+    for step in [fill_odd("34"), fill_odd(""), fill_odd("34").forced()] {
+        let (report, mut app) = run_on(|| (), [step]);
+        assert_fill_fails(&report, "does not have focus: nothing has");
+        assert_eq!(value_of(&mut app, "Odd"), "12");
+    }
+}
+
+#[test]
+fn filling_a_focused_field_that_is_no_text_input_fails() {
+    let (report, mut app) = run_on(|| TabIndex(0), [fill_odd("34")]);
+    assert_fill_fails(&report, r#"holds "12", not "34""#);
+    assert_eq!(value_of(&mut app, "Odd"), "12");
+}
+
+#[test]
+fn filling_fails_when_the_filter_rejects_characters() {
+    let digits = || {
+        (
+            TextInput,
+            TabIndex(0),
+            EditableTextFilter::new(|c| c.is_ascii_digit()),
+        )
+    };
+    for (text, held) in [("ab", "12"), ("3a4", "34")] {
+        let (report, _) = run_on(digits, [fill_odd(text)]);
+        assert_fill_fails(&report, &format!("holds {held:?}, not {text:?}"));
+    }
+    for text in ["34", ""] {
+        let (report, mut app) = run_on(digits, [fill_odd(text)]);
+        assert!(report.passed(), "{:?}", report.failures());
+        assert_eq!(value_of(&mut app, "Odd"), text);
+    }
+}
+
+#[test]
+fn filling_fails_when_the_text_is_longer_than_the_field_allows() {
+    let mut app = headless_app();
+    let report = Scenario::new("short")
+        .setup(|world: &mut World| {
+            spawn_fields(world);
+            let mut fields = world.query::<&mut EditableText>();
+            for mut field in fields.iter_mut(world) {
+                field.max_characters = Some(3);
+            }
+        })
+        .steps([Step::fill("3456", Target::name("Line"))])
+        .run_in(&mut app);
+    assert_fill_fails(&report, r#"holds "345", not "3456""#);
+}
+
+#[test]
+fn an_app_may_reformat_the_text_of_a_field_that_takes_every_character() {
+    let mut app = headless_app();
+    app.add_observer(
+        |change: On<TextEditChange>, mut fields: Query<&mut EditableText>| {
+            if let Ok(mut field) = fields.get_mut(change.event_target())
+                && field.value() == "ab"
+            {
+                field.queue_edit(bevy::text::TextEdit::Insert("!".into()));
+            }
+        },
+    );
+    let report = Scenario::new("reformatted")
+        .setup(spawn_fields)
+        .steps([Step::fill("ab", Target::name("Line")), Step::wait(2)])
+        .run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(value_of(&mut app, "Line"), "ab!");
 }

@@ -48,8 +48,24 @@ steps: [
 
 The target must be the text field itself (`EditableText`); any other widget fails
 the step before it is clicked, and a position (`Screen`, `World`) is refused
-when the scenario loads. A read-only field keeps its text. It only adds a form
-to format version 3, so every older file still loads.
+when the scenario loads. It only adds a form to format version 3, so every
+older file still loads.
+
+The step also fails, as Playwright's `fill` does, when the field would keep its
+text:
+
+- it is not editable (`TextReadWriteMode` is `ReadOnly` or `Static`): the step
+  [waits](scenarios.md#waiting-for-a-target-to-be-actionable) for it to become
+  editable first;
+- it does not have focus after the click, as one without `TextInput` and
+  `TabIndex` does not;
+- it has an `EditableTextFilter`, has `max_characters` or lacks `TextInput`, and
+  afterwards holds something else than the text.
+
+A field with `TextInput` and neither limit is not compared, so an app may
+reformat what is typed into it. A forced `Fill` does not ask whether the field is
+editable, so it can pass on a read-only field that keeps its text; the other two
+failures still apply.
 
 ## Tapping keys
 
