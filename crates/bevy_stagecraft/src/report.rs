@@ -162,7 +162,7 @@ impl ScenarioReport {
             .collect()
     }
 
-    fn words(&self, index: usize) -> String {
+    pub(crate) fn words(&self, index: usize) -> String {
         self.step_words.get(index).cloned().unwrap_or_else(|| {
             let steps = self.steps.iter().map(|record| &record.step);
             step_words(steps, index, &TargetDescriptions::default())

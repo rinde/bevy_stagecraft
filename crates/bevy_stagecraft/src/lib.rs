@@ -16,6 +16,8 @@ pub mod headless;
 #[cfg(feature = "record")]
 pub mod index;
 pub mod input;
+#[cfg(feature = "record")]
+pub mod json_report;
 mod outcome;
 pub mod overlay;
 pub mod player;
