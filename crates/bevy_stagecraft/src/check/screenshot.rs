@@ -407,6 +407,8 @@ struct Finding {
     record: ScreenshotRecord,
     /// What a mismatch writes: the picture taken, and what differs.
     pictures: Option<(Picture, Option<Picture>)>,
+    /// A mismatch's failure message, and the same without the picture files.
+    wordings: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -601,6 +603,7 @@ pub(crate) fn conclude(
         Finding {
             record,
             pictures: taken,
+            wordings,
         },
     ) in core::mem::take(&mut pictures.found)
     {
@@ -610,6 +613,10 @@ pub(crate) fn conclude(
             if let Some(Outcome::Fail(message)) = outcome
                 && mismatch
             {
+                // These pictures are not written, so the message may not name them.
+                if let Some((named, unnamed)) = &wordings {
+                    *message = message.replace(named, unnamed);
+                }
                 let note = format!(
                     "; `{}` keeps the pictures of its first mismatch",
                     record.name
@@ -768,6 +775,7 @@ fn judge(
             result,
         },
         pictures,
+        wordings: None,
     };
     match outcome {
         Ok(Compared::Matched) => (
@@ -797,17 +805,22 @@ fn judge(
             actual,
             diff,
             pictures,
-        }) => (
-            Judgement::Fails(message),
-            Some(finding(
-                ScreenshotResult::Mismatch {
-                    actual,
-                    diff,
-                    summary,
-                },
-                Some(pictures),
-            )),
-        ),
+        }) => {
+            let mut named = format!("{message}; the picture is in `{}`", actual.display());
+            if let Some(diff) = &diff {
+                named = format!("{named}, what differs in `{}`", diff.display());
+            }
+            let result = ScreenshotResult::Mismatch {
+                actual,
+                diff,
+                summary,
+            };
+            let finding = Finding {
+                wordings: Some((named.clone(), message)),
+                ..finding(result, Some(pictures))
+            };
+            (Judgement::Fails(named), Some(finding))
+        }
         Err(message) => (Judgement::Broken(message), None),
     }
 }
@@ -880,13 +893,12 @@ fn compare(
     if expected.width != actual.width || expected.height != actual.height {
         return Ok(Compared::Differs {
             message: format!(
-                "the picture is {}x{} pixels, the baseline `{}` {}x{}; the picture is in `{}`",
+                "the picture is {}x{} pixels, the baseline `{}` {}x{}",
                 actual.width,
                 actual.height,
                 baseline.display(),
                 expected.width,
-                expected.height,
-                actual_path.display()
+                expected.height
             ),
             summary: format!(
                 "the picture is {}x{} pixels and the baseline {}x{}, so no pixels are compared \
@@ -906,12 +918,10 @@ fn compare(
     Ok(Compared::Differs {
         message: format!(
             "{differing} of {total} pixels differ from the baseline `{}` by more than {} in a \
-             channel (up to {}% may); the picture is in `{}`, what differs in `{}`",
+             channel (up to {}% may)",
             baseline.display(),
             tolerance.color,
-            tolerance.pixels * 100.0,
-            actual_path.display(),
-            diff_path.display()
+            tolerance.pixels * 100.0
         ),
         summary: format!("{differing} of {total} pixels differ (tolerance: {tolerance})"),
         actual: actual_path,
@@ -1767,6 +1777,47 @@ mod flow {
                 "{test}: {last:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_later_mismatch_names_no_picture_file() {
+        let home = || Check::screenshot("home");
+        let bar = || Check::screenshot_of("home", Target::name("Bar"));
+        let cases = [
+            ("size-first", vec![bar(), home()]),
+            ("pixels-first", vec![home(), bar()]),
+            ("within", vec![bar(), Check::within(WAIT, home())]),
+            ("any", vec![bar(), Check::any([home()])]),
+        ];
+        for (test, checks) in cases {
+            let dir = directory(&format!("unnamed-{test}"));
+            run(&dir, &home(), [10, 20, 30, 255], false);
+            let report = run_all(&dir, &checks, [10, 20, 90, 255], false);
+            let outcome = report.checks.last().map(|check| &check.outcome);
+            assert!(
+                matches!(outcome, Some(Outcome::Fail(message))
+                    if !message.contains(".diagnostics")
+                        && message.contains("keeps the pictures of its first mismatch")),
+                "{test}: {outcome:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_later_mismatch_in_the_same_check_leaves_the_names_of_the_first() {
+        let dir = directory("unnamed-same-check");
+        run(&dir, &Check::screenshot("home"), [10, 20, 30, 255], false);
+        let check = Check::any([
+            Check::screenshot_of("home", Target::name("Bar")),
+            Check::screenshot("home"),
+        ]);
+        let report = run(&dir, &check, [10, 20, 90, 255], false);
+        let outcome = report.checks.first().map(|check| &check.outcome);
+        assert!(
+            matches!(outcome, Some(Outcome::Fail(message))
+                if message.contains("home.actual.png") && !message.contains("diff.png")),
+            "{outcome:?}"
+        );
     }
 
     #[test]
