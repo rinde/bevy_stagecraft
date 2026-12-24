@@ -107,6 +107,7 @@ pub enum Check {
         state: String,
         value: Value,
     },
+    /// A disabled parent counts, as it does for a click.
     Disabled(Target),
     Checked(Target),
     /// A tab is selected when its list's `SelectedTab` names it.
