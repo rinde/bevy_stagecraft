@@ -7,7 +7,7 @@ use bevy::{
     },
     picking::events::PointerState,
     platform::time::Instant,
-    time::TimeUpdateStrategy,
+    time::{Real, Time, TimeUpdateStrategy},
 };
 
 use super::state::{GalleryState, Speed};
@@ -64,14 +64,14 @@ pub(super) fn follow_script(
     player: Option<Res<ScenarioPlayer>>,
     paced: Option<Res<PacedUpdate>>,
     strategy: Option<ResMut<TimeUpdateStrategy>>,
+    clock: Option<ResMut<Time<Real>>>,
     mut driven: ResMut<DrivenFrames>,
     mut own: Local<Option<TimeUpdateStrategy>>,
     mut last_update: Local<Option<Instant>>,
 ) {
     let now = Instant::now();
-    let real = last_update
-        .replace(now)
-        .map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
+    let previous_update = last_update.replace(now);
+    let real = previous_update.map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
     // Never the app's `TimeUpdateStrategy` or `Time<Real>`: neither says how often it updates.
     state.pace_script(paced.map_or(real, |paced| paced.0), player.as_deref());
     driven.0 = state.clock_frames(player.as_deref());
@@ -83,8 +83,22 @@ pub(super) fn follow_script(
         let previous = core::mem::replace(&mut *strategy, TimeUpdateStrategy::ManualDuration(step));
         own.get_or_insert(previous);
     } else if let Some(previous) = own.take() {
+        if matches!(previous, TimeUpdateStrategy::Automatic)
+            && let (Some(mut clock), Some(at)) = (clock, previous_update)
+        {
+            set_last_update(&mut clock, at);
+        }
         *strategy = previous;
     }
+}
+
+/// `Time<Real>` cannot move its last update without advancing, so build it anew.
+fn set_last_update(clock: &mut Time<Real>, at: Instant) {
+    let mut moved = Time::<Real>::new(clock.startup());
+    moved.set_wrap_period(clock.wrap_period());
+    moved.update_with_instant(at);
+    moved.advance_by(clock.elapsed());
+    *clock = moved;
 }
 
 pub(super) fn time_clicks(
