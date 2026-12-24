@@ -17,11 +17,11 @@ use bevy::{
 };
 
 use super::{
-    controls::{Control, control_action},
+    controls::{Control, control_action, panel_button},
     outcomes,
     pick::spawn_pick_panel,
     trace::{TraceKey, noise_types, shown_step, spawn_trace_panel, step_titles, trace_key},
-    widgets::{BUTTON, BUTTON_ON, DIM, PADDING, TEXT, label, outcome_mark, panel_button},
+    widgets::{BUTTON, BUTTON_ON, DIM, PADDING, TEXT, label, outcome_mark},
 };
 use crate::{
     check::{Check, pick::Picked},

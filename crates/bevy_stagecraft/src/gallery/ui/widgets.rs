@@ -9,7 +9,6 @@ use bevy::{
     ui::{BackgroundColor, BorderRadius, FlexWrap, Node, UiRect, px, widget::Text},
 };
 
-use super::controls::{Control, control_action};
 use crate::{
     gallery::{GalleryAction, GalleryState},
     overlay::OverlayTheme,
@@ -114,39 +113,6 @@ pub(super) fn outcome_mark(outcome: &Outcome, theme: &OverlayTheme) -> (String, 
         Outcome::Fail(_) => (theme.fail_mark.clone(), theme.fail_text),
         Outcome::Skipped => (theme.skipped_mark.clone(), DIM),
     }
-}
-
-pub(super) fn panel_button(
-    parent: &mut ChildSpawnerCommands<'_>,
-    control: Control,
-    text: impl Into<String>,
-    on: bool,
-) -> (Entity, Entity) {
-    let mut line = Entity::PLACEHOLDER;
-    let button = parent
-        .spawn((
-            control,
-            NotUnderTest,
-            Node {
-                padding: UiRect::axes(px(PADDING), px(1)),
-                border_radius: BorderRadius::all(px(3)),
-                ..Node::default()
-            },
-            BackgroundColor(if on { BUTTON_ON } else { BUTTON }),
-        ))
-        .observe(
-            move |click: On<PointerClick>, mut state: ResMut<GalleryState>| {
-                if click.button == PointerButton::Primary {
-                    let action = control_action(control, &state);
-                    state.request(action);
-                }
-            },
-        )
-        .with_children(|button| {
-            line = label(button, text, TEXT);
-        })
-        .id();
-    (button, line)
 }
 
 #[cfg(test)]

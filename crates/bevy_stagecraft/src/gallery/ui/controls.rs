@@ -3,14 +3,19 @@
 use bevy::{
     ecs::{
         component::Component,
+        entity::Entity,
         hierarchy::ChildSpawnerCommands,
         query::Without,
-        system::{Query, Res},
+        system::{Query, Res, ResMut},
     },
-    ui::{BackgroundColor, Display, FlexWrap, Node, px},
+    picking::{events::PointerClick, pointer::PointerButton},
+    prelude::On,
+    ui::{BackgroundColor, BorderRadius, Display, FlexWrap, Node, UiRect, px},
 };
 
-use super::widgets::{BUTTON, BUTTON_OFF, BUTTON_ON, DIM, GAP, clickable, label, row};
+use super::widgets::{
+    BUTTON, BUTTON_OFF, BUTTON_ON, DIM, GAP, PADDING, TEXT, clickable, label, row,
+};
 use crate::{
     gallery::{
         Gallery, GalleryAction, GalleryState, Speed,
@@ -201,6 +206,39 @@ pub(super) const fn control_action(control: Control, state: &GalleryState) -> Ga
         Control::HiddenChanges => GalleryAction::ToggleHiddenChanges,
         Control::Filter => GalleryAction::FocusFilter,
     }
+}
+
+pub(super) fn panel_button(
+    parent: &mut ChildSpawnerCommands<'_>,
+    control: Control,
+    text: impl Into<String>,
+    on: bool,
+) -> (Entity, Entity) {
+    let mut line = Entity::PLACEHOLDER;
+    let button = parent
+        .spawn((
+            control,
+            NotUnderTest,
+            Node {
+                padding: UiRect::axes(px(PADDING), px(1)),
+                border_radius: BorderRadius::all(px(3)),
+                ..Node::default()
+            },
+            BackgroundColor(if on { BUTTON_ON } else { BUTTON }),
+        ))
+        .observe(
+            move |click: On<PointerClick>, mut state: ResMut<GalleryState>| {
+                if click.button == PointerButton::Primary {
+                    let action = control_action(control, &state);
+                    state.request(action);
+                }
+            },
+        )
+        .with_children(|button| {
+            line = label(button, text, TEXT);
+        })
+        .id();
+    (button, line)
 }
 
 pub(super) fn button(
