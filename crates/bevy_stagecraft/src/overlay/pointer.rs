@@ -27,7 +27,8 @@ use bevy::{
 };
 
 use super::{
-    OVERLAY_Z_INDEX, OverlayAim, OverlayRoot, OverlaySpace, OverlayTheme, place, round_marker,
+    EffectFrames, OVERLAY_Z_INDEX, OverlayAim, OverlayRoot, OverlaySpace, OverlayTheme, place,
+    round_marker,
 };
 use crate::targets::NotUnderTest;
 
@@ -236,12 +237,13 @@ pub(super) fn spawn_rings(
 /// Counts frames, not seconds, so every runner draws the same thing.
 pub(super) fn animate_rings(
     mut commands: Commands,
+    frames: Res<EffectFrames>,
     theme: Res<OverlayTheme>,
     space: OverlaySpace,
     mut rings: Query<(Entity, &mut OverlayRing, &mut Node, &mut BorderColor)>,
 ) {
     for (entity, mut ring, mut node, mut border) in &mut rings {
-        ring.age += 1;
+        ring.age = ring.age.saturating_add(frames.pointer.into());
         if ring.age >= RING_FRAMES {
             commands.entity(entity).despawn();
             continue;
@@ -262,6 +264,7 @@ pub(super) fn animate_rings(
 }
 
 pub(super) fn update_trail(
+    frames: Res<EffectFrames>,
     windows: Query<&Window, With<PrimaryWindow>>,
     theme: Res<OverlayTheme>,
     space: OverlaySpace,
@@ -276,7 +279,9 @@ pub(super) fn update_trail(
             history.0.truncate(usize::from(TRAIL_LENGTH) + 1);
         }
         _ => {
-            history.0.pop_back();
+            for _ in 0..frames.pointer {
+                history.0.pop_back();
+            }
         }
     }
     *last = position;

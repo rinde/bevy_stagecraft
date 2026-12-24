@@ -78,6 +78,25 @@ pub enum OverlaySystems {
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OverlayCamera(pub Option<Entity>);
 
+/// The frames of 1/60 s by which this update ages the effects. The default is for a runner
+/// whose updates are script frames.
+#[derive(Resource, Debug, Clone, Copy)]
+pub(crate) struct EffectFrames {
+    /// Ages what shows the script's input.
+    pub(crate) pointer: u8,
+    /// Ages what tells a person something.
+    pub(crate) notice: u8,
+}
+
+impl Default for EffectFrames {
+    fn default() -> Self {
+        Self {
+            pointer: 1,
+            notice: 1,
+        }
+    }
+}
+
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct OverlayAim(Option<Entity>);
 
@@ -94,6 +113,7 @@ impl Plugin for CursorOverlayPlugin {
         app.init_resource::<OverlayTheme>()
             .init_resource::<OverlayCamera>()
             .init_resource::<OverlayAim>()
+            .init_resource::<EffectFrames>()
             .init_resource::<TargetDescriptions>()
             .init_resource::<TrailHistory>()
             .init_resource::<ScenarioReport>()

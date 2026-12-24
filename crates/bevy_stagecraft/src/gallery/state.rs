@@ -203,7 +203,7 @@ pub enum GalleryPhase {
     /// Updates of layout and picking left before the script starts.
     Settling(u8),
     Running,
-    /// Updates left, when looping, before it starts again.
+    /// Sixtieths of a second left, when looping, before it starts again.
     Finished(u16),
 }
 
@@ -564,6 +564,8 @@ pub struct GalleryState {
     pub(crate) looping: bool,
     pub(crate) loop_pause: u16,
     pub(super) pace: Pace,
+    /// Paces the loop pause and the overlay's notices.
+    pub(super) real_pace: Pace,
     /// The clock already moved for the next script frame: a jump halted partway through it.
     pub(super) clock_ahead: bool,
     pub(crate) pending: Vec<GalleryAction>,
@@ -625,6 +627,7 @@ impl GalleryState {
             looping: true,
             loop_pause,
             pace: Pace::default(),
+            real_pace: Pace::default(),
             clock_ahead: false,
             pending: Vec::new(),
             variant: 0,
@@ -1001,6 +1004,7 @@ impl GalleryState {
     }
 
     pub(super) fn pace_script(&mut self, update: Duration, player: Option<&ScenarioPlayer>) {
+        self.real_pace = self.real_pace.in_real_time(update);
         self.pace = match (self.run.drive(), self.run.phase()) {
             (Some(Drive::Playing), GalleryPhase::Running) => {
                 let sure = player.map_or(1, ScenarioPlayer::sure_frames);

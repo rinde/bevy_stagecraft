@@ -20,7 +20,7 @@ use bevy::{
     },
 };
 
-use super::{OVERLAY_Z_INDEX, OverlayRoot, OverlayTheme, write_text};
+use super::{EffectFrames, OVERLAY_Z_INDEX, OverlayRoot, OverlayTheme, write_text};
 use crate::{
     player::{CheckRecord, Outcome, ScenarioReport},
     session::{CheckpointTaken, SessionRecorder},
@@ -182,6 +182,7 @@ pub(super) fn spawn_checkpoint_flash(
 
 /// Counts frames, not seconds, so every runner draws the same thing.
 pub(super) fn show_checkpoint(
+    frames: Res<EffectFrames>,
     mut taken: MessageReader<CheckpointTaken>,
     mut notice: ResMut<CheckpointNotice>,
     theme: Res<OverlayTheme>,
@@ -200,12 +201,12 @@ pub(super) fn show_checkpoint(
         notice.flash_age = Some(0);
         notice.shown = Some((0, checkpoint_text(latest)));
     } else if let Some(age) = notice.flash_age.as_mut() {
-        *age = age.saturating_add(1);
+        *age = age.saturating_add(frames.notice.into());
     }
     if prompt.is_none()
-        && let Some((frames, _)) = notice.shown.as_mut()
+        && let Some((shown_for, _)) = notice.shown.as_mut()
     {
-        *frames = frames.saturating_add(1);
+        *shown_for = shown_for.saturating_add(frames.notice.into());
     }
     if notice
         .shown

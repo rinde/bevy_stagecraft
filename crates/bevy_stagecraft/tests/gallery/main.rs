@@ -18,6 +18,7 @@ mod follow;
 mod input;
 mod jump;
 mod layout;
+mod overlay_pace;
 mod panics;
 mod pick;
 mod playback;

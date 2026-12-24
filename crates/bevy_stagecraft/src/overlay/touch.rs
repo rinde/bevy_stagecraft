@@ -15,7 +15,8 @@ use bevy::{
 };
 
 use super::{
-    OVERLAY_Z_INDEX, OverlayAim, OverlayRoot, OverlaySpace, OverlayTheme, place, round_marker,
+    EffectFrames, OVERLAY_Z_INDEX, OverlayAim, OverlayRoot, OverlaySpace, OverlayTheme, place,
+    round_marker,
 };
 use crate::targets::NotUnderTest;
 
@@ -143,13 +144,14 @@ pub(super) fn show_fingers(
 /// Counts frames, not seconds, so every runner draws the same thing.
 pub(super) fn animate_touch_marks(
     mut commands: Commands,
+    frames: Res<EffectFrames>,
     theme: Res<OverlayTheme>,
     space: OverlaySpace,
     mut marks: Query<(Entity, &mut OverlayTouchMark, &mut Node, &mut BorderColor)>,
 ) {
     for (entity, mut mark, mut node, mut border) in &mut marks {
         // The mark spawned this frame has not been drawn yet.
-        mark.age += 1;
+        mark.age = mark.age.saturating_add(frames.pointer.into());
         if mark.age >= TOUCH_MARK_FRAMES {
             commands.entity(entity).despawn();
             continue;

@@ -485,7 +485,8 @@ fn drive_state(world: &mut World, state: &mut GalleryState) {
             if wait == 0 {
                 select(world, state, entry);
             } else {
-                set_phase(state, RunPhase::Finished(wait - 1));
+                let passed = state.real_pace.due().into();
+                set_phase(state, RunPhase::Finished(wait.saturating_sub(passed)));
             }
         }
     }
