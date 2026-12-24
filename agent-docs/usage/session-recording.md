@@ -69,7 +69,9 @@ types (see [The app's own setups, views and targets](extension-points.md#the-app
   `screen(..)`. Only a click on a widget with a role or on a text is named. A
   click on a slider or a text field that holds text, where the position
   matters, is always `screen(..)`: `AppTarget::at` is not asked. Drags and
-  touches follow the same rule.
+  touches follow the same rule, and one that starts there keeps all its
+  positions as `screen(..)`, wherever it ends, as do other mouse buttons
+  pressed or released during it.
 
 and through `SessionHooks`:
 

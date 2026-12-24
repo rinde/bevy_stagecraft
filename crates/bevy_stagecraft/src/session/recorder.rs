@@ -64,10 +64,12 @@ pub(super) struct Active {
     elapsed: Duration,
     events: Vec<RecordedEvent>,
     cursor: Option<Vec2>,
-    held_buttons: Vec<MouseButton>,
+    /// With whether the press was one that [`target::starts_pinned`].
+    held_buttons: Vec<(MouseButton, bool)>,
     held_keys: Vec<KeyCode>,
-    /// The system's touch id, the finger number the log gives it, and where it last was.
-    held_touches: Vec<(u64, u8, Vec2)>,
+    /// The system's touch id, the finger number the log gives it, where it last was, and whether
+    /// it came down where [`target::starts_pinned`].
+    held_touches: Vec<(u64, u8, Vec2, bool)>,
 }
 
 #[derive(Resource, Default)]
@@ -370,6 +372,37 @@ impl Active {
         }
     }
 
+    fn log_button(&mut self, world: &World, frame: u32, press: &MouseButtonInput) {
+        if press.state == ButtonState::Pressed {
+            self.close_naming();
+        }
+        let pressless = press.state == ButtonState::Released
+            && !self
+                .held_buttons
+                .iter()
+                .any(|(held, _)| *held == press.button);
+        let Some(position) = self.cursor.filter(|_| !pressless) else {
+            return;
+        };
+        // Any button held: another one's step would move the pointer in the middle of the gesture.
+        let pinned = self.held_buttons.iter().any(|(_, pinned)| *pinned);
+        match press.state {
+            ButtonState::Pressed => self
+                .held_buttons
+                .push((press.button, target::starts_pinned(world, position))),
+            ButtonState::Released => self.held_buttons.retain(|(held, _)| *held != press.button),
+        }
+        self.events.push(RecordedEvent {
+            frame,
+            kind: RecordedKind::Button {
+                button: press.button,
+                state: press.state,
+                position,
+                target: target::classify(world, position, pinned),
+            },
+        });
+    }
+
     /// A finger that came down before the session began, or that touches down twice, is ignored.
     fn log_touch(&mut self, world: &World, frame: u32, touch: &TouchInput) {
         let position = tidy(touch.position);
@@ -377,25 +410,26 @@ impl Active {
             .held_touches
             .iter()
             .position(|(id, ..)| *id == touch.id);
-        let finger = match (touch.phase, held) {
+        let (finger, pinned) = match (touch.phase, held) {
             (TouchPhase::Started, None) => {
                 self.close_naming();
                 let Some(finger) = (0..=u8::MAX).find(|candidate| {
                     self.held_touches
                         .iter()
-                        .all(|(_, used, _)| used != candidate)
+                        .all(|(_, used, ..)| used != candidate)
                 }) else {
                     return;
                 };
-                self.held_touches.push((touch.id, finger, position));
-                finger
+                let pinned = target::starts_pinned(world, position);
+                self.held_touches.push((touch.id, finger, position, pinned));
+                (finger, pinned)
             }
             (TouchPhase::Moved, Some(at)) => {
-                let Some((_, finger, last)) = self.held_touches.get_mut(at) else {
+                let Some((_, finger, last, pinned)) = self.held_touches.get_mut(at) else {
                     return;
                 };
                 *last = position;
-                let finger = *finger;
+                let (finger, pinned) = (*finger, *pinned);
                 // Several moves in one frame are one move, to where it ended.
                 if let Some(RecordedEvent {
                     frame: last_frame,
@@ -411,14 +445,14 @@ impl Active {
                     && *last_finger == finger
                 {
                     *last_position = position;
-                    *target = target::classify(world, position);
+                    *target = target::classify(world, position, pinned);
                     return;
                 }
-                finger
+                (finger, pinned)
             }
             (TouchPhase::Ended | TouchPhase::Canceled, Some(at)) => {
-                let (_, finger, _) = self.held_touches.remove(at);
-                finger
+                let (_, finger, _, pinned) = self.held_touches.remove(at);
+                (finger, pinned)
             }
             _ => return,
         };
@@ -428,7 +462,7 @@ impl Active {
                 finger,
                 phase: touch.phase,
                 position,
-                target: target::classify(world, position),
+                target: target::classify(world, position, pinned),
             },
         });
     }
@@ -497,27 +531,7 @@ impl SessionRecorder {
             });
         }
         for press in buttons.iter().filter(|press| press.window == window) {
-            if press.state == ButtonState::Pressed {
-                active.close_naming();
-            }
-            let pressless = press.state == ButtonState::Released
-                && !active.held_buttons.contains(&press.button);
-            let Some(position) = active.cursor.filter(|_| !pressless) else {
-                continue;
-            };
-            match press.state {
-                ButtonState::Pressed => active.held_buttons.push(press.button),
-                ButtonState::Released => active.held_buttons.retain(|held| *held != press.button),
-            }
-            active.events.push(RecordedEvent {
-                frame,
-                kind: RecordedKind::Button {
-                    button: press.button,
-                    state: press.state,
-                    position,
-                    target: target::classify(world, position),
-                },
-            });
+            active.log_button(world, frame, press);
         }
         for turn in wheel.iter().filter(|turn| turn.window == window) {
             let Some(position) = active.cursor else {
@@ -667,7 +681,7 @@ impl SessionRecorder {
         let end = frame_of(active.elapsed);
         // Let go of what is still down so the script never ends with one stuck.
         let position = active.cursor.unwrap_or(Vec2::ZERO);
-        for button in core::mem::take(&mut active.held_buttons) {
+        for (button, _) in core::mem::take(&mut active.held_buttons) {
             active.events.push(RecordedEvent {
                 frame: end,
                 kind: RecordedKind::Button {
@@ -688,7 +702,7 @@ impl SessionRecorder {
                 },
             });
         }
-        for (_, finger, position) in core::mem::take(&mut active.held_touches) {
+        for (_, finger, position, _) in core::mem::take(&mut active.held_touches) {
             active.events.push(RecordedEvent {
                 frame: end,
                 kind: RecordedKind::Touch {

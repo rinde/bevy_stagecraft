@@ -15,10 +15,16 @@ use crate::{
     targets::{Target, WidgetRole},
 };
 
-pub(super) fn classify(world: &World, position: Vec2) -> Target {
+/// Whether a gesture that starts at `position` has to keep its positions as they are.
+pub(super) fn starts_pinned(world: &World, position: Vec2) -> bool {
+    node_at(world, position).is_some_and(|hit| position_matters(world, hit))
+}
+
+/// `pinned` is for a position of a gesture that [`starts_pinned`].
+pub(super) fn classify(world: &World, position: Vec2, pinned: bool) -> Target {
     let hit = node_at(world, position);
     // `target_alternatives` offers a position to `AppTarget::at`, which may move it.
-    if hit.is_some_and(|hit| position_matters(world, hit)) {
+    if pinned || hit.is_some_and(|hit| position_matters(world, hit)) {
         return Target::screen(position);
     }
     let subject = hit.and_then(|hit| named(world, hit));
