@@ -8,7 +8,7 @@
 | `just check`       | Type-check everything                           | `cargo check --workspace --all-targets --all-features`                            |
 | `just check-targets` | Type-check macOS and Windows, every feature; adds the two rustup targets | `CARGO_FEATURE_PURE=1 CARGO_FEATURE_NO_NEON=1 cargo check ... --all-features --target ...` |
 | `just test`        | Unit, integration and doc tests                 | `cargo test --workspace --all-targets --all-features` plus the same with `--doc`  |
-| `just quick`       | Tests with Bevy linked dynamically; takes `cargo test` arguments | `cargo test --workspace --all-features --features bevy/dynamic_linking` |
+| `just quick`       | Tests, Bevy linked dynamically | `LD_LIBRARY_PATH="$(rustc --print target-libdir)" cargo test --workspace --all-features --features bevy/dynamic_linking` |
 | `just lint`        | Format check, clippy, rustdoc, warnings denied  | `cargo fmt --all -- --check`, `cargo clippy ... -- -D warnings`, `cargo doc ...`  |
 | `just fmt`         | Format in place                                 | `cargo fmt --all`                                                                 |
 | `just doc`         | Rustdoc, warnings denied                        | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --document-private-items` |
@@ -46,6 +46,9 @@ because Bevy is built once more. Filters and flags are those of `cargo test`:
 
 The `bevy/dynamic_linking` feature stays on the command line. In a `Cargo.toml`
 it would reach dependents. `just ci` does not use it.
+
+Doc tests need the toolchain's library directory on the loader path, or they fail to
+load `libstd`. On macOS the variable is `DYLD_FALLBACK_LIBRARY_PATH`.
 
 ## Disk use
 
