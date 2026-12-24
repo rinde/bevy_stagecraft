@@ -1039,3 +1039,64 @@ fn gpu_a_window_the_app_changes_is_in_the_picture_of_that_frame() {
         }
     }
 }
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_panicking_app_closure_errors_each_scenario_and_the_run_goes_on() {
+    let dir = dir("recorder-panicking-build");
+    let recording = Recorder::new(|_app| panic!("the build blew up"))
+        .scenario(click_pause("first", false))
+        .scenario(click_pause("second", false))
+        .record(&dir)
+        .expect("recording goes on");
+
+    let errors: Vec<_> = recording.scenarios.iter().map(|one| &one.outcome).collect();
+    for outcome in &errors {
+        assert!(
+            matches!(
+                outcome,
+                RecordingOutcome::Errored(ScenarioError::Panicked(message))
+                    if message == "building the app panicked: the build blew up"
+            ),
+            "{outcome:?}"
+        );
+    }
+    assert_eq!(errors.len(), 2);
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_panicking_settle_closure_errors_only_its_own_scenario() {
+    let dir = dir("recorder-panicking-settle");
+    let broken = click_pause("broken", false).view(|world| {
+        world.insert_resource(NeverSettles);
+    });
+    let recording = Recorder::new(|_app| {})
+        .settle(|world| {
+            assert!(
+                !world.contains_resource::<NeverSettles>(),
+                "the settle blew up"
+            );
+            true
+        })
+        .scenario(broken)
+        .scenario(click_pause("calm", false))
+        .record(&dir)
+        .expect("recording goes on");
+
+    let first = recording.scenarios.first().map(|one| &one.outcome);
+    assert!(
+        matches!(
+            first,
+            Some(RecordingOutcome::Errored(ScenarioError::Panicked(message)))
+                if message == "the settle closure panicked: the settle blew up"
+        ),
+        "{first:?}"
+    );
+    assert!(
+        recording
+            .scenarios
+            .get(1)
+            .is_some_and(bevy_stagecraft::ScenarioRecording::passed)
+    );
+}

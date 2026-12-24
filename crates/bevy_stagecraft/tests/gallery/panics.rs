@@ -11,7 +11,7 @@ use bevy::{
 };
 use bevy_stagecraft::{
     Gallery, GalleryAction, GalleryPlugin, GalleryRunReport, GalleryState, Outcome, Scenario,
-    ScenarioResult, Step, player::ScenarioReport,
+    ScenarioResult, SessionRecorder, Step, player::ScenarioReport,
 };
 
 thread_local! {
@@ -261,4 +261,51 @@ fn a_panicking_setup_or_view_closure_fails_the_setup() {
         ask(&mut app, GalleryAction::Select(0));
         assert_failed_setup(&mut app, message);
     }
+}
+
+#[derive(Resource)]
+struct BrokenReset;
+
+fn breaking_reset(world: &mut World) {
+    reset_app(world);
+    assert!(
+        world.remove_resource::<BrokenReset>().is_none(),
+        "the reset blew up"
+    );
+}
+
+const RESET_PANIC: &str = "the gallery's reset closure panicked: the reset blew up";
+
+fn breaking_app() -> App {
+    app_with(
+        GalleryPlugin::new(Gallery::new().group("All", [adds(1)]))
+            .with_reset(breaking_reset)
+            .with_loop_pause(u16::MAX),
+    )
+}
+
+#[test]
+fn a_panicking_reset_fails_the_setup_and_the_next_run_is_clean() {
+    let mut app = breaking_app();
+    app.world_mut().insert_resource(BrokenReset);
+
+    ask(&mut app, GalleryAction::Select(0));
+
+    assert_failed_setup(&mut app, RESET_PANIC);
+    ask(&mut app, GalleryAction::Restart);
+    run_until(&mut app, 200, finished);
+    let report = app.world().resource::<ScenarioReport>();
+    assert!(report.passed(), "{report:?}");
+}
+
+#[test]
+fn a_panicking_reset_starts_no_new_recording() {
+    let mut app = breaking_app();
+    app.world_mut().insert_resource(BrokenReset);
+
+    ask(&mut app, GalleryAction::NewEmpty);
+
+    let state = app.world().resource::<GalleryState>();
+    assert_eq!(state.status(), format!("Reset failed: {RESET_PANIC}"));
+    assert!(!app.world().resource::<SessionRecorder>().is_recording());
 }

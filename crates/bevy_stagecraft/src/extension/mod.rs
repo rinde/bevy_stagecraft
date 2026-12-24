@@ -496,7 +496,10 @@ pub(crate) fn capture_setup(
     let Some(data) = data_in::<SetupPoint>(world)? else {
         return Ok(None);
     };
-    let Some(captured) = data.capture(world, dir, stem)? else {
+    let Some(captured) = call_app(format_args!("the app setup's `capture`"), || {
+        data.capture(world, dir, stem)
+    })??
+    else {
         return Ok(None);
     };
     let Some(registry) = world.get_resource::<AppTypeRegistry>() else {
@@ -510,9 +513,10 @@ pub(crate) fn current_view(world: &World) -> Result<Option<View>, String> {
     let Some(data) = data_in::<ViewPoint>(world)? else {
         return Ok(None);
     };
-    let (Some(current), Some(registry)) =
-        (data.current(world), world.get_resource::<AppTypeRegistry>())
-    else {
+    let current = call_app(format_args!("the app view's `current`"), || {
+        data.current(world)
+    })?;
+    let (Some(current), Some(registry)) = (current, world.get_resource::<AppTypeRegistry>()) else {
         return Ok(None);
     };
     let value = AppValue::from_typed(&registry.read(), current, data);
@@ -521,7 +525,13 @@ pub(crate) fn current_view(world: &World) -> Result<Option<View>, String> {
 
 pub(crate) fn app_target_at(world: &World, position: Vec2) -> Option<Target> {
     let data = data_in::<TargetPoint>(world).ok()??;
-    let found = data.at(world, position)?;
+    let found = call_app(format_args!("the app target's `at`"), || {
+        data.at(world, position)
+    })
+    .unwrap_or_else(|error| {
+        bevy::log::warn!("{error}; no app target is read there");
+        None
+    })?;
     let registry = world.get_resource::<AppTypeRegistry>()?;
     let value = AppValue::from_typed(&registry.read(), found, data);
     Some(Target::App(value))

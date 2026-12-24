@@ -130,7 +130,14 @@ pub(crate) fn app_facts(types: &TypeRegistry, probe: Probe<'_>) -> Vec<AppCheckV
         return Vec::new();
     };
     let mut facts: Vec<AppCheckValue> = Vec::new();
-    for fact in check.facts(&probe) {
+    let found = call_app(format_args!("the app check's `facts`"), || {
+        check.facts(&probe)
+    })
+    .unwrap_or_else(|error| {
+        bevy::log::warn!("{error}; no app facts are read");
+        Vec::new()
+    });
+    for fact in found {
         let value = AppValue::from_typed(types, fact, check.clone());
         if !facts.contains(&value) {
             facts.push(value);

@@ -12,6 +12,7 @@ use bevy::{
 
 use super::Verdict;
 use crate::{
+    extension::call_app,
     gallery::{
         GalleryReset,
         catalog::Gallery,
@@ -87,6 +88,15 @@ pub(super) fn release_held(world: &mut World) {
     if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
         player.forget_pressed();
     }
+}
+
+pub(super) fn reset_app(world: &mut World) -> Result<(), String> {
+    let Some(reset) = world.get_resource::<GalleryReset>().cloned() else {
+        return Ok(());
+    };
+    call_app(format_args!("the gallery's reset closure"), || {
+        (reset.0)(world);
+    })
 }
 
 pub(super) fn chosen_variant(world: &World, state: &GalleryState) -> Variant {
@@ -166,9 +176,7 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
         player.stop();
         drop(player.take_trace());
     }
-    if let Some(reset) = world.get_resource::<GalleryReset>().cloned() {
-        (reset.0)(world);
-    }
+    let reset = reset_app(world);
     if let Some(mut input) = world.get_resource_mut::<SyntheticInput>() {
         input.forget_cursor();
     }
@@ -190,16 +198,22 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
             || format!("Skipped: {} does not run in this variant", scenario.name()),
             |disabled| format!("Not run: {} ({})", scenario.name(), disabled.describe()),
         );
+        if let Err(error) = reset {
+            state.status = format!("Reset failed: {error}");
+        }
         return Verdict::Accepted;
     }
     if let Some(mut player) = world.remove_resource::<ScenarioPlayer>() {
         player.hold_panics(world);
         world.insert_resource(player);
     }
-    let mut setup = refused.map_or_else(
-        || scenario.run_setup(world),
-        |problem| Err(problem.to_string()),
-    );
+    // A half-reset world is not one to set up.
+    let mut setup = reset.and_then(|()| {
+        refused.map_or_else(
+            || scenario.run_setup(world),
+            |problem| Err(problem.to_string()),
+        )
+    });
     let mut view = Ok(());
     if setup.is_ok() {
         match scenario.run_view_catching(world) {

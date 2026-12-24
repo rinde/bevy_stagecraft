@@ -4,11 +4,10 @@ use bevy::ecs::world::World;
 
 use super::{
     RECORDING_NAME, Verdict,
-    playback::{give_to_user, release_held, set_drive},
+    playback::{give_to_user, release_held, reset_app, set_drive},
 };
 use crate::{
     gallery::{
-        GalleryReset,
         pick::spelled,
         run::{Drive, Run},
         state::{GalleryState, GalleryTab, Suggestions},
@@ -38,27 +37,31 @@ pub(super) fn record(world: &mut World, state: &mut GalleryState) -> Verdict {
     Verdict::Accepted
 }
 
-fn clear(world: &mut World, state: &mut GalleryState) {
+/// Empties the world even where the reset closure panics.
+fn clear(world: &mut World, state: &mut GalleryState) -> Result<(), String> {
     release_held(world);
     if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
         player.stop();
         drop(player.take_trace());
     }
-    if let Some(reset) = world.get_resource::<GalleryReset>().cloned() {
-        (reset.0)(world);
-    }
+    let reset = reset_app(world);
     if let Some(mut input) = world.get_resource_mut::<SyntheticInput>() {
         input.forget_cursor();
     }
     world.insert_resource(ScenarioReport::default());
     state.run = Run::None;
     state.setup = Ok(());
+    reset
 }
 
 /// Accepted once the world is emptied, whether or not the recording starts.
 pub(super) fn new_empty(world: &mut World, state: &mut GalleryState) -> Verdict {
-    clear(world, state);
-    record(world, state);
+    match clear(world, state) {
+        Ok(()) => {
+            record(world, state);
+        }
+        Err(error) => state.status = format!("Reset failed: {error}"),
+    }
     Verdict::Accepted
 }
 
