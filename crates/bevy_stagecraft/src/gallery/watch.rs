@@ -43,7 +43,7 @@ pub(super) fn reload_changed_files(
                 let Some(entry) = gallery.get(index) else {
                     continue;
                 };
-                let name = entry.scenario.name().to_owned();
+                let name = gallery.distinct_name(index).unwrap_or_default();
                 if let Some(error) = entry.error() {
                     let first = error.lines().next().unwrap_or_default();
                     state.status = format!("{name} does not load: {first}");

@@ -291,3 +291,91 @@ fn a_run_of_everything_adds_the_group_where_name_and_path_repeat() {
         ]
     );
 }
+
+fn gallery_status(app: &App) -> String {
+    app.world().resource::<GalleryState>().status().to_owned()
+}
+
+fn shows_line(app: &mut App, start: &str) -> bool {
+    texts(app).iter().any(|text| text.starts_with(start))
+}
+
+#[test]
+fn status_line_and_details_name_files_of_one_name_by_their_path() {
+    let dir = same_name_in_two_folders("folders-selected");
+    let mut app = watching_app(&dir);
+    // A looping run restarts, which clears the line.
+    ask(&mut app, GalleryAction::ToggleLoop);
+    ask(&mut app, GalleryAction::Select(1));
+    run_until(&mut app, 400, finished);
+    settle(&mut app);
+    assert!(shows_line(&mut app, "from a file (shop/buy.ron): "));
+    let titles = texts(&mut app)
+        .iter()
+        .filter(|text| *text == "from a file (shop/buy.ron)")
+        .count();
+    assert_eq!(titles, 2, "the catalog entry and the details panel");
+
+    std::fs::write(dir.join("bank/buy.ron"), scenario_file(15)).expect("written");
+    let_the_gallery_look(&mut app);
+    assert_eq!(gallery_status(&app), "Reloaded from a file (bank/buy.ron)");
+    std::fs::write(dir.join("shop/buy.ron"), "nonsense").expect("written");
+    let_the_gallery_look(&mut app);
+    let status = gallery_status(&app);
+    assert!(
+        status.starts_with("from a file (shop/buy.ron) does not load: "),
+        "{status}"
+    );
+}
+
+#[test]
+fn refusing_a_file_that_never_loaded_names_the_group_where_the_path_repeats() {
+    let [bank, shop] = ["bank", "shop"].map(|name| {
+        let dir = scenario_dir(&format!("refused-{name}"));
+        std::fs::write(dir.join("buy.ron"), "nonsense").expect("written");
+        dir
+    });
+    let gallery = Gallery::new()
+        .directory("Bank", &bank, &Registry::default())
+        .directory("Shop", &shop, &Registry::default());
+    let mut app = app_with(GalleryPlugin::new(gallery).with_reset(reset_app));
+    ask(&mut app, GalleryAction::Select(1));
+    let status = gallery_status(&app);
+    assert!(
+        status.starts_with(r#"buy (buy.ron) in "Shop" does not load: "#),
+        "{status}"
+    );
+}
+
+#[test]
+fn status_line_names_the_group_of_a_scenario_that_does_not_play() {
+    let skipped = || Scenario::new("twice").skip("later");
+    let gallery = Gallery::new()
+        .group("Bank", [skipped()])
+        .group("Shop", [skipped()]);
+    let mut app = app_with(GalleryPlugin::new(gallery).with_reset(reset_app));
+    ask(&mut app, GalleryAction::Select(1));
+    let status = gallery_status(&app);
+    assert!(
+        status.starts_with(r#"Not run: twice in "Shop" ("#),
+        "{status}"
+    );
+}
+
+#[test]
+fn adding_a_picked_check_names_the_group_of_the_scenario() {
+    let gallery = Gallery::new()
+        .group("Bank", [adds(0)])
+        .group("Shop", [adds(0)]);
+    let mut app = app_with(GalleryPlugin::new(gallery).with_reset(reset_app));
+    ask(&mut app, GalleryAction::Select(1));
+    run_until(&mut app, 100, |world| frames(world) >= 2);
+    pick_button(&mut app, "Add");
+    ask(&mut app, GalleryAction::AddPickedCheck(0));
+    let status = gallery_status(&app);
+    let name = format!("{} in \"Shop\"", adds(0).name());
+    assert!(
+        status.contains(&format!("to the expect of {name};")),
+        "{status}"
+    );
+}
