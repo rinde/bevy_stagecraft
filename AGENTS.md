@@ -70,7 +70,7 @@ Read the file when its trigger applies. Each file is under `agent-docs/`.
 | [code-practices.md](agent-docs/code-practices.md) | clippy complains, or you write production code |
 | [bevy.md](agent-docs/bevy.md) | you add a system, touch Bevy features or the Bevy version |
 | [determinism.md](agent-docs/determinism.md) | a scenario differs between runs or runners |
-| [testing.md](agent-docs/testing.md) | you write a test, or a test needs a GPU |
+| [testing.md](agent-docs/testing.md) | you write a test, run mutation testing, or a test needs a GPU |
 | [dependencies.md](agent-docs/dependencies.md) | `just deny` fails, you add a dependency or you handle a Dependabot pull request |
 | [architecture.md](agent-docs/architecture.md) | you need how the modules fit together: waiting, errors, captured values, screenshots |
 | [modules.md](agent-docs/modules.md) | you look for the module that does something |

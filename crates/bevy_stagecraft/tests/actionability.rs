@@ -9,8 +9,9 @@
 mod common;
 
 use bevy::{
+    camera::RenderTarget,
     prelude::*,
-    ui::{InteractionDisabled, px},
+    ui::{InteractionDisabled, percent, px},
     ui_widgets::Button,
 };
 use bevy_stagecraft::{
@@ -36,6 +37,15 @@ fn go_button() -> impl Bundle {
         BackgroundColor(Color::WHITE),
         children![Text::new("Go")],
     )
+}
+
+fn full_window() -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        width: percent(100),
+        height: percent(100),
+        ..Node::default()
+    }
 }
 
 fn spawn_go(world: &mut World) {
@@ -251,6 +261,57 @@ fn a_hidden_button_fails_saying_it_is_not_visible() {
         message.starts_with("Text(\"Go\") is not visible: it is hidden"),
         "{message}"
     );
+}
+
+#[test]
+fn a_button_whose_middle_is_off_one_side_of_the_window_is_not_visible() {
+    let scenario = click_go("off the window").action_timeout(3).setup(|world| {
+        spawn_go(world);
+        let mut buttons = world.query_filtered::<&mut Node, With<Button>>();
+        for mut node in buttons.iter_mut(world) {
+            node.left = px(-80);
+        }
+    });
+    let (report, _) = play(&scenario);
+    let message = failure(&report, 0);
+    assert!(
+        message.starts_with("Text(\"Go\") is not visible: its middle lies outside the window"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_hidden_node_in_front_of_a_button_does_not_cover_it() {
+    let scenario = click_go("hidden curtain").setup(|world| {
+        spawn_go(world);
+        world.spawn((full_window(), Visibility::Hidden, GlobalZIndex(10)));
+    });
+    let (report, activations) = play(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(activations, 1);
+}
+
+#[test]
+fn a_node_another_camera_draws_elsewhere_does_not_cover_a_button() {
+    let scenario = click_go("other camera").setup(|world| {
+        spawn_go(world);
+        let elsewhere = world
+            .spawn((
+                Camera2d,
+                Camera {
+                    order: -1,
+                    ..Camera::default()
+                },
+                RenderTarget::None {
+                    size: UVec2::new(800, 600),
+                },
+            ))
+            .id();
+        world.spawn((full_window(), UiTargetCamera(elsewhere), GlobalZIndex(10)));
+    });
+    let (report, activations) = play(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(activations, 1);
 }
 
 #[test]

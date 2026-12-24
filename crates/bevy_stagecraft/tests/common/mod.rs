@@ -94,6 +94,8 @@ pub fn headless_app() -> App {
 
 pub fn dir(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    // A test that failed may have left a file here, and `remove_dir_all` leaves a file.
+    drop(fs::remove_file(&dir));
     drop(fs::remove_dir_all(&dir));
     dir
 }
