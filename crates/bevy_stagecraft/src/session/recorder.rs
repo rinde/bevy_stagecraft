@@ -4,6 +4,7 @@ use core::{fmt, time::Duration};
 use std::{fs, path::Path};
 
 use bevy::{
+    app::AppExit,
     ecs::{
         message::{Message, MessageCursor, Messages},
         query::With,
@@ -270,6 +271,21 @@ pub(super) fn record_session(world: &mut World) {
         None => {}
     }
     world.insert_resource(recorder);
+}
+
+pub(super) fn save_on_exit(world: &mut World) {
+    let closing = world
+        .get_resource::<Messages<AppExit>>()
+        .is_some_and(|messages| !messages.is_empty());
+    let recording = world
+        .get_resource::<SessionRecorder>()
+        .is_some_and(SessionRecorder::is_recording);
+    if closing && recording {
+        match stop(world) {
+            Ok(saved) => bevy::log::info!("{}", saved.describe()),
+            Err(error) => bevy::log::error!("cannot save the session: {error}"),
+        }
+    }
 }
 
 /// Rounds to a tenth of a pixel so a file does not fill with digits.

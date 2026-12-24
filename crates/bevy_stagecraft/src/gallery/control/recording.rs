@@ -1,0 +1,165 @@
+//! Starting and stopping a recording, and the checks it suggests.
+
+use bevy::ecs::world::World;
+
+use super::{
+    RECORDING_NAME, Verdict,
+    playback::{give_to_user, release_held},
+};
+use crate::{
+    gallery::{
+        GalleryReset,
+        pick::spelled,
+        run::Run,
+        state::{GalleryState, GalleryTab, Suggestions},
+    },
+    input::SyntheticInput,
+    player::{ScenarioPlayer, ScenarioReport},
+    session::{
+        self, DEFAULT_CHECKPOINT_KEY, SavedSession, SessionConfig, SessionError, SessionRecorder,
+    },
+};
+
+pub(super) fn record(world: &mut World, state: &mut GalleryState) -> Verdict {
+    if let Err(error) = session::start(world, RECORDING_NAME) {
+        state.status = format!("Cannot record: {error}");
+        return Verdict::Refused;
+    }
+    give_to_user(world, state);
+    // After `start`: a refused recording leaves the script holding what it holds.
+    if state.selected().is_some() {
+        release_held(world);
+    }
+    let key = world
+        .get_resource::<SessionConfig>()
+        .map_or(DEFAULT_CHECKPOINT_KEY, |config| config.hooks.checkpoint());
+    state.status =
+        format!("Recording: use the app ({key:?} takes a checkpoint), then press Stop recording");
+    Verdict::Accepted
+}
+
+fn clear(world: &mut World, state: &mut GalleryState) {
+    release_held(world);
+    if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
+        player.stop();
+        drop(player.take_trace());
+    }
+    if let Some(reset) = world.get_resource::<GalleryReset>().cloned() {
+        (reset.0)(world);
+    }
+    if let Some(mut input) = world.get_resource_mut::<SyntheticInput>() {
+        input.forget_cursor();
+    }
+    world.insert_resource(ScenarioReport::default());
+    state.run = Run::None;
+    state.setup = Ok(());
+}
+
+/// Accepted once the world is emptied, whether or not the recording starts.
+pub(super) fn new_empty(world: &mut World, state: &mut GalleryState) -> Verdict {
+    clear(world, state);
+    record(world, state);
+    Verdict::Accepted
+}
+
+pub(super) fn stop_recording(world: &mut World, state: &mut GalleryState) -> Verdict {
+    match session::stop(world) {
+        Ok(saved) => show_saved(state, saved),
+        Err(error @ SessionError::Unsaved { .. }) => state.status = cannot_save(&error),
+        Err(error) => {
+            state.status = format!("Cannot save the recording: {error}");
+            return Verdict::Refused;
+        }
+    }
+    state.tab = GalleryTab::Scenario;
+    Verdict::Accepted
+}
+
+fn show_saved(state: &mut GalleryState, saved: SavedSession) {
+    let suggestions = Suggestions::new(saved);
+    let (ticked, all) = suggestions.tally();
+    state.status = format!(
+        "{}, {}",
+        suggestions.session().describe(),
+        suggested(ticked, all)
+    );
+    state.suggestions = Some(suggestions);
+}
+
+fn cannot_save(error: &SessionError) -> String {
+    format!("Cannot save the recording: {error}. Press Retry save to try again")
+}
+
+pub(super) fn retry_save(world: &mut World, state: &mut GalleryState, recording: bool) {
+    let Some(mut recorder) = world.get_resource_mut::<SessionRecorder>() else {
+        return;
+    };
+    let (mut written, result) = recorder.save_unsaved();
+    // A checklist would cover the panel of the recording that is on.
+    if let Some(saved) = written.pop() {
+        if recording {
+            state.status = saved.describe();
+        } else {
+            state.tab = GalleryTab::Scenario;
+            show_saved(state, saved);
+        }
+    }
+    if let Err(error) = result {
+        state.status = cannot_save(&error);
+    }
+}
+
+fn suggested(ticked: usize, all: usize) -> String {
+    match all {
+        0 => "no checks suggested".to_owned(),
+        1 => format!("{ticked} of 1 suggested check kept"),
+        _ => format!("{ticked} of {all} suggested checks kept"),
+    }
+}
+
+pub(super) fn toggle_suggestion(state: &mut GalleryState, checkpoint: Option<usize>, index: usize) {
+    let Some(suggestions) = state.suggestions.as_mut() else {
+        return;
+    };
+    let saved = match checkpoint {
+        Some(checkpoint) => suggestions.toggle_at_checkpoint(checkpoint, index),
+        None => suggestions.toggle(index),
+    };
+    state.status = match saved {
+        Ok(()) => {
+            let (ticked, all) = suggestions.tally();
+            format!(
+                "Saved {}, {}",
+                suggestions.session().path.display(),
+                suggested(ticked, all)
+            )
+        }
+        Err(error @ SessionError::Edited { .. }) => by_hand(suggestions, checkpoint, index, &error),
+        Err(error) => format!("Cannot save the checks: {error}"),
+    };
+}
+
+fn by_hand(
+    suggestions: &Suggestions,
+    checkpoint: Option<usize>,
+    index: usize,
+    error: &SessionError,
+) -> String {
+    let entry = checkpoint.map_or_else(
+        || suggestions.entries().nth(index),
+        |checkpoint| suggestions.checkpoint_entries(checkpoint).nth(index),
+    );
+    let Some((check, ticked)) = entry else {
+        return error.to_string();
+    };
+    let check = spelled(check);
+    let (line, list) = match checkpoint {
+        Some(_) => (format!("Check({check})"), "steps"),
+        None => (check, "expect"),
+    };
+    if ticked {
+        format!("Check not added: {error}. Paste into `{list}`: {line}")
+    } else {
+        format!("Check not removed: {error}. Delete from `{list}`: {line}")
+    }
+}

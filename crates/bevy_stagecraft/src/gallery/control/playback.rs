@@ -1,0 +1,319 @@
+//! `release_held` cancels every finger the script holds so the app sees a cancel.
+//! A jump pauses at its step and is refused while recording.
+
+use bevy::{
+    ecs::world::World,
+    input::{ButtonInput, keyboard::KeyCode, mouse::MouseButton, touch::Touches},
+    log::warn,
+    math::Vec2,
+    text::RemSize,
+    window::{PrimaryWindow, Window},
+};
+
+use super::Verdict;
+use crate::{
+    gallery::{
+        GalleryReset,
+        catalogue::Gallery,
+        run::{Drive, Run, RunPhase},
+        state::{GalleryState, PendingStep, ScenarioResult},
+    },
+    input::SyntheticInput,
+    player::{ScenarioPlayer, ScenarioReport},
+    scenario::Scenario,
+    script::check_scale_factor,
+    variant::Variant,
+};
+
+/// Updates before the script starts, so layout and picking have seen the new
+/// UI. Matches the headless runner.
+const SETTLE_UPDATES: u8 = 2;
+
+/// Every change of drive goes through here, so a jump left behind never halts the player.
+pub(super) fn set_drive(world: &mut World, state: &mut GalleryState, to: Drive) {
+    let jumping = state.jumping_to().is_some();
+    let Run::Active { drive, .. } = &mut state.run else {
+        return;
+    };
+    *drive = to;
+    if jumping
+        && !matches!(to, Drive::Jumping(_))
+        && let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>()
+    {
+        player.pause_before(None);
+    }
+}
+
+pub(super) fn give_to_user(world: &mut World, state: &mut GalleryState) {
+    if let Run::Skipped { taken_over, .. } = &mut state.run {
+        *taken_over = true;
+    }
+    set_drive(world, state, Drive::TakenOver);
+}
+
+fn give_to_script(world: &mut World, state: &mut GalleryState) {
+    if let Run::Skipped { taken_over, .. } = &mut state.run {
+        *taken_over = false;
+    }
+    set_drive(world, state, Drive::Playing);
+}
+
+pub(super) fn release_held(world: &mut World) {
+    let buttons: Vec<MouseButton> = world
+        .get_resource::<ButtonInput<MouseButton>>()
+        .map_or_default(|input| input.get_pressed().copied().collect());
+    let keys: Vec<KeyCode> = world
+        .get_resource::<ButtonInput<KeyCode>>()
+        .map_or_default(|input| input.get_pressed().copied().collect());
+    let fingers: Vec<(u64, Vec2)> = world.get_resource::<Touches>().map_or_default(|touches| {
+        touches
+            .iter()
+            .map(|touch| (touch.id(), touch.position()))
+            .collect()
+    });
+    if let Some(mut input) = world.get_resource_mut::<SyntheticInput>() {
+        for (finger, position) in fingers {
+            input.touch_cancel(finger, position);
+        }
+        for button in buttons {
+            input.release_button(button);
+        }
+        for key in keys {
+            input.release_key(key);
+        }
+    }
+    if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
+        player.forget_pressed();
+    }
+}
+
+pub(super) fn chosen_variant(world: &World, state: &GalleryState) -> Variant {
+    world
+        .get_resource::<Gallery>()
+        .and_then(|gallery| gallery.variant(state.variant))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Restores what the app had where the scenario sets none; the first call
+/// remembers it.
+fn fit_window(world: &mut World, state: &mut GalleryState, scenario: &Scenario) {
+    let original_rem = *state
+        .original_rem
+        .get_or_insert_with(|| world.get_resource::<RemSize>().copied().unwrap_or_default());
+    if scenario.fit_rem_size(world).is_none() {
+        world.insert_resource(original_rem);
+    }
+    let scale = scenario
+        .scale()
+        .filter(|scale| check_scale_factor(*scale).is_ok());
+    for mut window in world
+        .query_filtered::<&mut Window, bevy::ecs::query::With<PrimaryWindow>>()
+        .iter_mut(world)
+    {
+        let resolution = &mut window.resolution;
+        let (original_width, original_height, original_scale) =
+            *state.original_window.get_or_insert_with(|| {
+                (
+                    resolution.width(),
+                    resolution.height(),
+                    resolution.scale_factor_override(),
+                )
+            });
+        let (width, height) = scenario
+            .window()
+            .map_or((original_width, original_height), |(width, height)| {
+                (pixels(width), pixels(height))
+            });
+        let scale = scale.or(original_scale);
+        if resolution.scale_factor_override() != scale {
+            resolution.set_scale_factor_override(scale);
+        }
+        if (resolution.width(), resolution.height()) != (width, height) {
+            resolution.set(width, height);
+        }
+    }
+}
+
+pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict {
+    let Some(entry) = world
+        .get_resource::<Gallery>()
+        .and_then(|gallery| gallery.get(index))
+        .cloned()
+    else {
+        bevy::log::warn!("the gallery has no entry {index}");
+        return Verdict::Refused;
+    };
+    if let Some(error) = entry.error().filter(|_| entry.is_unloaded()) {
+        let first = error.lines().next().unwrap_or_default();
+        state.status = format!("{} does not load: {first}", entry.scenario.name());
+        return Verdict::Refused;
+    }
+    let variant = chosen_variant(world, state);
+    let refused = variant.problem(&entry.scenario);
+    let scenario = variant.varied(&entry.scenario);
+    release_held(world);
+    if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
+        player.stop();
+        drop(player.take_trace());
+    }
+    if let Some(reset) = world.get_resource::<GalleryReset>().cloned() {
+        (reset.0)(world);
+    }
+    if let Some(mut input) = world.get_resource_mut::<SyntheticInput>() {
+        input.forget_cursor();
+    }
+    fit_window(world, state, &scenario);
+    let disabled = entry.scenario.disabled();
+    if variant.skips(&entry.scenario) || disabled.is_some() {
+        world.insert_resource(ScenarioReport {
+            name: scenario.name().into(),
+            ..ScenarioReport::default()
+        });
+        state.run = Run::Skipped {
+            entry: index,
+            taken_over: false,
+        };
+        state
+            .results
+            .insert((index, state.variant), ScenarioResult::Skipped);
+        state.setup = Ok(());
+        state.status = disabled.map_or_else(
+            || format!("Skipped: {} does not run in this variant", scenario.name()),
+            |disabled| format!("Not run: {} ({})", scenario.name(), disabled.describe()),
+        );
+        return Verdict::Accepted;
+    }
+    if let Some(mut player) = world.remove_resource::<ScenarioPlayer>() {
+        player.hold_panics(world);
+        world.insert_resource(player);
+    }
+    let mut setup = refused.map_or_else(
+        || scenario.run_setup(world),
+        |problem| Err(problem.to_string()),
+    );
+    let mut view = Ok(());
+    if setup.is_ok() {
+        match scenario.run_view_catching(world) {
+            Ok(arranged) => view = arranged,
+            Err(panic) => setup = Err(panic),
+        }
+    }
+    world.insert_resource(ScenarioReport {
+        name: scenario.name().into(),
+        ..ScenarioReport::default()
+    });
+    state.run = Run::Active {
+        entry: index,
+        phase: RunPhase::Settling(SETTLE_UPDATES),
+        drive: Drive::Playing,
+    };
+    state.clock_ahead = false;
+    state.status = match (&setup, view) {
+        (Err(error), _) => format!("Setup failed: {error}"),
+        (Ok(()), Err(error)) => format!("View failed: {error}"),
+        (Ok(()), Ok(())) => String::new(),
+    };
+    state.setup = setup;
+    Verdict::Accepted
+}
+
+pub(super) fn select_variant(
+    world: &mut World,
+    state: &mut GalleryState,
+    variant: usize,
+) -> Verdict {
+    let count = world
+        .get_resource::<Gallery>()
+        .map_or(1, Gallery::variant_count);
+    if variant >= count {
+        warn!("the gallery has no variant {variant}");
+        return Verdict::Refused;
+    }
+    state.variant = variant;
+    state
+        .selected()
+        .map_or(Verdict::Accepted, |index| select(world, state, index))
+}
+
+pub(super) fn restart(world: &mut World, state: &mut GalleryState) -> Verdict {
+    state
+        .selected()
+        .map_or(Verdict::Refused, |index| select(world, state, index))
+}
+
+pub(super) fn jump_to(world: &mut World, state: &mut GalleryState, step: usize) -> Verdict {
+    let Some(index) = state.selected() else {
+        "Select a scenario to jump in".clone_into(&mut state.status);
+        return Verdict::Refused;
+    };
+    let verdict = select(world, state, index);
+    if verdict == Verdict::Accepted && state.run.drive().is_some() {
+        set_drive(world, state, Drive::Jumping(step));
+        state.status = format!("Playing up to step {}", step + 1);
+    }
+    verdict
+}
+
+pub(super) fn toggle_play(world: &mut World, state: &mut GalleryState) -> Verdict {
+    match state.run {
+        Run::Active {
+            drive: Drive::TakenOver,
+            ..
+        }
+        | Run::Skipped {
+            taken_over: true, ..
+        } => give_to_script(world, state),
+        Run::None | Run::Skipped { .. } => return Verdict::Refused,
+        Run::Active {
+            entry,
+            phase: RunPhase::Finished(_),
+            ..
+        } if !state.looping => return select(world, state, entry),
+        Run::Active {
+            drive: Drive::Playing | Drive::Jumping(_),
+            ..
+        } => set_drive(world, state, Drive::Paused),
+        Run::Active { .. } => set_drive(world, state, Drive::Playing),
+    }
+    Verdict::Accepted
+}
+
+pub(super) fn step(world: &mut World, state: &mut GalleryState, whole: bool) -> Verdict {
+    if state.run.drive().is_none() || state.is_finished() {
+        return Verdict::Refused;
+    }
+    let pending = if whole {
+        let player = world.get_resource::<ScenarioPlayer>();
+        PendingStep::Step {
+            from_started: player.map_or(0, ScenarioPlayer::steps_started),
+            from_boundary: player.is_none_or(ScenarioPlayer::at_step_boundary),
+        }
+    } else {
+        PendingStep::Frame
+    };
+    set_drive(world, state, Drive::Stepping(pending));
+    Verdict::Accepted
+}
+
+pub(super) fn take_over(world: &mut World, state: &mut GalleryState) -> Verdict {
+    if state.selected().is_none() || state.is_taken_over() {
+        return Verdict::Refused;
+    }
+    give_to_user(world, state);
+    release_held(world);
+    Verdict::Accepted
+}
+
+pub(super) fn resume(world: &mut World, state: &mut GalleryState) -> Verdict {
+    if !state.is_taken_over() {
+        return Verdict::Refused;
+    }
+    give_to_script(world, state);
+    Verdict::Accepted
+}
+
+/// Sizes above 65535 are not real windows.
+fn pixels(size: u32) -> f32 {
+    f32::from(u16::try_from(size).unwrap_or(u16::MAX))
+}

@@ -9,7 +9,8 @@ use bevy::{
 };
 
 use crate::{
-    player::{Outcome, ScenarioReport},
+    outcome::Outcome,
+    report::ScenarioReport,
     scenario::{Modifiers, Step, flatten, with_group_path},
     targets::Target,
 };

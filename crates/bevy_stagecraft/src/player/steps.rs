@@ -12,17 +12,14 @@ use bevy::{
     math::Vec2,
 };
 
-use super::{
-    Aim, CheckKind, Op, Outcome, Running, ScenarioReport,
-    pressed::Pressed,
-    report::{fail_step, record_check, record_expects},
-};
+use super::{Aim, CheckKind, Op, Outcome, Running, ScenarioReport, pressed::Pressed};
 use crate::{
     check::{
         Check, Measure,
         screenshot::{self, Readiness},
     },
     input::{SyntheticEvent, SyntheticInput, character_events},
+    report::{fail_step, record_check, record_expects},
     scenario::{Modifiers, Step},
     targets::{
         Action, Detail, NotActionable, ResolvedTarget, Target, actionable, pressable, resolve,

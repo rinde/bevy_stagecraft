@@ -20,29 +20,25 @@ use bevy::{
 
 mod catch;
 mod pressed;
-mod report;
 mod run;
 mod scenes;
 mod steps;
 
 use crate::{
     check::{CapturedValues, Check, screenshot::Pictures, suggest::NoiseFilter},
+    headless::ExternallyDriven,
     input::{SyntheticEvent, SyntheticInput, SyntheticInputSystems},
     probe::check_hover,
+    report::{fail_step, record_expects},
     scenario::{ORIGIN, Scenario, Step, flatten},
     script::check_structure,
     targets::{Detail, NotActionable},
     trace::{ScenarioTrace, TargetTrace, TraceCaptured, TracePoint},
 };
 
-pub use self::report::{CheckKind, CheckRecord, ScenarioReport, ScenarioStatus, StepRecord};
-use self::{
-    pressed::Pressed,
-    report::{fail_step, record_expects},
-    scenes::SceneWait,
-    steps::move_targets,
-};
+use self::{pressed::Pressed, scenes::SceneWait, steps::move_targets};
 pub use crate::outcome::Outcome;
+pub use crate::report::{CheckKind, CheckRecord, ScenarioReport, ScenarioStatus, StepRecord};
 
 const LOGGED_PANICS_LIMIT: usize = 32;
 
@@ -80,10 +76,6 @@ impl Plugin for ScenarioPlayerPlugin {
             .add_systems(First, sync_error_handler);
     }
 }
-
-/// Present when something else, such as the gallery, advances the script.
-#[derive(Resource, Debug, Default, Clone, Copy)]
-pub(crate) struct ExternallyDriven;
 
 #[derive(Debug)]
 enum Op {
