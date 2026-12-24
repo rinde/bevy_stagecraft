@@ -394,6 +394,12 @@ impl ScenarioPlayer {
         if two { 2 } else { 1 }
     }
 
+    /// Whether a failure cut the run short.
+    #[cfg(feature = "gallery")]
+    pub(crate) fn aborted(&self) -> bool {
+        self.run().is_some_and(|run| run.aborted)
+    }
+
     fn halt(&mut self) {
         self.phase = match core::mem::take(&mut self.phase) {
             Phase::Running(run) => Phase::Halted(run),

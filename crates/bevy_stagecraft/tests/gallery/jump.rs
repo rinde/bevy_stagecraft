@@ -3,7 +3,7 @@ use crate::support::*;
 use bevy::{input::ButtonState, prelude::*};
 use bevy_stagecraft::{
     Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, NoiseFilter, Scenario, Step,
-    Target, player::ScenarioReport,
+    Target, TraceWorld, player::ScenarioReport,
 };
 
 fn jumped_to(app: &mut App, step: usize) {
@@ -239,8 +239,13 @@ fn a_click_held_across_the_end_of_a_run_jumps_because_the_row_survives() {
     assert!(status.contains("Paused before step 4"), "{status}");
 }
 
+fn inspected(app: &App) -> (Option<usize>, TraceWorld) {
+    let state = app.world().resource::<GalleryState>();
+    (state.trace_step(), state.trace_world())
+}
+
 #[test]
-fn a_jump_that_ends_at_a_failure_names_the_step_that_failed() {
+fn a_jump_that_ends_at_a_failure_names_and_inspects_the_step_that_failed() {
     let scenario = Scenario::new("fails in step 2")
         .setup(spawn_app)
         .window_size(640, 480)
@@ -252,9 +257,16 @@ fn a_jump_that_ends_at_a_failure_names_the_step_that_failed() {
         ]);
     let mut app =
         app_with(GalleryPlugin::new(Gallery::new().group("All", [scenario])).with_reset(reset_app));
-    jumped_to(&mut app, 3);
-    let status = app.world().resource::<GalleryState>().status().to_owned();
-    assert_eq!(status, "Step 2 failed, so step 4 was not reached");
+    for target in [3, 2] {
+        jumped_to(&mut app, target);
+        let status = app.world().resource::<GalleryState>().status().to_owned();
+        let number = target + 1;
+        assert_eq!(
+            status,
+            format!("Step 2 failed, so step {number} was not reached")
+        );
+        assert_eq!(inspected(&app), (Some(1), TraceWorld::Before));
+    }
 }
 
 #[test]
@@ -271,6 +283,7 @@ fn a_jump_past_a_failed_check_says_that_it_failed() {
     jumped_to(&mut app, 1);
     let status = app.world().resource::<GalleryState>().status().to_owned();
     assert_eq!(status, "Paused before step 2, step 1 failed");
+    assert_eq!(inspected(&app), (Some(1), TraceWorld::Before));
 }
 
 #[test]
