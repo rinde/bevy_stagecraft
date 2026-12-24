@@ -673,6 +673,38 @@ fn gpu_a_scenario_that_never_settles_does_not_lose_the_others() {
 
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_last_scenario_that_errors_while_settling_does_not_abort_its_thread() {
+    for (name, panics) in [("never-settles", false), ("settle-panics", true)] {
+        let dir = dir(&format!("recorder-last-{name}"));
+        // Only joining a handle waits for the thread's destructors, where the abort happens.
+        let recorded = std::thread::spawn(move || {
+            let stuck = click_pause(name, false).view(|world| {
+                world.insert_resource(NeverSettles);
+            });
+            Recorder::new(|_app| {})
+                .settle(move |world| {
+                    let stuck = world.contains_resource::<NeverSettles>();
+                    assert!(!(stuck && panics), "the settle blew up");
+                    !stuck
+                })
+                .scenario(click_pause("before", false))
+                .scenario(stuck)
+                .record(&dir)
+        })
+        .join();
+
+        let recording = recorded.expect("no panic").expect("recording goes on");
+        assert!(matches!(
+            recording.scenarios.get(1).map(|scenario| &scenario.outcome),
+            Some(RecordingOutcome::Errored(
+                ScenarioError::NeverSettled | ScenarioError::Panicked(_)
+            ))
+        ));
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_the_json_report_tells_how_each_scenario_ended_and_where_its_pictures_are() {
     let dir = dir("recorder-json-report");
     let stuck = click_pause("errors", false).view(|world| {
@@ -681,7 +713,6 @@ fn gpu_the_json_report_tells_how_each_scenario_ended_and_where_its_pictures_are(
     let recording = Recorder::new(|_app| {})
         .every(5)
         .settle(|world| !world.contains_resource::<NeverSettles>())
-        // Not last: see https://github.com/rinde/bevy_stagecraft/issues/547.
         .scenario(stuck)
         .scenario(click_pause("passes", false))
         .scenario(click_pause("fails", true))
