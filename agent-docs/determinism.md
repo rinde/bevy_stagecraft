@@ -34,6 +34,10 @@ frame in every runner: the player asks, or in a world without `Pictures` only
 ends the update, and resolves the check in a later one, which also plays what
 follows.
 
+That frame is for the first poll only. A check that a `Within` polls again takes
+one frame per poll: the recorder asks for the next picture in the update that
+found the check pending.
+
 Bevy advances time before the player runs, so the update that asks has had its
 frame. The recorder moves the clock by nothing until the picture is there
 (`stop_clock_for_picture`), clicks do not age in those updates, and the check
@@ -41,8 +45,8 @@ resolves only in an update with a running clock, where the input after it lands.
 
 The waiting updates still run: the report's frame numbers and anything that
 counts updates rather than time differ from a headless run. So does a `Within`
-that polls a screenshot more than once, which the recorder waits out and the
-others skip at once.
+that waits for a screenshot to hold, which the recorder waits out and the others
+skip at once.
 
 ## System order
 

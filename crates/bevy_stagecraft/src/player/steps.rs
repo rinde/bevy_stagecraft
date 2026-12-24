@@ -749,7 +749,9 @@ impl Running {
         waited: u32,
     ) -> Option<Vec<Option<Outcome>>> {
         // The recorder's wait for a picture ends in a frame of its own, so every runner plays one.
-        if world.get_resource::<Pictures>().is_none()
+        // Later polls get theirs from `request_next`.
+        if waited == 0
+            && world.get_resource::<Pictures>().is_none()
             && checks.iter().any(|check| check.has_screenshot())
         {
             if self.picture_frame == PictureFrame::NotPlaying {
@@ -781,6 +783,10 @@ impl Running {
             })
             .collect::<Vec<_>>();
         screenshot::conclude(world, &mut outcomes, &mut report.screenshots);
+        if outcomes.iter().any(Option::is_none) && checks.iter().any(|check| check.has_screenshot())
+        {
+            screenshot::request_next(world);
+        }
         Some(outcomes)
     }
 }
