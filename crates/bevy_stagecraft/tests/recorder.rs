@@ -10,13 +10,8 @@ mod app_types;
 mod common;
 mod responsive;
 
-use std::{
-    fs,
-    sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    },
-};
+use core::sync::atomic::{AtomicU32, Ordering};
+use std::{fs, sync::Arc};
 
 use app_types::{UiSetup, UiView};
 use bevy::{
