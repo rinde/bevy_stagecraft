@@ -22,6 +22,7 @@ mod catch;
 mod pressed;
 mod run;
 mod scenes;
+mod scroll;
 mod steps;
 
 use crate::{
@@ -115,6 +116,8 @@ struct Running {
     cursor: Vec2,
     touches: BTreeMap<u8, Vec2>,
     aim: Option<Aim>,
+    /// The last `ScrollIntoView` step that moved a scroll area.
+    scrolled: Option<usize>,
     aborted: bool,
     tracing: bool,
     /// For the step being tried this frame.
@@ -649,6 +652,7 @@ impl ScenarioPlayer {
             cursor,
             touches: BTreeMap::new(),
             aim: None,
+            scrolled: None,
             aborted: false,
             tracing: self.tracing.is_some(),
             detail: Detail::Full,

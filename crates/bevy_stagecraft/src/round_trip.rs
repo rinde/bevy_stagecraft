@@ -230,6 +230,7 @@ fn steps() -> Vec<Step> {
         Step::TouchTap(_) => Step::touch_tap(from()),
         Step::TouchDrag { .. } => Step::touch_drag(from(), to(), 7),
         Step::Wheel { .. } => Step::wheel(-1.5, 3.0),
+        Step::ScrollIntoView(_) => Step::scroll_into_view(to()),
         Step::Key { .. } => Step::Key { key, modifiers: Modifiers::NONE },
         Step::KeyUp { .. } => Step::KeyUp { key, modifiers: Modifiers::NONE },
         Step::Tap { .. } => Step::tap(key),

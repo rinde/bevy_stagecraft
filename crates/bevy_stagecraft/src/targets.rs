@@ -268,6 +268,27 @@ pub(crate) fn actionable(
     actionable::actionable(world, target, action, detail)
 }
 
+/// A widget a scroll can be aimed at, and why its middle cannot be seen, if it cannot.
+#[derive(Debug)]
+pub(crate) struct Sighting {
+    pub found: ResolvedTarget,
+    pub widget: Entity,
+    pub out_of_view: Option<String>,
+}
+
+pub(crate) fn sight(
+    world: &World,
+    target: &Target,
+    detail: Detail,
+    forced: bool,
+) -> Result<Sighting, NotActionable> {
+    actionable::sight(world, target, detail, forced)
+}
+
+pub(crate) fn stable(world: &World, widget: Entity, label: &str) -> Result<(), NotActionable> {
+    actionable::stable(world, widget, label)
+}
+
 pub(crate) fn pressable(
     world: &World,
     widget: Entity,
