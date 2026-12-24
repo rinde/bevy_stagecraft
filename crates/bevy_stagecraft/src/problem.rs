@@ -14,6 +14,7 @@ pub enum Extension {
     View,
     Target,
     Check,
+    Action,
 }
 
 impl Extension {
@@ -24,6 +25,7 @@ impl Extension {
             Self::View => "AppView",
             Self::Target => "AppTarget",
             Self::Check => "AppCheck",
+            Self::Action => "AppAction",
         }
     }
 
@@ -34,6 +36,7 @@ impl Extension {
             Self::View => "app view",
             Self::Target => "app target",
             Self::Check => "app check",
+            Self::Action => "app action",
         }
     }
 }

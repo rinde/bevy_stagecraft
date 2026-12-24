@@ -13,8 +13,9 @@ use std::{
 
 use bevy::prelude::*;
 use bevy_stagecraft::{
-    AppCheck, AppSetup, AppTarget, AppView, CheckResult, Probe, ReflectAppCheck, ReflectAppSetup,
-    ReflectAppTarget, ReflectAppView, Registry, ResolvedTarget, Scenario,
+    AppAction, AppCheck, AppSetup, AppTarget, AppView, CheckResult, Probe, ReflectAppAction,
+    ReflectAppCheck, ReflectAppSetup, ReflectAppTarget, ReflectAppView, Registry, ResolvedTarget,
+    Scenario,
 };
 
 #[derive(Reflect)]
@@ -62,6 +63,18 @@ enum ExampleCheck {
 
 impl AppCheck for ExampleCheck {
     fn run(&self, _: &Probe) -> CheckResult {
+        Ok(())
+    }
+}
+
+#[derive(Reflect)]
+#[reflect(AppAction)]
+enum ExampleAction {
+    ServerSays(String),
+}
+
+impl AppAction for ExampleAction {
+    fn apply(&self, _: &mut World) -> Result<(), String> {
         Ok(())
     }
 }

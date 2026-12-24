@@ -73,8 +73,8 @@ apart, and keeps it until it is dropped: a running schedule calls the handler it
 started with, even after a restore. With all 256 slots taken nothing is
 installed, and a panic ends the test.
 
-`AppCheck::run` and `AppTarget::resolve` are called by the player, not by the
-executor, so no handler sees their panics. `extension::call_app` catches them
+`AppCheck::run`, `AppTarget::resolve` and `AppAction::apply` are called by the
+player, not by the executor, so no handler sees their panics. `extension::call_app` catches them
 where they are called; a panic there is a broken check or a target that will
 never resolve, never a missing one.
 `Scenario::run_setup` and `run_view` catch the app's setup and view the same

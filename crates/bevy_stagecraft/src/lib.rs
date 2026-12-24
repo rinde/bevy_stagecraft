@@ -57,9 +57,10 @@ pub use check::{
     tree_snapshot,
 };
 pub use extension::{
-    AppCheckValue, AppField, AppSetup, AppSetupValue, AppTarget, AppTargetValue, AppType, AppValue,
-    AppVariant, AppView, AppViewValue, Extension, ReflectAppSetup, ReflectAppTarget,
-    ReflectAppView, Setup, SeveralAppTypes, View, app_type,
+    AppAction, AppActionValue, AppCheckValue, AppField, AppSetup, AppSetupValue, AppTarget,
+    AppTargetValue, AppType, AppValue, AppVariant, AppView, AppViewValue, Extension,
+    ReflectAppAction, ReflectAppSetup, ReflectAppTarget, ReflectAppView, Setup, SeveralAppTypes,
+    View, app_type,
 };
 pub use files::{
     FileOutcome, FileResult, load_ron_file, ron_files, run_ron_files, run_ron_tagged,

@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     annotation::Disabled,
     check::{Check, Measure},
-    extension::{AppSetup, AppView, Setup, View, call_app},
+    extension::{AppAction, AppActionValue, AppSetup, AppValue, AppView, Setup, View, call_app},
     targets::{DEFAULT_ACTION_TIMEOUT, Target},
 };
 
@@ -229,6 +229,9 @@ pub enum Step {
         value: Measure,
     },
     Caption(String),
+    /// Does something in the app, taking one frame: `App(ServerSays("full"))`. An error or a
+    /// panic fails the step and stops the script.
+    App(AppActionValue),
     /// Waits at most `frames` for the target instead of the action timeout:
     /// `Timeout(120, MoveTo(Text("Go")))`. Around a step that does not wait for a target, the
     /// scenario is refused.
@@ -405,7 +408,8 @@ impl Step {
             | Self::Wheel { .. }
             | Self::ScrollIntoView(_)
             | Self::Key { .. }
-            | Self::KeyUp { .. } => 1,
+            | Self::KeyUp { .. }
+            | Self::App(_) => 1,
             Self::Tap { .. } | Self::TouchTap(_) => 2,
             Self::Glide { frames, .. } => u32::from((*frames).max(1)),
             Self::TouchDrag { frames, .. } => {
@@ -485,6 +489,11 @@ impl Step {
     }
 
     #[must_use]
+    pub fn app<T: AppAction + Reflect + GetTypeRegistration + TypePath>(action: T) -> Self {
+        Self::App(AppValue::of(action))
+    }
+
+    #[must_use]
     pub fn with_timeout(self, frames: u16) -> Self {
         Self::Timeout(frames, Box::new(self))
     }
@@ -549,7 +558,8 @@ impl Step {
             | Self::Type { into: None, .. }
             | Self::Wait(_)
             | Self::Check(_)
-            | Self::Caption(_) => Vec::new(),
+            | Self::Caption(_)
+            | Self::App(_) => Vec::new(),
         }
     }
 
@@ -581,7 +591,8 @@ impl Step {
             | Self::Type { into: None, .. }
             | Self::Wait(_)
             | Self::Check(_)
-            | Self::Caption(_) => Vec::new(),
+            | Self::Caption(_)
+            | Self::App(_) => Vec::new(),
         }
     }
 }

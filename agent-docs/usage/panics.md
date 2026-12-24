@@ -18,7 +18,9 @@ The player calls [an app's own check or target](extension-points.md) itself, so
 a panic there is reported as that check's or target's failure, naming it and the
 message. The check counts as one that cannot run: `Not` does not turn it into a
 pass, and like any failed check it does not skip the rest of the steps. A step
-whose target panics fails at once, without waiting.
+whose target panics fails at once, without waiting. A panic in
+[an app's own action](extension-points.md#the-apps-own-actions), or in a command
+it queues, fails its step, naming the action, and stops the script.
 
 A panic directly inside a setup or view, whether a closure, an `AppSetup` or an
 `AppView`, is a setup failure naming it and the message, in every runner. In the

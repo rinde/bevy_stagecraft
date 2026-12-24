@@ -1,5 +1,5 @@
-//! The app's own setups, views, targets and checks: one reflected enum each, marked with
-//! `#[reflect(AppSetup)]`, `AppView`, `AppTarget` or `AppCheck`.
+//! The app's own setups, views, targets, checks and actions: one reflected enum each, marked with
+//! `#[reflect(AppSetup)]`, `AppView`, `AppTarget`, `AppCheck` or `AppAction`.
 //!
 //! Bevy's type registry finds each enum: no registration call, no name. A second type for
 //! one extension point is a load error naming both.
@@ -8,6 +8,7 @@
 //! the script loads against a [`Registry`](crate::Registry), so a misspelled variant is a
 //! load error, not a failure part way through a run.
 
+mod action;
 pub(crate) mod check;
 mod setup;
 mod target;
@@ -34,6 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use self::check::{AppCheck, ReflectAppCheck};
 pub use self::{
+    action::{AppAction, ReflectAppAction},
     setup::{AppSetup, ReflectAppSetup, Setup},
     target::{AppTarget, ReflectAppTarget},
     view::{AppView, ReflectAppView, View},
@@ -132,10 +134,26 @@ impl AppPoint for CheckPoint {
     }
 }
 
+#[derive(Debug, Clone, Copy, TypePath)]
+pub struct ActionPoint;
+
+impl ExtensionPoint for ActionPoint {
+    type Data = ReflectAppAction;
+    const EXTENSION: Extension = Extension::Action;
+}
+
+impl AppPoint for ActionPoint {
+    type App<'a> = dyn AppAction + 'a;
+    fn cast<'a>(data: &Self::Data, value: &'a dyn Reflect) -> Option<&'a Self::App<'a>> {
+        data.get(value)
+    }
+}
+
 pub type AppSetupValue = AppValue<SetupPoint>;
 pub type AppViewValue = AppValue<ViewPoint>;
 pub type AppTargetValue = AppValue<TargetPoint>;
 pub type AppCheckValue = AppValue<CheckPoint>;
+pub type AppActionValue = AppValue<ActionPoint>;
 
 /// A value of the app's own type for one extension point `K`, kept as RON text until the
 /// script loads.
@@ -586,6 +604,7 @@ pub fn app_type(
         Extension::View => of::<ViewPoint>(types),
         Extension::Target => of::<TargetPoint>(types),
         Extension::Check => of::<CheckPoint>(types),
+        Extension::Action => of::<ActionPoint>(types),
     }
 }
 

@@ -24,7 +24,8 @@ the tooling modules fit together is in
 | `problem` | Why a script does not load (`Problem`) and the `Extension` kinds. | `problem.rs` |
 | `ron_text` | The RON options every script text is read and written with. | `ron_text.rs` |
 | `annotation` | Tags, skip, fixme and should-fail for scenarios, and the tag filter. | `annotation.rs` |
-| `extension` | The app's extension points as reflected enums (setup, view, target, check). | `extension/` |
+| `extension` | The app's extension points as reflected enums (setup, view, target, check, action). | `extension/` |
+| `extension::action` | `AppAction`, the trait and type data of the app's own actions. | `extension/action.rs` |
 | `extension::check` | `AppCheck`, the trait and type data of the app's own checks. | `extension/check.rs` |
 | `script` | The serde data model of a scenario file (RON), `Scenario`'s conversions to and from it, and load errors. | `script.rs` |
 | `trace` | The per-step trace of a run (`ScenarioTrace`, `StepView`). | `trace.rs` |

@@ -7,7 +7,7 @@ use bevy::{
 
 use crate::{
     check::{Check, Comparison, Measure, TextMatch, Tolerance, Unit, Value},
-    extension::{AppCheckValue, AppSetupValue, AppTargetValue, AppViewValue},
+    extension::{AppActionValue, AppCheckValue, AppSetupValue, AppTargetValue, AppViewValue},
     scenario::{Modifiers, Scenario, Step},
     script::{FORMAT_VERSION, Script, Setup, View, assert_round_trips},
     targets::{Target, WidgetRole},
@@ -239,6 +239,9 @@ fn steps() -> Vec<Step> {
         Step::Check(_) => Step::check(Check::shows("Pause")),
         Step::Capture { .. } => Step::capture("ghosts", Measure::count_of(["Ghost"])),
         Step::Caption(_) => Step::caption("done, \"really\""),
+        Step::App(_) => Step::App(
+            AppActionValue::from_ron("ServerSays(\"full\")").expect("one RON value"),
+        ),
         Step::Timeout(..) => Step::click().with_timeout(120),
         Step::Force(_) => Step::click().with_timeout(3).forced(),
         Step::Group { .. } => Step::group(

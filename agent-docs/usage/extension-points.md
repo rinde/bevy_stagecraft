@@ -57,6 +57,43 @@ of `TrackRaisedOnBridge`, `StationNamed(String)`, `Joined(from: Target, to: Targ
   that is not found that way can still be added with
   `registry.register_type::<T>()`.
 
+## The app's own actions
+
+A UI also reacts to what no pointer or key does: a message from a server, a
+download that finishes, a change in the game. A step triggers one as a variant of
+one enum marked `#[reflect(AppAction)]`:
+
+```rust,ignore
+use bevy_stagecraft::{AppAction, ReflectAppAction};
+
+#[derive(Reflect, Debug, Clone)]
+#[reflect(AppAction)]
+enum RailAction {
+    ServerSays(String),
+}
+
+impl AppAction for RailAction {
+    fn apply(&self, world: &mut World) -> Result<(), String> { /* .. */ }
+}
+
+Step::app(RailAction::ServerSays("full".into()))
+```
+
+A file writes the step as `App(..)`:
+
+```ron
+App(ServerSays("full")),
+Check(Shows("full")),
+```
+
+- The step takes one frame: the action runs in `PreUpdate`, so that frame's
+  `Update` sees it.
+- An error or a panic fails the step and stops the script.
+- It waits for no target, so `Timeout(..)` and `Force(..)` refuse it.
+- As with checks, the value is read when the scenario loads, one type per app,
+  and `Registry::app_type(Extension::Action)` lists the variants.
+- A session recording writes no such step.
+
 ## The app's own setups, views and targets
 
 Setups, views and targets follow the same pattern: one enum per extension

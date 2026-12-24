@@ -220,31 +220,8 @@ impl Running {
             | Step::TouchDrag { .. }
             | Step::Click(_)
             | Step::Press(_)
-            | Step::Type { into: Some(_), .. }
-                if !forced =>
-            {
-                self.ops.push_back(Op::Act {
-                    step: index,
-                    action: step,
-                    timeout,
-                    waited: 0,
-                });
-            }
-            Step::MoveTo(_)
-            | Step::Glide { .. }
-            | Step::Drag { .. }
-            | Step::TouchDown { .. }
-            | Step::TouchMove { .. }
-            | Step::TouchTap(_)
-            | Step::TouchDrag { .. }
-            | Step::Click(_)
-            | Step::Press(_)
             | Step::Type { into: Some(_), .. } => {
-                if let Err(NotActionable::Yet(message) | NotActionable::Never(message)) =
-                    self.act(world, index, &step, true)
-                {
-                    self.abort(report, index, message);
-                }
+                self.expand_pointer(world, report, index, step, timeout, forced);
             }
             Step::TouchUp { finger } => self.lift(report, index, finger, TouchPhase::Ended),
             Step::TouchCancel { finger } => self.lift(report, index, finger, TouchPhase::Canceled),
@@ -290,6 +267,33 @@ impl Running {
             }),
             Step::Capture { name, value } => self.capture(world, report, index, name, &value),
             Step::Caption(text) => self.ops.push_back(Op::Caption(text)),
+            Step::App(action) => self.ops.push_back(Op::App {
+                step: index,
+                action,
+            }),
+        }
+    }
+
+    fn expand_pointer(
+        &mut self,
+        world: &World,
+        report: &mut ScenarioReport,
+        index: usize,
+        step: Step,
+        timeout: u16,
+        forced: bool,
+    ) {
+        if !forced {
+            self.ops.push_back(Op::Act {
+                step: index,
+                action: step,
+                timeout,
+                waited: 0,
+            });
+        } else if let Err(NotActionable::Yet(message) | NotActionable::Never(message)) =
+            self.act(world, index, &step, true)
+        {
+            self.abort(report, index, message);
         }
     }
 
