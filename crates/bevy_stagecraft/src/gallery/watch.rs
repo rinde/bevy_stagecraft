@@ -1,10 +1,12 @@
 //! Reads scenario files again when they change, never during a run of
-//! everything or of the list. A good reload of the selected entry asks for a `Restart` unless
+//! everything or of the list. A good reload of the selected entry restarts it unless
 //! recording; a file that does not load keeps the entry and reports the reason.
 
 use bevy::ecs::system::{Local, ResMut};
 
-use super::{Gallery, GalleryAction, GalleryEntry, GalleryState, Reload, catalog::WATCH_INTERVAL};
+use super::{
+    Gallery, GalleryEntry, GalleryState, Reload, catalog::WATCH_INTERVAL, state::SelectedFile,
+};
 
 fn is_own(gallery: &Gallery, state: &GalleryState, index: usize) -> bool {
     gallery
@@ -51,7 +53,7 @@ pub(super) fn reload_changed_files(
                         state.status = format!("Reloaded {name}");
                     }
                     if state.selected() == Some(index) && !state.is_recording() {
-                        state.request(GalleryAction::Restart);
+                        state.selected_file = SelectedFile::Reloaded;
                     }
                 }
             }

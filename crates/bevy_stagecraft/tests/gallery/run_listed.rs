@@ -1,8 +1,9 @@
 use crate::common::*;
 use crate::support::*;
-use bevy::{app::AppExit, prelude::*};
+use bevy::{app::AppExit, prelude::*, window::PrimaryWindow};
 use bevy_stagecraft::{
-    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Scenario, ScenarioResult, Step,
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Registry, Scenario, ScenarioResult,
+    Step, player::ScenarioReport,
 };
 
 /// Fails for as long as the app has [`Broken`].
@@ -264,4 +265,149 @@ fn run_failed_plays_a_file_that_did_not_load_once_it_is_fixed() {
         &mut app,
         "Run failed done: 1 of 1, 0 failed"
     ));
+}
+
+fn fails_when_large(name: &str) -> Scenario {
+    Scenario::new(name)
+        .setup(|world| {
+            spawn_app(world);
+            let width = world
+                .query_filtered::<&Window, With<PrimaryWindow>>()
+                .single(world)
+                .expect("window")
+                .width();
+            if width > 700.0 {
+                world.resource_mut::<Count>().0 = 99;
+            }
+        })
+        .window_size(640, 480)
+        .expect_check(Check::resource::<Count>(".0").eq(0_u32))
+}
+
+fn wide_fails_app() -> App {
+    variant_app([fails_when_large("wide"), adds(1)], default_and_large())
+}
+
+fn run_to_variant(app: &mut App, variant: usize) {
+    run_until(app, 2_000, |world| {
+        world.resource::<GalleryState>().variant() == variant
+    });
+}
+
+fn chosen(app: &App) -> usize {
+    app.world().resource::<GalleryState>().variant()
+}
+
+#[test]
+fn a_run_names_the_failed_variants_and_goes_back_to_the_chosen_one() {
+    let mut app = wide_fails_app();
+    ask(&mut app, GalleryAction::RunAll);
+    run_to_the_end(&mut app, "Run all");
+    for _ in 0..30 {
+        app.update();
+    }
+    assert!(shows(&mut app, "Failed in: large"), "{:?}", texts(&mut app));
+    assert_eq!(chosen(&app), 0);
+    let state = app.world().resource::<GalleryState>();
+    assert_eq!(state.selected(), Some(1));
+    assert!(!state.is_playing());
+    assert_eq!(app.world().resource::<ScenarioReport>().name, "add 1");
+}
+
+#[test]
+fn a_scenario_chosen_during_a_run_plays_in_the_chosen_variant() {
+    let mut app = wide_fails_app();
+    ask(&mut app, GalleryAction::RunAll);
+    run_to_variant(&mut app, 1);
+    ask(&mut app, GalleryAction::Select(1));
+    assert_eq!(chosen(&app), 0);
+}
+
+#[test]
+fn a_variant_chosen_during_a_run_stays_chosen() {
+    let mut app = wide_fails_app();
+    ask(&mut app, GalleryAction::RunAll);
+    ask(&mut app, GalleryAction::SelectVariant(1));
+    ask(&mut app, GalleryAction::Select(1));
+    assert_eq!(chosen(&app), 1);
+}
+
+#[test]
+fn run_all_asked_again_halfway_keeps_the_chosen_variant() {
+    let mut app = wide_fails_app();
+    ask(&mut app, GalleryAction::RunAll);
+    run_to_variant(&mut app, 1);
+    ask(&mut app, GalleryAction::RunAll);
+    run_to_the_end(&mut app, "Run all");
+    assert_eq!(chosen(&app), 0);
+}
+
+#[test]
+fn run_all_after_a_stopped_run_goes_back_to_the_chosen_variant() {
+    let mut app = wide_fails_app();
+    ask(&mut app, GalleryAction::RunAll);
+    run_to_variant(&mut app, 1);
+    ask(&mut app, GalleryAction::TogglePlay);
+    assert_eq!(chosen(&app), 1, "a stopped run keeps the variant shown");
+    ask(&mut app, GalleryAction::RunAll);
+    run_to_the_end(&mut app, "Run all");
+    assert_eq!(chosen(&app), 0);
+}
+
+#[test]
+fn choosing_a_file_that_does_not_load_stops_the_run() {
+    let dir = scenario_dir("run-all-broken-choice");
+    let good = Scenario::new("a")
+        .step(Step::wait(20))
+        .to_ron()
+        .expect("a scenario exports");
+    std::fs::write(dir.join("a.ron"), good).expect("written");
+    std::fs::write(dir.join("b.ron"), "not a scenario").expect("written");
+    let mut app = app_with(
+        GalleryPlugin::new(
+            Gallery::new()
+                .directory("Files", &dir, &Registry::default())
+                .variants(default_and_large()),
+        )
+        .with_reset(reset_app),
+    );
+    ask(&mut app, GalleryAction::RunAll);
+    run_to_variant(&mut app, 1);
+    ask(&mut app, GalleryAction::Select(1));
+    assert_eq!(chosen(&app), 1, "what plays on keeps its variant");
+    for _ in 0..60 {
+        app.update();
+    }
+    assert!(
+        status_line(&mut app).starts_with("Run all stopped: 1 of 4, 0 failed. b does not load:"),
+        "{}",
+        status_line(&mut app)
+    );
+}
+
+#[test]
+fn restarting_for_a_changed_file_keeps_the_totals() {
+    let dir = scenario_dir("run-all-reload-totals");
+    let file = dir.join("a.ron");
+    let write = |frames| {
+        let ron = Scenario::new("a")
+            .step(Step::wait(frames))
+            .to_ron()
+            .expect("a scenario exports");
+        std::fs::write(&file, ron).expect("written");
+    };
+    write(20);
+    let mut app = watching_app(&dir);
+    ask(&mut app, GalleryAction::RunAll);
+    write(100);
+    run_to_the_end(&mut app, "Run all");
+    let resets = app.world().resource::<Resets>().0;
+    let_the_gallery_look(&mut app);
+    app.update();
+    assert_eq!(app.world().resource::<Resets>().0, resets + 1, "restarted");
+    assert!(
+        status_line(&mut app).starts_with("Run all done: 1 of 1, 0 failed. a: playing"),
+        "{}",
+        status_line(&mut app)
+    );
 }

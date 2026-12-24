@@ -27,8 +27,7 @@ pub(super) use self::run_all::cut_run_short;
 use self::{
     pick::{apply_pick, toggle_pick},
     playback::{
-        chosen_variant, jump_to, restart, resume, select, select_variant, set_drive, step,
-        take_over, toggle_play,
+        chosen_variant, jump_to, restart, resume, select, set_drive, step, take_over, toggle_play,
     },
     recording::{name_recording, new_empty, record, retry_save, stop_recording, toggle_suggestion},
     run_all::{record_outcome, run_next},
@@ -38,7 +37,7 @@ use super::{
     run::{Drive, Run, RunPhase},
     state::{
         FilterFocus, GalleryAction, GalleryPhase, GalleryState, GalleryTab, ListedKind,
-        PendingStep, Picking, Recording, ScenarioResult, TraceWorld,
+        PendingStep, Picking, Recording, ScenarioResult, SelectedFile, TraceWorld,
     },
     ui::followed_step,
 };
@@ -340,12 +339,22 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
     }
     finish_naming(world, state);
     let interrupts = interrupts_listed_run(&action);
+    let chooses_entry = matches!(action, GalleryAction::Select(_));
     if perform(world, state, action, recording) == Verdict::Accepted {
         forget(state, forgets);
         if interrupts {
             state.interrupt_listed_run();
         }
+    } else if chooses_entry && state.is_running_listed() {
+        // A file that does not load still stops the run, or the run overwrites the reason.
+        state.interrupt_listed_run();
     }
+}
+
+fn restart_reloaded(world: &mut World, state: &mut GalleryState) {
+    let listed = state.listed.take();
+    apply(world, state, GalleryAction::Restart);
+    state.listed = listed;
 }
 
 fn perform(
@@ -355,8 +364,10 @@ fn perform(
     recording: bool,
 ) -> Verdict {
     match action {
-        GalleryAction::Select(index) => return select(world, state, index),
-        GalleryAction::SelectVariant(variant) => return select_variant(world, state, variant),
+        GalleryAction::Select(index) => return listed::choose(world, state, index),
+        GalleryAction::SelectVariant(variant) => {
+            return listed::choose_variant(world, state, variant);
+        }
         GalleryAction::Restart => return restart(world, state),
         GalleryAction::RunAll => return listed::start(world, state, ListedKind::All),
         GalleryAction::RunFailed => return listed::start(world, state, ListedKind::Failed),
@@ -431,6 +442,9 @@ pub(super) fn apply_requests(world: &mut World) {
     };
     for action in core::mem::take(&mut state.pending) {
         apply(world, &mut state, action);
+    }
+    if core::mem::take(&mut state.selected_file) == SelectedFile::Reloaded {
+        restart_reloaded(world, &mut state);
     }
     // Bevy's mouse picking may read this update's input before the gallery
     // sorts it: switch it off as soon as the script or pick mode takes over.
@@ -612,8 +626,7 @@ fn finish(world: &mut World, state: &mut GalleryState, entry: usize) {
     }
     set_phase(state, RunPhase::Finished(state.loop_pause));
     if listed {
-        // A looping replay would take the end of the run off the screen.
-        set_drive(world, state, Drive::Paused);
+        listed::leave_paused(world, state);
     }
 }
 

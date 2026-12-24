@@ -26,7 +26,7 @@ pub use self::{
 };
 
 pub(super) use self::{
-    catalog::{filter_entries, rebuild_catalog},
+    catalog::{filter_entries, name_failed_variants, rebuild_catalog},
     controls::style_controls,
     details::update_details,
     follow::{follow_steps, reveal_selected},
