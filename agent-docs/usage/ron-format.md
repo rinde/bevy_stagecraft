@@ -19,7 +19,8 @@ step and suggests close names) and a value that does not fit its field: values
 are read with Bevy's `TypedReflectDeserializer` against the field's type.
 A common mistake says what to write instead: text in quotes where a name goes,
 text without quotes, a misspelled name (`did you mean ..?`) or a missing
-`format_version`.
+`format_version`. The setup, the view and the values inside `App(..)` get the
+same hints.
 
 The current format is version 3. Versions 1 and 2 are still read: version 2
 added checks spelled out as data, version 3 the built-in checks below and the

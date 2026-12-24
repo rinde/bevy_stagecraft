@@ -117,7 +117,7 @@ fn a_misspelled_variant_is_a_load_error_naming_the_step_and_listing_the_variants
     assert_eq!(*type_name, "UiCheck");
     assert_eq!(
         message,
-        "unknown variant `Actvated`, expected one of `ActivatedOnce`, `Activated`, `Found`, `ActivatedBetween`"
+        "unknown variant `Actvated`; did you mean `Activated`? Expected one of `ActivatedOnce`, `Activated`, `Found`, `ActivatedBetween`"
     );
     assert_eq!(
         variants,

@@ -189,8 +189,8 @@ impl core::error::Error for ExportError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LoadError {
-    /// For a mistake inside a spelled-out [`Check`] the position is where the whole check ends,
-    /// as checks are read whole.
+    /// For a mistake inside a spelled-out [`Check`], a setup or a view, the position is where
+    /// that value ends, as each is read whole.
     Syntax(String),
     UnsupportedVersion {
         found: u32,

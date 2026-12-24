@@ -43,6 +43,7 @@ pub use self::{
 pub use crate::problem::Extension;
 use crate::{
     problem::{Problem, several_message},
+    ron_text::{Examples, explain_message, ron_options},
     targets::Target,
 };
 
@@ -324,9 +325,12 @@ impl<K: ExtensionPoint> AppValue<K> {
                 .map(AppVariant::form)
                 .collect(),
         };
-        let read = crate::ron_text::ron_options()
+        let read = ron_options()
             .from_str_seed(text, TypedReflectDeserializer::new(registration, types))
-            .map_err(|error| bad(without_stack(&error.code.to_string()).to_owned()))?;
+            .map_err(|error| {
+                let message = without_stack(&error.code.to_string()).to_owned();
+                bad(explain_app(message, registration))
+            })?;
         let from = registration.data::<ReflectFromReflect>().ok_or_else(|| {
             Problem::Other(format!(
                 "`{type_name}` cannot be built from reflection; keep `FromReflect`, which `#[derive(Reflect)]` gives"
@@ -433,6 +437,21 @@ fn type_targets_within(
         _ => {}
     }
     Ok(())
+}
+
+fn explain_app(message: String, registration: &TypeRegistration) -> String {
+    let variants = describe(registration).variants;
+    // A variant without fields is a whole value as written.
+    let example = variants
+        .iter()
+        .find(|variant| variant.fields.is_empty())
+        .or_else(|| variants.first());
+    let examples = Examples {
+        before_name: "",
+        name: example.map_or("Ready", |variant| &variant.name),
+        text: "Alpha",
+    };
+    explain_message(message, &examples)
 }
 
 /// Drops the ``(stack: `..`)`` Bevy's reflection adds in debug builds.
