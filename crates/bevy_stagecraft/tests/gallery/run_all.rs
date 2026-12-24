@@ -339,3 +339,32 @@ fn a_run_the_app_ends_after_the_gallery_looked_fails_with_a_summary() {
     assert!(summary.contains("FAIL add 2"), "{summary}");
     assert!(summary.contains("not played"), "{summary}");
 }
+
+#[test]
+fn a_run_goes_on_when_the_app_quits_in_last_before_exit_systems() {
+    // Where an unordered system lands moves with the length of the chain before it.
+    for links in 0..=16 {
+        let gallery = Gallery::new().group("All", [adds(1), adds(2)]);
+        let mut app = app_with(
+            GalleryPlugin::new(gallery)
+                .with_reset(reset_app)
+                .with_run_all(),
+        );
+        let mut quit = (|mut exits: MessageWriter<AppExit>| {
+            exits.write(AppExit::Success);
+        })
+        .into_configs();
+        for _ in 0..links {
+            quit = (|_: &mut World| {}, quit).chain().into_configs();
+        }
+        app.add_systems(Last, quit.before(ExitSystems));
+        for _ in 0..4_000 {
+            if app.world().contains_resource::<GalleryRunReport>() {
+                break;
+            }
+            app.update();
+        }
+        let report = app.world().resource::<GalleryRunReport>();
+        assert!(report.passed(), "links {links}: {}", report.summary());
+    }
+}
