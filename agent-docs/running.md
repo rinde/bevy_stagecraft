@@ -8,6 +8,7 @@
 | `just check`       | Type-check everything                           | `cargo check --workspace --all-targets --all-features`                            |
 | `just check-targets` | Type-check macOS and Windows, every feature; adds the two rustup targets | `CARGO_FEATURE_PURE=1 CARGO_FEATURE_NO_NEON=1 cargo check ... --all-features --target ...` |
 | `just test`        | Unit, integration and doc tests                 | `cargo test --workspace --all-targets --all-features` plus the same with `--doc`  |
+| `just quick`       | Tests, Bevy linked dynamically | `LD_LIBRARY_PATH="$(rustc --print target-libdir)" cargo test --workspace --all-features --features bevy/dynamic_linking` |
 | `just lint`        | Format check, clippy, rustdoc, warnings denied  | `cargo fmt --all -- --check`, `cargo clippy ... -- -D warnings`, `cargo doc ...`  |
 | `just fmt`         | Format in place                                 | `cargo fmt --all`                                                                 |
 | `just doc`         | Rustdoc, warnings denied                        | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --document-private-items` |
@@ -19,7 +20,7 @@
 | `just gallery-test` | Play every gallery scenario in a window; non-zero on failure (needs a display, not in `ci`) | `cargo run --example gallery --features gallery -- --run-all` |
 | `just gallery-test-headless` | The same on a virtual display and lavapipe (not in `ci`) | `WGPU_BACKEND=vulkan xvfb-run -a -s "-screen 0 1700x1000x24" just gallery-test` |
 | `just docs`        | Docs size budgets and links (part of `test`)    | `cargo test -p bevy_stagecraft --test docs`                                       |
-| `just ci`          | Everything CI runs                              | all of the above except `test-gpu`, `test-gpu-headless` and the two `gallery-test` recipes |
+| `just ci`          | Everything CI runs                              | all of the above except `quick`, `test-gpu`, `test-gpu-headless` and the two `gallery-test` recipes |
 
 `just test-gpu-headless` needs a Vulkan driver. On a machine without a GPU, install
 lavapipe: `sudo apt-get install -y mesa-vulkan-drivers libvulkan1`.
@@ -35,6 +36,19 @@ pinned toolchain (with `rustfmt` and `clippy`), `just`, `cargo-machete` and
 the Linux build libraries, and warms the build cache in the background. It is
 idempotent and does nothing outside cloud sessions. Run it by hand with
 `.claude/hooks/session-start.sh --force` (this also waits for the cache warm-up).
+
+## Quick rebuilds
+
+`just quick` is for the edit and test loop. It links Bevy as one shared library,
+so a test binary relinks much faster and is much smaller. The first run is slow,
+because Bevy is built once more. Filters and flags are those of `cargo test`:
+`just quick <name>`, `just quick --test <binary>`, `just quick -- --nocapture`.
+
+The `bevy/dynamic_linking` feature stays on the command line. In a `Cargo.toml`
+it would reach dependents. `just ci` does not use it.
+
+Doc tests need the toolchain's library directory on the loader path, or they fail to
+load `libstd`. On macOS the variable is `DYLD_FALLBACK_LIBRARY_PATH`.
 
 ## Disk use
 
