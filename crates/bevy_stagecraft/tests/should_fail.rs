@@ -4,6 +4,8 @@
     reason = "tests may panic on a broken setup"
 )]
 
+mod common;
+
 use std::fs;
 
 use bevy::math::Vec2;
@@ -11,14 +13,10 @@ use bevy_stagecraft::{
     Check, CheckKind, CheckRecord, Outcome, Registry, Scenario, ScenarioReport, ScenarioStatus,
     Step, Target, Variant, run_ron_files, run_ron_variants,
 };
+use common::TestDir;
 
 fn run(name: &str, body: &str, variant: Variant) -> (bool, bool, Vec<String>) {
-    let dir = std::env::temp_dir().join(format!(
-        "bevy_stagecraft_should_fail_{}_{name}",
-        std::process::id()
-    ));
-    fs::remove_dir_all(&dir).ok();
-    fs::create_dir_all(&dir).expect("a directory");
+    let dir = TestDir::new(&format!("should_fail-{name}"));
     fs::write(dir.join(format!("{name}.ron")), body).expect("writes");
     let registry = Registry::default();
     let results = if variant.is_default() {

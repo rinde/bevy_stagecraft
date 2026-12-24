@@ -1,12 +1,16 @@
 #![allow(
     dead_code,
     unreachable_pub,
+    unused_imports,
     clippy::expect_used,
     clippy::panic,
     clippy::indexing_slicing,
     clippy::disallowed_methods,
     reason = "each test target uses some of this, and may panic on a broken setup"
 )]
+
+#[path = "../../src/test_dir.rs"]
+mod test_dir;
 
 use std::{
     fs, io,
@@ -35,6 +39,7 @@ use bevy_stagecraft::{
     HeadlessPlugins, LoadError, Outcome, Registry, Scenario, ScenarioReport, Script, Step, Target,
     Variant,
 };
+pub use test_dir::TestDir;
 
 #[derive(Resource, Default, Reflect)]
 #[reflect(Resource)]

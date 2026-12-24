@@ -8,8 +8,9 @@
   `--workspace` test runs: packages that are built together share features.
 - Helpers that more than one test binary needs go in `tests/common`; the shared
   `App*` types are in `tests/app_types`, apart, so that a binary with its own can
-  still use the helpers. Unit tests take their scratch directories from `TestDir`
-  (`src/test_dir.rs`).
+  still use the helpers.
+- A scratch directory in the system temp directory comes from `TestDir`
+  (`src/test_dir.rs`; `tests/common` includes it), which removes it on drop.
 - RON round trips of script fields and variants are in `src/round_trip.rs`: give
   a new one its sample there instead of writing another round-trip test.
 - A kind of input the session recorder handles has a test that records it,

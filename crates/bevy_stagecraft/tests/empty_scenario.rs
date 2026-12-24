@@ -1,8 +1,11 @@
 #![allow(clippy::expect_used, reason = "tests may panic on a broken setup")]
 
+mod common;
+
 use std::fs;
 
 use bevy_stagecraft::{Check, Registry, Scenario, ScenarioStatus, Step, run_ron_files};
+use common::TestDir;
 
 const TESTS_NOTHING: &str = "it has no steps and no checks, so it tests nothing";
 
@@ -37,9 +40,7 @@ fn only_a_wait_or_only_a_check_is_enough() {
 
 #[test]
 fn a_file_with_no_steps_and_no_checks_fails_unless_it_is_not_played() {
-    let dir = std::env::temp_dir().join(format!("bevy_stagecraft_empty_{}", std::process::id()));
-    fs::remove_dir_all(&dir).ok();
-    fs::create_dir_all(&dir).expect("a directory");
+    let dir = TestDir::new("empty");
     for (name, extra) in [
         ("a_empty", ""),
         ("b_should_fail", "should_fail: Some(\"issue 7\"),"),
@@ -51,7 +52,6 @@ fn a_file_with_no_steps_and_no_checks_fails_unless_it_is_not_played() {
     }
     let results = run_ron_files(&dir, &Registry::default(), "", Scenario::run_headless)
         .expect("reads the directory");
-    fs::remove_dir_all(&dir).ok();
     let outcomes: Vec<_> = results
         .iter()
         .map(|result| (result.name.as_str(), result.passed(), result.failures()))

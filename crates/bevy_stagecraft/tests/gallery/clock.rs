@@ -134,7 +134,6 @@ fn a_recording_runs_on_the_apps_own_clock() {
         OWN_STEP
     );
     assert_eq!(update_time(&mut app), OWN_STEP);
-    drop(std::fs::remove_dir_all(&dir));
 }
 
 #[test]

@@ -423,11 +423,8 @@ pub fn settle(app: &mut App) {
     }
 }
 
-pub fn scenario_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("rin-gallery-{name}-{}", std::process::id()));
-    drop(std::fs::remove_dir_all(&dir));
-    std::fs::create_dir_all(&dir).expect("a temp directory");
-    dir
+pub fn scenario_dir(name: &str) -> TestDir {
+    TestDir::new(&format!("gallery-{name}"))
 }
 
 pub fn watching_app(dir: &std::path::Path) -> App {
