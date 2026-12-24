@@ -97,9 +97,10 @@ the app and in the status line. Type in either window. Enter keeps the name,
 which becomes the scenario's `name`; the file keeps its own. Escape, or a blank
 name, leaves it `Recording`. A mouse press, any other `GalleryAction` or an
 `AppExit` keeps what has been typed. A file you edited meanwhile is left as it
-is. **Retry save** asks too once the file is written, and
-`checkpoint_names(false)` turns this prompt off as well. `session::stop` asks
-nothing.
+is. **Retry save** asks too once the file is written, and pauses a playing script
+so that it cannot type the name; pressed while another recording is on, it asks
+nothing. `checkpoint_names(false)` turns this prompt off as well, and
+`session::stop` asks nothing.
 
 ## When the file cannot be written
 

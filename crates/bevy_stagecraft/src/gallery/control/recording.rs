@@ -4,13 +4,13 @@ use bevy::ecs::world::World;
 
 use super::{
     RECORDING_NAME, Verdict,
-    playback::{give_to_user, release_held},
+    playback::{give_to_user, release_held, set_drive},
 };
 use crate::{
     gallery::{
         GalleryReset,
         pick::spelled,
-        run::Run,
+        run::{Drive, Run},
         state::{GalleryState, GalleryTab, Suggestions},
     },
     input::SyntheticInput,
@@ -80,8 +80,14 @@ fn show_saved(world: &mut World, state: &mut GalleryState, saved: SavedSession) 
     let asks = world
         .get_resource::<SessionConfig>()
         .is_some_and(|config| config.hooks.asks_names());
-    if asks && let Some(mut recorder) = world.get_resource_mut::<SessionRecorder>() {
-        recorder.ask_recording_name();
+    if asks {
+        // A playing script would type into the prompt.
+        if state.input_is_scripted() {
+            set_drive(world, state, Drive::Paused);
+        }
+        if let Some(mut recorder) = world.get_resource_mut::<SessionRecorder>() {
+            recorder.ask_recording_name();
+        }
     }
     let suggestions = Suggestions::new(saved);
     let (ticked, all) = suggestions.tally();
@@ -111,6 +117,8 @@ pub(super) fn name_recording(
             state.note_written(&path);
         }
         Err(error) => {
+            // The action that ended the prompt, or an exit, can hide the status.
+            bevy::log::warn!("the recording's name {name:?} was not saved: {error}");
             state.status = format!("Name not saved: {error}. Paste into `name`: {name:?}");
         }
     }

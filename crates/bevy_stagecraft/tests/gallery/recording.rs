@@ -1000,7 +1000,9 @@ fn look_at_the_files(app: &mut App) {
 fn a_stopped_recording_takes_the_typed_name_in_the_list_and_in_the_file() {
     let dir = scenario_dir("record-named");
     let mut app = listing_app(&dir);
-    record_one(&mut app);
+    ask(&mut app, GalleryAction::NewEmpty);
+    app.world_mut().resource_mut::<Count>().0 = 7;
+    ask(&mut app, GalleryAction::StopRecording);
     let path = dir.join("recording.ron");
     assert_eq!(
         name_in(&path),
@@ -1032,13 +1034,13 @@ fn a_stopped_recording_takes_the_typed_name_in_the_list_and_in_the_file() {
     look_at_the_files(&mut app);
     assert!(shows(&mut app, "a b"), "{:?}", texts(&mut app));
 
-    let index = count_suggestion_or_first(&app);
+    let index = count_suggestion(app.world().resource::<GalleryState>())
+        .expect("the count's change is suggested");
+    let before = std::fs::read_to_string(&path).expect("written");
     ask(&mut app, GalleryAction::ToggleSuggestion(index));
+    let after = std::fs::read_to_string(&path).expect("written");
+    assert_ne!(before, after, "the tick rewrote the file");
     assert_eq!(name_in(&path), "a b", "a tick keeps the name");
-}
-
-fn count_suggestion_or_first(app: &App) -> usize {
-    count_suggestion(app.world().resource::<GalleryState>()).unwrap_or(0)
 }
 
 #[test]
@@ -1124,4 +1126,59 @@ fn an_app_that_turns_names_off_is_not_asked_to_name_a_recording() {
     record_one(&mut app);
     let recorder = app.world().resource::<SessionRecorder>();
     assert_eq!(recorder.naming_recording(), None);
+}
+
+#[test]
+fn retry_save_while_a_script_plays_pauses_it_so_it_does_not_type_the_name() {
+    let dir = dir("gallery-record-retry-playing");
+    let typing = Scenario::new("typing")
+        .setup(spawn_app)
+        .window_size(640, 480)
+        .steps([Step::wait(30), Step::type_text("aaa"), Step::wait(5)]);
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().group("All", [typing]))
+            .with_reset(reset_app)
+            .with_export_dir(&dir),
+    );
+    ask(&mut app, GalleryAction::Record);
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::write(&dir, "in the way").expect("a file where the directory was");
+    ask(&mut app, GalleryAction::StopRecording);
+    std::fs::remove_file(&dir).expect("out of the way");
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+
+    ask(&mut app, GalleryAction::RetrySave);
+    for _ in 0..60 {
+        app.update();
+    }
+    assert!(!app.world().resource::<GalleryState>().is_playing());
+    let recorder = app.world().resource::<SessionRecorder>();
+    assert_eq!(recorder.naming_recording(), Some(""));
+
+    let second = scenarios_window(&mut app);
+    type_in(&mut app, second, KeyCode::KeyA, Some("mine"));
+    type_in(&mut app, second, KeyCode::Enter, None);
+    assert_eq!(name_in(&dir.join("recording.ron")), "mine");
+}
+
+#[test]
+fn a_name_for_a_file_edited_meanwhile_is_shown_to_paste_instead() {
+    let dir = dir("gallery-record-named-edited");
+    let mut app = recording_app(&dir);
+    record_one(&mut app);
+    let path = dir.join("recording.ron");
+    let edited = format!(
+        "{}// mine\n",
+        std::fs::read_to_string(&path).expect("written")
+    );
+    std::fs::write(&path, &edited).expect("edited");
+    let second = scenarios_window(&mut app);
+    type_in(&mut app, second, KeyCode::KeyA, Some("late"));
+    type_in(&mut app, second, KeyCode::Enter, None);
+
+    assert_eq!(std::fs::read_to_string(&path).expect("kept"), edited);
+    let line = status(&app);
+    assert!(line.starts_with("Name not saved: "), "{line}");
+    assert!(line.ends_with("Paste into `name`: \"late\""), "{line}");
 }
