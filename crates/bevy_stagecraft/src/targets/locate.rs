@@ -146,6 +146,11 @@ fn count_of(count: usize) -> String {
     }
 }
 
+fn counted_matching(count: usize) -> String {
+    let verb = if count == 1 { "matches" } else { "match" };
+    format!("{} {verb}", count_of(count))
+}
+
 fn app_nodes(world: &World, keep: impl Fn(&EntityRef<'_>) -> bool) -> Vec<Entity> {
     let mut found: Vec<Entity> = world.try_query::<EntityRef>().map_or_default(|query| {
         query
@@ -231,8 +236,8 @@ fn nothing_matches(world: &World, target: &Target) -> String {
         Target::Within(outer, inner) => nothing_below(world, outer, inner),
         Target::Nth(_, inner) => match matches(world, inner, Detail::Full) {
             Matches::Nodes(nodes) if !nodes.is_empty() => format!(
-                "{target:?} counts from 0, but only {} match {inner:?}",
-                count_of(nodes.len())
+                "{target:?} counts from 0, but only {} {inner:?}",
+                counted_matching(nodes.len())
             ),
             _ => nothing_matches(world, inner),
         },
@@ -247,8 +252,8 @@ fn nothing_below(world: &World, outer: &Target, inner: &Target) -> String {
         let narrowed = Target::within(outer.clone(), (**counted).clone());
         return match matches(world, &narrowed, Detail::Omitted) {
             Matches::Nodes(nodes) if !nodes.is_empty() => format!(
-                "{inner:?} counts from 0, but only {} match {counted:?} below {outer:?}",
-                count_of(nodes.len())
+                "{inner:?} counts from 0, but only {} {counted:?} below {outer:?}",
+                counted_matching(nodes.len())
             ),
             _ => nothing_below(world, outer, counted),
         };
