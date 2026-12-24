@@ -70,7 +70,8 @@ play on). It plays one script frame per update however the speed is set, and
 lands on the same frame and world as a straight run reaches before that step,
 which is the point `ScenarioTrace::before` reports. A jump is refused while
 recording. The status line names the step that failed when one did on the way,
-and drops what it said about the jump once playback goes on.
+and drops what it said about the jump once playback goes on. The Trace tab looks
+at the step jumped to, or at the failed one if that failure ended the run.
 
 The details panel has two tabs, **Scenario** and **Trace**. The Scenario tab
 lists the selected scenario's checks and steps, and marks them as the run goes;

@@ -634,13 +634,17 @@ fn arrive(world: &mut World, state: &mut GalleryState) {
         return;
     };
     set_drive(world, state, Drive::Paused);
-    state.trace_step = Some(step);
+    let aborted = world
+        .get_resource::<ScenarioPlayer>()
+        .is_some_and(ScenarioPlayer::aborted);
+    let (inspected, status) = arrival(world.get_resource::<ScenarioReport>(), step, aborted);
+    state.trace_step = Some(inspected);
     state.trace_world = TraceWorld::Before;
-    state.set_playback_status(arrival(world.get_resource::<ScenarioReport>(), step));
+    state.set_playback_status(status);
 }
 
-/// A failed step aborts the run, which then halts with the steps in between unplayed.
-fn arrival(report: Option<&ScenarioReport>, step: usize) -> String {
+/// The step to inspect and the status line. An aborted run halts without playing `step`.
+fn arrival(report: Option<&ScenarioReport>, step: usize, aborted: bool) -> (usize, String) {
     let before = report.map_or(&[][..], |report| {
         report.steps.get(..step).unwrap_or(&report.steps)
     });
@@ -648,22 +652,21 @@ fn arrival(report: Option<&ScenarioReport>, step: usize) -> String {
         .iter()
         .rposition(|record| matches!(record.outcome, Outcome::Fail(_)))
     else {
-        return format!("Paused before step {}", step + 1);
+        return (step, format!("Paused before step {}", step + 1));
     };
-    let unreached = before
-        .last()
-        .is_some_and(|record| record.outcome == Outcome::Skipped);
-    if unreached {
-        format!(
+    if aborted {
+        let status = format!(
             "Step {} failed, so step {} was not reached",
             failed + 1,
             step + 1
-        )
+        );
+        (failed, status)
     } else {
-        format!(
+        let status = format!(
             "Paused before step {}, step {} failed",
             step + 1,
             failed + 1
-        )
+        );
+        (step, status)
     }
 }
