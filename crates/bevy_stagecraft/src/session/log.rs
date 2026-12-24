@@ -40,6 +40,11 @@ pub enum RecordedKind {
         position: Vec2,
         target: Target,
     },
+    /// The primary window's new size, in logical pixels.
+    Resized {
+        width: u32,
+        height: u32,
+    },
     /// The checks it suggests go here, before anything else in the same frame.
     Checkpoint,
     Check(Check),
@@ -146,6 +151,7 @@ pub fn read_log(events: &[RecordedEvent], end: u32, options: &StepOptions) -> Lo
                 out.leave_out_typed(&mut events);
             }
             RecordedKind::Touch { .. } => next = out.touch(&events, next - 1),
+            RecordedKind::Resized { .. } => next = out.resize(&events, next - 1),
             RecordedKind::Checkpoint => out.checkpoint(event.frame),
             RecordedKind::Check(check) => out.check(event.frame, check),
         }
@@ -199,6 +205,46 @@ impl Emitter {
         self.flush(None);
         self.wait_until(frame);
         self.emit(Step::Check(check.clone()));
+    }
+
+    /// Sizes that follow each other with nothing but moves between are one drag of the window's
+    /// edge: one `Resize` to where it ended, then the last of those moves.
+    fn resize(&mut self, events: &[RecordedEvent], at: usize) -> usize {
+        let Some(&RecordedEvent {
+            mut frame,
+            kind:
+                RecordedKind::Resized {
+                    mut width,
+                    mut height,
+                },
+        }) = events.get(at)
+        else {
+            return at + 1;
+        };
+        let mut end = at;
+        let mut latest = None;
+        let mut moved = None;
+        for (index, event) in events.iter().enumerate().skip(at + 1) {
+            match event.kind {
+                RecordedKind::Moved(position) => latest = Some(position),
+                RecordedKind::Resized {
+                    width: next_width,
+                    height: next_height,
+                } if event.frame.saturating_sub(frame) <= self.options.idle_frames => {
+                    (frame, width, height) = (event.frame, next_width, next_height);
+                    end = index;
+                    moved = latest;
+                }
+                _ => break,
+            }
+        }
+        self.flush(None);
+        self.wait_until(frame);
+        self.emit(Step::resize(width, height));
+        if let Some(position) = moved {
+            self.moved(frame, position);
+        }
+        end + 1
     }
 
     fn emit(&mut self, step: Step) {

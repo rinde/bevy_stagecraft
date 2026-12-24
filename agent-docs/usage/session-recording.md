@@ -12,6 +12,20 @@ straight away with `session::start(world, name)` / `session::stop(world)`; a
 command-line flag is a system that calls one of them (see the example's
 `--record`).
 
+## Resizing the window
+
+A new size of the primary window becomes a
+[`Resize`](input.md#resizing-and-rescaling-the-window) step. The sizes of one
+drag of the window's edge make one step, with the last of them: sizes under
+1.5 s apart (`StepOptions::idle_frames`) with nothing but mouse moves between.
+Of those moves only the last is kept. A minimized window (0 x 0) writes nothing.
+
+A change of the display's scale that keeps the logical size writes nothing:
+positions in the script are logical, and a session fixes no `scale_factor`, so
+no `Rescale` is written.
+
+## What is logged
+
 A key, mouse button or finger already down when the recording starts gets no
 step, its release included, whether you or a script held it.
 

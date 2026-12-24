@@ -33,7 +33,7 @@ use bevy::{
     prelude::*,
     ui::{ComputedNode, UiGlobalTransform, px},
     ui_widgets::{Activate, Button},
-    window::{CursorMoved, PrimaryWindow, WindowEvent},
+    window::{CursorMoved, PrimaryWindow, WindowEvent, WindowResized},
 };
 use bevy_stagecraft::{
     HeadlessPlugins, LoadError, Outcome, Registry, Scenario, ScenarioReport, Script, Step, Target,
@@ -337,4 +337,26 @@ pub fn logged_during(run: impl FnOnce()) -> String {
         .finish();
     tracing::subscriber::with_default(subscriber, run);
     String::from_utf8_lossy(&logged.0.lock().expect("the log")).into_owned()
+}
+
+/// Gives the primary window a new logical size as winit does, without updating the app.
+pub fn resize_window(app: &mut App, width: u32, height: u32) {
+    let entity = primary(app);
+    let mut window = app.world_mut().get_mut::<Window>(entity).expect("window");
+    let scale = window.resolution.scale_factor();
+    let physical = (UVec2::new(width, height).as_vec2() * scale)
+        .round()
+        .as_uvec2();
+    window
+        .resolution
+        .set_physical_resolution(physical.x, physical.y);
+    let (width, height) = (window.width(), window.height());
+    write_window_input(
+        app,
+        WindowResized {
+            window: entity,
+            width,
+            height,
+        },
+    );
 }
