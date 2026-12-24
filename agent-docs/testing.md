@@ -26,3 +26,31 @@
 - Bevy test binaries are large; see "Disk use" in
   [running.md](running.md) for how the profiles keep them small.
 
+## Mutation testing
+
+`just mutants <files or folders>` runs [cargo-mutants](https://mutants.rs)
+(`cargo install cargo-mutants`) with every feature: it changes the code one
+place at a time and reports the changes no test notices. It is not in `just ci`,
+as it builds and tests once per change.
+
+Run it on a module whose results you want checked: one you added or rewrote, or
+one a bug got through. Line coverage does not show this.
+
+- It works on a copy of the repository, which it first builds from scratch.
+  `--in-place` mutates your checkout instead and reuses its build; edit nothing
+  meanwhile. A large module takes hours.
+- Flags after the paths go to cargo-mutants. A first pass over the unit tests
+  and the test files nearest the module is much faster; a second with
+  `--iterate` and no `--test` then tries only what survived against all tests:
+
+  ```sh
+  just mutants crates/bevy_stagecraft/src/targets --in-place --cargo-arg=--lib --cargo-arg=--test=locators
+  just mutants crates/bevy_stagecraft/src/targets --in-place --iterate
+  ```
+
+- A survivor in `mutants.out/missed.txt` needs a test if the change would give a
+  user a wrong result, message or file. If not, say why in the PR.
+- Every mutant runs in the same build directory. A test that passes only when
+  an earlier run left nothing behind would fail after one mutant and count all
+  later ones as caught: take scratch paths from `common::dir` or `TestDir`.
+- GPU tests are ignored there, so code only they check survives.
