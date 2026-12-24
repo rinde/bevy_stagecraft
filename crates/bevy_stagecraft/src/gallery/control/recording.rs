@@ -138,7 +138,12 @@ pub(super) fn retry_save(world: &mut World, state: &mut GalleryState, recording:
     let (mut written, result) = recorder.save_unsaved();
     for saved in &written {
         state.note_written(&saved.path);
+        bevy::log::info!("{}", saved.describe());
     }
+    let paths: Vec<String> = written
+        .iter()
+        .map(|saved| saved.path.display().to_string())
+        .collect();
     // A checklist would cover the panel of the recording that is on.
     if let Some(saved) = written.pop() {
         if recording {
@@ -148,8 +153,19 @@ pub(super) fn retry_save(world: &mut World, state: &mut GalleryState, recording:
             show_saved(world, state, saved);
         }
     }
-    if let Err(error) = result {
-        state.status = cannot_save(&error);
+    // Any of them may have taken another name than the one an earlier message gave.
+    match result {
+        Ok(()) => {
+            if let Some((_, older @ [_, ..])) = paths.split_last() {
+                state.status = format!("{}. Also saved {}", state.status, older.join(", "));
+            }
+        }
+        Err(error) => {
+            state.status = cannot_save(&error);
+            if !paths.is_empty() {
+                state.status = format!("{}. Saved {}", state.status, paths.join(", "));
+            }
+        }
     }
 }
 
