@@ -476,6 +476,73 @@ fn a_tick_leaves_an_edited_recording_alone_and_shows_the_check_to_paste() {
 }
 
 #[test]
+fn a_tick_of_a_checkpoints_check_in_an_edited_recording_shows_the_step_to_paste() {
+    let dir = dir("gallery-record-edited-checkpoint");
+    let mut app = recording_app(&dir);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+    ask(&mut app, GalleryAction::Record);
+    app.update();
+    let window = primary(&mut app);
+    let add = button_center(&mut app, "Add");
+    move_in(&mut app, window, add);
+    app.update();
+    app.update();
+    click_in(&mut app, window);
+    for _ in 0..5 {
+        app.update();
+    }
+    let at_checkpoint = Check::resource::<Count>(".0").eq(count(app.world()));
+    bevy_stagecraft::session::checkpoint(app.world_mut()).expect("taken");
+    app.update();
+    ask(&mut app, GalleryAction::StopRecording);
+    let suggestions = app.world().resource::<GalleryState>().suggestions();
+    let suggestions = suggestions.expect("checklists");
+    let index = suggestions
+        .checkpoint_entries(0)
+        .position(|(check, _)| *check == at_checkpoint)
+        .expect("the count at the checkpoint is suggested there");
+    let path = suggestions.session().path.clone();
+    let read = || std::fs::read_to_string(&path).expect("the file");
+    let toggle = GalleryAction::ToggleCheckpointSuggestion {
+        checkpoint: 0,
+        index,
+    };
+    let step = Step::check(at_checkpoint);
+    let pasted = |line: &str, label: &str| {
+        let (_, ron) = line
+            .split_once(label)
+            .unwrap_or_else(|| unreachable!("{line}"));
+        Script::from_ron(&format!(
+            "(format_version: 3, name: \"pasted\", steps: [{ron}])"
+        ))
+        .expect("the RON reads")
+        .steps
+    };
+
+    ask(&mut app, toggle.clone());
+    let edited = format!("{}// mine\n", read());
+    std::fs::write(&path, &edited).expect("edited");
+
+    ask(&mut app, toggle.clone());
+    assert_eq!(read(), edited);
+    let line = status(&app);
+    assert!(line.starts_with("Check not added: "), "{line}");
+    assert!(line.contains("was edited"), "{line}");
+    assert_eq!(
+        pasted(&line, "Paste into `steps`: "),
+        core::slice::from_ref(&step),
+        "{line}"
+    );
+
+    ask(&mut app, toggle);
+    assert_eq!(read(), edited);
+    let line = status(&app);
+    assert!(line.starts_with("Check not removed: "), "{line}");
+    assert_eq!(pasted(&line, "Delete from `steps`: "), [step], "{line}");
+}
+
+#[test]
 fn a_checkpoint_while_recording_in_the_gallery_gets_its_own_checklist_and_a_click_unticks_it() {
     let dir = dir("gallery-record-checkpoint");
     let mut app = recording_app(&dir);
