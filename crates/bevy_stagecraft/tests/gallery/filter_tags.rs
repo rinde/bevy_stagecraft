@@ -1,31 +1,9 @@
 use crate::common::*;
 use crate::support::*;
-use bevy::{
-    app::AppExit,
-    input::{
-        ButtonState,
-        keyboard::{Key, KeyCode, KeyboardInput},
-    },
-    prelude::*,
-};
+use bevy::{app::AppExit, prelude::*};
 use bevy_stagecraft::{
     Gallery, GalleryAction, GalleryPlugin, GalleryRunReport, GalleryState, Scenario, Step,
 };
-
-fn type_text(app: &mut App, window: Entity, text: &str) {
-    for character in text.chars() {
-        let input = KeyboardInput {
-            key_code: KeyCode::KeyA,
-            logical_key: Key::Character(character.to_string().into()),
-            state: ButtonState::Pressed,
-            text: Some(character.to_string().into()),
-            repeat: false,
-            window,
-        };
-        write_window_input(app, input);
-        app.update();
-    }
-}
 
 fn text_shown(app: &mut App, name: &str) -> bool {
     let world = app.world_mut();
