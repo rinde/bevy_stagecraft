@@ -248,7 +248,7 @@ fn names_inside_checks_are_resolved_when_the_file_loads() {
     };
     assert!(matches!(
         load("steps: [Wait(1), Check(Not(App(Activated(\"one\"))))]"),
-        LoadError::BadAppValue { ref used_by, .. } if used_by == "step 1"
+        LoadError::BadAppValue { ref used_by, .. } if used_by == "step 2"
     ));
     assert!(matches!(
         load("steps: [], expect: [App(Actvated(1))]"),
@@ -256,7 +256,7 @@ fn names_inside_checks_are_resolved_when_the_file_loads() {
     ));
     assert!(matches!(
         load("steps: [Check(Hovered(App(Nowhere)))]"),
-        LoadError::BadAppValue { extension: Extension::Target, ref used_by, .. } if used_by == "step 0"
+        LoadError::BadAppValue { extension: Extension::Target, ref used_by, .. } if used_by == "step 1"
     ));
 }
 

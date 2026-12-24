@@ -599,7 +599,7 @@ fn gpu_a_variant_a_scenario_cannot_run_in_is_recorded_as_a_failed_entry() {
         .get(1)
         .and_then(|scenario| scenario.report()?.setup_failure.clone())
         .expect("the refusal is the setup failure");
-    assert!(failure.contains("step 0"), "{failure}");
+    assert!(failure.contains("step 1"), "{failure}");
 }
 
 #[derive(Resource)]
@@ -739,7 +739,7 @@ fn gpu_the_trace_page_and_the_index_name_the_group_of_each_step() {
     );
     let index = fs::read_to_string(&recording.index).expect("an index");
     assert!(
-        index.contains("see the result &gt; step 3"),
+        index.contains("see the result &gt; step 4"),
         "the failure names the group: {index}"
     );
     assert!(

@@ -424,7 +424,7 @@ fn a_file_may_leave_the_finger_out() {
 fn a_failing_touch_step_is_named_in_the_report() {
     let (_, report) = play(&scenario([Step::touch_tap(Target::text("Nope"))]));
     assert!(
-        report.failures().join("\n").contains("TouchTap"),
+        report.failures().join("\n").contains("step 1 (Tap Nope)"),
         "{:?}",
         report.failures()
     );
