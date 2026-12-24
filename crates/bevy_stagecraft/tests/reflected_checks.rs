@@ -328,10 +328,7 @@ fn text_of_matches_the_text_the_widget_shows_spans_included() {
             Outcome::Fail("Text(\"Score: 3\") shows \"Score: 3\"".into()),
         ]
     );
-    assert_eq!(
-        report.checks[3].name,
-        "text of Text(\"Score: 3\") contains \"4\""
-    );
+    assert_eq!(report.checks[3].name, "text of Score: 3 contains \"4\"");
 }
 
 #[test]

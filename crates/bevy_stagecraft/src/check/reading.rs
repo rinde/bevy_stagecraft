@@ -7,7 +7,10 @@ use bevy::{
     reflect::{Reflect, TypeRegistration, TypeRegistry},
 };
 
-use super::{Measure, Problem, Role, Unit, field_registration, find_type, reflect, root_of};
+use super::{
+    Measure, NameTarget, Problem, Role, Unit, as_written, field_registration, find_type, reflect,
+    root_of,
+};
 use crate::targets::{Detail, Target};
 
 #[derive(Debug, Clone, Copy)]
@@ -125,18 +128,24 @@ impl<'a> Reading<'a> {
 
 const NO_COMPONENT: &str = "a count needs at least one component";
 
-impl fmt::Display for Reading<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Reading<'_> {
+    pub(super) fn worded(&self, name_of: NameTarget<'_>) -> String {
         let logical = |unit: Unit| if unit.is_logical() { "logical " } else { "" };
         match *self {
             Self::Count { with } => {
                 let names: Vec<String> = with.iter().map(|name| format!("`{name}`")).collect();
-                write!(f, "count of {}", names.join(" and "))
+                format!("count of {}", names.join(" and "))
             }
-            Self::Resource { path, unit } => write!(f, "{}`{path}`", logical(unit)),
+            Self::Resource { path, unit } => format!("{}`{path}`", logical(unit)),
             Self::Component { target, path, unit } => {
-                write!(f, "{}`{path}` of {target:?}", logical(unit))
+                format!("{}`{path}` of {}", logical(unit), name_of(target))
             }
         }
+    }
+}
+
+impl fmt::Display for Reading<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.worded(&as_written))
     }
 }

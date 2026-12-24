@@ -43,7 +43,7 @@ impl Running {
         check: Check,
         waited: u32,
     ) -> bool {
-        let name = check.to_string();
+        let name = check.words(&self.descriptions);
         let polled = self.poll_checks(world, report, &[&check], waited);
         let result = match polled.map(|outcomes| outcomes.into_iter().flatten().next()) {
             None => {
@@ -340,7 +340,7 @@ impl Running {
                         index,
                         TraceCaptured {
                             name: name.clone(),
-                            measured: value.to_string(),
+                            measured: value.words(&self.descriptions),
                             value: read.ron().to_owned(),
                             type_name: read.type_name().to_owned(),
                         },
@@ -737,7 +737,7 @@ impl Running {
 impl Running {
     pub(super) fn record_expects(&self, report: &mut ScenarioReport) {
         let outcomes = self.expected.as_deref().unwrap_or_default();
-        record_expects(report, &self.scenario, outcomes);
+        record_expects(report, &self.scenario, outcomes, &self.descriptions);
     }
 
     /// `None` while the picture is on its way: poll again after a frame, without

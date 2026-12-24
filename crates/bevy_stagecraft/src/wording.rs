@@ -255,8 +255,10 @@ pub fn describe_step(
             format!("Fill {} with {text:?}", descriptions.describe(into))
         }
         Step::Wait(frames) => format!("Wait {}", frame_count(*frames)),
-        Step::Check(check) => format!("Check: {check}"),
-        Step::Capture { name, value } => format!("Capture {name:?}: {value}"),
+        Step::Check(check) => format!("Check: {}", check.words(descriptions)),
+        Step::Capture { name, value } => {
+            format!("Capture {name:?}: {}", value.words(descriptions))
+        }
         Step::Caption(text) => text.clone(),
         Step::App(action) => format!("App: {action}"),
         Step::Resize { width, height } => format!("Resize the window to {width} x {height}"),

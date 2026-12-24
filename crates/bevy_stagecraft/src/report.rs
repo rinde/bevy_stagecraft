@@ -208,6 +208,7 @@ pub(crate) fn record_expects(
     report: &mut ScenarioReport,
     scenario: &Scenario,
     outcomes: &[Option<Outcome>],
+    descriptions: &TargetDescriptions,
 ) {
     for (index, expect) in scenario.expects().iter().enumerate() {
         let outcome = outcomes
@@ -215,7 +216,12 @@ pub(crate) fn record_expects(
             .cloned()
             .flatten()
             .unwrap_or(Outcome::Skipped);
-        record_check(report, &expect.to_string(), CheckKind::Expect, outcome);
+        record_check(
+            report,
+            &expect.words(descriptions),
+            CheckKind::Expect,
+            outcome,
+        );
     }
 }
 

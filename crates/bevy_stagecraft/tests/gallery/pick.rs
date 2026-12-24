@@ -206,7 +206,7 @@ fn a_check_picked_while_paused_is_added_to_the_scenarios_expect_and_runs_at_its_
         report
             .checks
             .iter()
-            .any(|check| check.name == wanted.to_string()),
+            .any(|check| check.name == "not: Add is disabled"),
         "the picked check ran at the end: {:?}",
         report.checks
     );
