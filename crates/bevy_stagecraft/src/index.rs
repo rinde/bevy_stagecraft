@@ -738,7 +738,7 @@ pub(crate) fn index_page(scenarios: &[ScenarioRecording], keep_only_failed: bool
             None => groups.push((&scenario.group, vec![scenario])),
         }
     }
-    // Stable sorts keep the catalogue's order among equals.
+    // Stable sorts keep the catalog's order among equals.
     for (_, members) in &mut groups {
         members.sort_by_key(|scenario| match scenario.outcome {
             RecordingOutcome::Disabled(Disabled::Fixme(_)) => 3,

@@ -165,7 +165,7 @@ steps: [
 ```
 
 While paused on a played scenario it is added to the scenario's `expect`, in
-the catalogue and in the run being played, so it runs at the end; **Export
+the catalog and in the run being played, so it runs at the end; **Export
 RON** writes it out. The lists behind the panel are `check::pick`
 (`node_at`, `target_alternatives`, `checks_that_hold`, `app_check_forms`,
 `Picked`), which read the world only, so picking changes nothing in the app.

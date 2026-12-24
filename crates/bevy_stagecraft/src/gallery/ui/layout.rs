@@ -17,7 +17,7 @@ use bevy::{
 };
 
 use super::{
-    catalog::{Catalogue, spawn_catalogue},
+    catalog::{Catalog, spawn_catalog},
     controls::{Control, button},
     details::Details,
     widgets::{GAP, PADDING, PANEL, row_with},
@@ -63,7 +63,7 @@ pub(super) fn spawn_panels(
     .with_children(|panels| {
         panels
             .spawn((
-                Catalogue,
+                Catalog,
                 NotUnderTest,
                 ScrollPosition::default(),
                 Node {
@@ -75,7 +75,7 @@ pub(super) fn spawn_panels(
                     ..Node::default()
                 },
             ))
-            .with_children(|list| spawn_catalogue(list, gallery));
+            .with_children(|list| spawn_catalog(list, gallery));
         row_with(panels, TabRow, |row| {
             for tab in GalleryTab::ALL {
                 button(row, Control::Tab(tab), state);
@@ -101,16 +101,16 @@ pub(super) fn spawn_panels(
 
 /// Both get half unless one needs less; the other gets the rest. Neither gets
 /// less than [`MIN_PANEL_SHARE`] of the room.
-fn share_room(catalogue: f32, details: f32, room: f32) -> (f32, f32) {
+fn share_room(catalog: f32, details: f32, room: f32) -> (f32, f32) {
     let room = room.max(0.0);
     let half = room / 2.0;
     let least = room * MIN_PANEL_SHARE;
-    if catalogue > half && details <= half {
+    if catalog > half && details <= half {
         let details = details.max(least);
         (room - details, details)
-    } else if details > half && catalogue <= half {
-        let catalogue = catalogue.max(least);
-        (catalogue, room - catalogue)
+    } else if details > half && catalog <= half {
+        let catalog = catalog.max(least);
+        (catalog, room - catalog)
     } else {
         (half, half)
     }
@@ -120,13 +120,13 @@ fn share_room(catalogue: f32, details: f32, room: f32) -> (f32, f32) {
 pub(in crate::gallery) fn split_panels(
     panels: Query<&ComputedNode, With<Panels>>,
     tabs: Query<&ComputedNode, With<TabRow>>,
-    mut catalogue: Query<(&ComputedNode, &mut Node), (With<Catalogue>, Without<Details>)>,
-    mut details: Query<(&ComputedNode, &mut Node), (With<Details>, Without<Catalogue>)>,
+    mut catalog: Query<(&ComputedNode, &mut Node), (With<Catalog>, Without<Details>)>,
+    mut details: Query<(&ComputedNode, &mut Node), (With<Details>, Without<Catalog>)>,
 ) {
     let (Some(panels), Some(tabs), Some((list, mut list_node)), Some((panel, mut panel_node))) = (
         panels.iter().next(),
         tabs.iter().next(),
-        catalogue.iter_mut().next(),
+        catalog.iter_mut().next(),
         details.iter_mut().next(),
     ) else {
         return;
@@ -152,7 +152,7 @@ pub(in crate::gallery) fn split_panels(
     }
 }
 
-pub(in crate::gallery) fn scroll_catalogue(
+pub(in crate::gallery) fn scroll_catalog(
     mut scroll: ResMut<ScenariosScroll>,
     mut state: ResMut<GalleryState>,
     hovers: Option<Res<HoverMap>>,
@@ -160,7 +160,7 @@ pub(in crate::gallery) fn scroll_catalogue(
     details: Query<Entity, With<Details>>,
     mut lists: Query<
         (&ComputedNode, &mut ScrollPosition, Has<Details>),
-        Or<(With<Catalogue>, With<Details>)>,
+        Or<(With<Catalog>, With<Details>)>,
     >,
 ) {
     if scroll.0 == 0.0 {

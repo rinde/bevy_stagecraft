@@ -44,10 +44,7 @@ fn a_file_with_a_syntax_error_shows_the_error_and_keeps_the_previous_version() {
     let_the_gallery_look(&mut app);
     let gallery = app.world().resource::<Gallery>();
     let entry = gallery.get(0).expect("the entry stays");
-    assert!(
-        entry.error().is_some(),
-        "the error is kept for the catalogue"
-    );
+    assert!(entry.error().is_some(), "the error is kept for the catalog");
     assert!(!entry.is_unloaded(), "the previous version is still there");
     ask(&mut app, GalleryAction::Select(0));
     run_until(&mut app, 400, |world| {
@@ -91,7 +88,7 @@ fn selecting_a_file_that_does_not_load_keeps_the_trace() {
 }
 
 #[test]
-fn a_new_scenario_file_is_added_to_the_catalogue_and_the_selection_keeps_its_entry() {
+fn a_new_scenario_file_is_added_to_the_catalog_and_the_selection_keeps_its_entry() {
     let dir = scenario_dir("added");
     std::fs::write(dir.join("b.ron"), scenario_file(0)).expect("written");
     let mut app = watching_app(&dir);
@@ -103,7 +100,7 @@ fn a_new_scenario_file_is_added_to_the_catalogue_and_the_selection_keeps_its_ent
 }
 
 #[test]
-fn the_catalogue_entry_of_a_file_that_does_not_load_shows_why() {
+fn the_catalog_entry_of_a_file_that_does_not_load_shows_why() {
     let dir = scenario_dir("shown");
     std::fs::write(dir.join("a.ron"), scenario_file(0)).expect("written");
     let mut app = watching_app(&dir);

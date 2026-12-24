@@ -137,10 +137,7 @@ fn gpu_recording_a_plain_ui_scenario_writes_a_filmstrip_a_gif_and_an_index() {
         assert!(folder.join("frame-00000.png").exists(), "frame 0 is taken");
     }
     let index = fs::read_to_string(&recording.index).expect("an index");
-    assert!(
-        index.contains("Buttons"),
-        "grouped by the catalogue's groups"
-    );
+    assert!(index.contains("Buttons"), "grouped by the catalog's groups");
     let failed = index.find("id=\"click-it-twice\"").expect("failed card");
     let passed = index
         .find("id=\"click-the-pause-button\"")

@@ -18,7 +18,7 @@ use bevy_stagecraft::{
     player::ScenarioReport,
 };
 
-fn catalogue_scroll(app: &mut App) -> f32 {
+fn catalog_scroll(app: &mut App) -> f32 {
     app.world_mut()
         .query::<&ScrollPosition>()
         .iter(app.world())
@@ -283,7 +283,7 @@ fn real_clicks_on_the_scenarios_windows_buttons_work_during_playback() {
 }
 
 #[test]
-fn the_wheel_scrolls_the_catalogue_before_any_scenario_is_selected() {
+fn the_wheel_scrolls_the_catalog_before_any_scenario_is_selected() {
     let many = (0..40).map(|index| {
         GalleryEntry::new(Scenario::new(format!("scenario {index}")).setup(spawn_app))
     });
@@ -298,7 +298,7 @@ fn the_wheel_scrolls_the_catalogue_before_any_scenario_is_selected() {
     real_wheel_down(&mut app, second);
     app.update();
     assert!(
-        catalogue_scroll(&mut app) > 0.0,
+        catalog_scroll(&mut app) > 0.0,
         "the list moved down with the wheel"
     );
 }
@@ -312,7 +312,7 @@ fn shown_scroll(app: &mut App) -> f32 {
         .fold(0.0, f32::max)
 }
 
-fn long_catalogue_scrolled_past_its_end() -> (App, Entity) {
+fn long_catalog_scrolled_past_its_end() -> (App, Entity) {
     let many = ["kept", "other"].into_iter().flat_map(|kind| {
         (0..40).map(move |index| {
             GalleryEntry::new(Scenario::new(format!("{kind} {index}")).setup(spawn_app))
@@ -331,7 +331,7 @@ fn long_catalogue_scrolled_past_its_end() -> (App, Entity) {
 
 #[test]
 fn the_first_notch_up_moves_a_list_that_was_scrolled_far_past_its_end() {
-    let (mut app, second) = long_catalogue_scrolled_past_its_end();
+    let (mut app, second) = long_catalog_scrolled_past_its_end();
     let end = shown_scroll(&mut app);
     assert!(end > 0.0, "the list is long enough to scroll");
     real_wheel(&mut app, second, 1.0);
@@ -342,7 +342,7 @@ fn the_first_notch_up_moves_a_list_that_was_scrolled_far_past_its_end() {
 
 #[test]
 fn the_first_notch_up_moves_a_list_that_a_filter_made_shorter() {
-    let (mut app, second) = long_catalogue_scrolled_past_its_end();
+    let (mut app, second) = long_catalog_scrolled_past_its_end();
     let long_end = shown_scroll(&mut app);
     ask(&mut app, GalleryAction::FocusFilter);
     type_text(&mut app, second, "kept");

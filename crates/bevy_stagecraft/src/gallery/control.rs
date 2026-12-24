@@ -34,7 +34,7 @@ use self::{
     run_all::{record_outcome, run_next},
 };
 use super::{
-    catalogue::Gallery,
+    catalog::Gallery,
     run::{Drive, Run, RunPhase},
     state::{
         FilterFocus, GalleryAction, GalleryPhase, GalleryState, GalleryTab, ListedKind,

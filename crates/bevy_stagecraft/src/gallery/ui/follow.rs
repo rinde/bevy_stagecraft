@@ -13,7 +13,7 @@ use bevy::{
 };
 
 use super::{
-    catalog::Catalogue,
+    catalog::Catalog,
     controls::Control,
     details::{Details, ScenarioLine},
     layout::scroll_end,
@@ -149,8 +149,8 @@ pub(in crate::gallery) struct Reveal {
 
 pub(in crate::gallery) fn reveal_selected(
     state: Res<GalleryState>,
-    mut catalogue: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<Catalogue>>,
-    entries: Query<(&Control, &Node, &ComputedNode, &UiGlobalTransform), Without<Catalogue>>,
+    mut catalog: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<Catalog>>,
+    entries: Query<(&Control, &Node, &ComputedNode, &UiGlobalTransform), Without<Catalog>>,
     mut pending: Local<Reveal>,
 ) {
     if pending.seen != state.reveals {
@@ -165,7 +165,7 @@ pub(in crate::gallery) fn reveal_selected(
         return;
     }
     pending.wait = None;
-    let Some((node, transform, mut position)) = catalogue.iter_mut().next() else {
+    let Some((node, transform, mut position)) = catalog.iter_mut().next() else {
         return;
     };
     let selected = state.selected();

@@ -29,12 +29,12 @@ pub(in crate::gallery) struct EntryResult(pub(super) usize);
 pub(in crate::gallery) struct GroupHeading(usize);
 
 #[derive(Component, Debug, Clone, Copy)]
-pub(in crate::gallery) struct Catalogue;
+pub(in crate::gallery) struct Catalog;
 
-pub(in crate::gallery) fn rebuild_catalogue(
+pub(in crate::gallery) fn rebuild_catalog(
     gallery: Res<Gallery>,
     state: Res<GalleryState>,
-    catalogues: Query<Entity, With<Catalogue>>,
+    catalogs: Query<Entity, With<Catalog>>,
     tag_rows: Query<Entity, With<TagFilterRow>>,
     mut commands: Commands,
     mut shown: Local<u32>,
@@ -43,11 +43,11 @@ pub(in crate::gallery) fn rebuild_catalogue(
         return;
     }
     *shown = gallery.revision();
-    for catalogue in &catalogues {
+    for catalog in &catalogs {
         commands
-            .entity(catalogue)
+            .entity(catalog)
             .despawn_children()
-            .with_children(|list| spawn_catalogue(list, &gallery));
+            .with_children(|list| spawn_catalog(list, &gallery));
     }
     for row in &tag_rows {
         let tags = gallery.tags();
@@ -61,7 +61,7 @@ pub(in crate::gallery) fn rebuild_catalogue(
 
 const MAX_ERROR_LINES: usize = 3;
 
-pub(super) fn spawn_catalogue(list: &mut ChildSpawnerCommands<'_>, gallery: &Gallery) {
+pub(super) fn spawn_catalog(list: &mut ChildSpawnerCommands<'_>, gallery: &Gallery) {
     let mut names = gallery.listed_names().into_iter();
     let mut index = 0;
     for (group_index, group) in gallery.groups().iter().enumerate() {

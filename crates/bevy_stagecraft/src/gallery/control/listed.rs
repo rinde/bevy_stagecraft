@@ -7,7 +7,7 @@ use super::{
     playback::{select, set_drive},
 };
 use crate::gallery::{
-    catalogue::Gallery,
+    catalog::Gallery,
     run::Drive,
     state::{GalleryState, ListedKind, ListedRun, ScenarioResult},
 };
