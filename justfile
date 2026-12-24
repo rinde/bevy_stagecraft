@@ -77,8 +77,7 @@ test-gpu:
 test-gpu-headless:
     WGPU_BACKEND=vulkan cargo test --quiet --workspace --exclude app_features --features record gpu -- --include-ignored --test-threads=1
 
-# Play every gallery scenario in a real window; exits non-zero if any failed.
-# Needs a display.
+# Play every gallery scenario in a real window (needs a display); exits non-zero if any failed.
 gallery-test:
     cargo run --quiet -p bevy_stagecraft --example gallery --features gallery -- --run-all
 
