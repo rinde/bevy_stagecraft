@@ -5,14 +5,14 @@ use bevy::{
         resource::Resource,
         system::{Local, Res, ResMut},
     },
-    picking::events::PointerState,
+    picking::{PickingSettings, events::PointerState},
     platform::time::Instant,
     time::{Real, Time, TimeUpdateStrategy},
 };
 
 use super::state::{GalleryState, Speed};
 use crate::{
-    headless::{FRAME_STEP, age_clicks},
+    headless::{ClickClock, FRAME_STEP, age_clicks},
     overlay::EffectFrames,
     player::ScenarioPlayer,
 };
@@ -126,9 +126,10 @@ fn set_last_update(clock: &mut Time<Real>, at: Instant) {
 pub(super) fn time_clicks(
     driven: Res<DrivenFrames>,
     state: Option<ResMut<PointerState>>,
-    mut last_update: Local<Option<Instant>>,
+    settings: Option<Res<PickingSettings>>,
+    mut clock: Local<ClickClock>,
 ) {
-    age_clicks(state, &mut last_update, driven.0);
+    age_clicks(state, settings, &mut clock, driven.0);
 }
 
 #[cfg(test)]

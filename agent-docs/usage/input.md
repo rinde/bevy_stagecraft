@@ -102,11 +102,10 @@ steps: [
 Click counts and press times follow the script, not the machine, in all three runners. At
 Bevy's 500 ms `multi_click_interval`, a press up to 30 frames after the last
 click makes a double click, and `PointerClick::duration` counts 1/60 s per
-frame, less about 8 ms. A gap of exactly 30 frames can still come out as two
-clicks if a busy machine stalls for more than those 8 ms, so leave a frame or
-more to spare in a scenario that depends on it. In the gallery a paused script
-ages nothing, and while you have taken over, while recording and between runs
-they follow real time. How is in [determinism.md](../determinism.md#click-times).
+frame, less about 8 ms plus any stall of a busy machine before picking reads its
+clock. In the gallery a paused script ages nothing, and while you have taken
+over, while recording and between runs they follow real time. How is in
+[determinism.md](../determinism.md#click-times).
 
 ## Held input between runs
 
