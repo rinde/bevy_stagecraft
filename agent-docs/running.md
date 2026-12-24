@@ -17,21 +17,23 @@
 | `just test-gpu`    | Tests needing a GPU, on the backend wgpu picks (needs a display) | `cargo test --workspace --features record gpu -- --include-ignored` |
 | `just test-gpu-headless` | The same on a software GPU (lavapipe), forcing Vulkan | `WGPU_BACKEND=vulkan cargo test --workspace --features record gpu -- --include-ignored` |
 | `just gallery-test` | Play every gallery scenario in a window; non-zero on failure (needs a display, not in `ci`) | `cargo run --example gallery --features gallery -- --run-all` |
+| `just gallery-test-headless` | The same on a virtual display and lavapipe (not in `ci`) | `WGPU_BACKEND=vulkan xvfb-run -a -s "-screen 0 1700x1000x24" just gallery-test` |
 | `just docs`        | Docs size budgets and links (part of `test`)    | `cargo test -p bevy_stagecraft --test docs`                                       |
-| `just ci`          | Everything CI runs                              | all of the above except `test-gpu` and `test-gpu-headless`                                                |
+| `just ci`          | Everything CI runs                              | all of the above except `test-gpu`, `test-gpu-headless` and the two `gallery-test` recipes |
 
 `just test-gpu-headless` needs a Vulkan driver. On a machine without a GPU, install
-lavapipe: `sudo apt-get install -y mesa-vulkan-drivers libvulkan1`. CI does the
-same in its `gpu` job. Linux builds also need
-`libwayland-dev libx11-dev libxkbcommon-dev`.
+lavapipe: `sudo apt-get install -y mesa-vulkan-drivers libvulkan1`.
+`just gallery-test-headless` also needs `xvfb libxkbcommon-x11-0`. Linux builds also
+need `libwayland-dev libx11-dev libxkbcommon-dev`. CI's `gpu` job installs all of
+these packages and runs both recipes.
 
 `.claude/hooks/session-start.sh` sets all of this up for cloud sessions; it is
 registered as a `SessionStart` hook in `.claude/settings.json`, for new and
 resumed sessions only (not after `/clear` or a compaction). It installs the
 pinned toolchain (with `rustfmt` and `clippy`), `just`, `cargo-machete` and
-`cargo-deny` (prebuilt via `cargo-binstall`), the lavapipe and Linux build
-libraries, and warms the build cache in the background. It is idempotent and
-does nothing outside cloud sessions. Run it by hand with
+`cargo-deny` (prebuilt via `cargo-binstall`), lavapipe, the virtual display and
+the Linux build libraries, and warms the build cache in the background. It is
+idempotent and does nothing outside cloud sessions. Run it by hand with
 `.claude/hooks/session-start.sh --force` (this also waits for the cache warm-up).
 
 ## Disk use
