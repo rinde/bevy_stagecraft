@@ -262,7 +262,7 @@ impl Running {
                     .collect();
                 self.frame(index, events);
             }
-            Step::Type { text, into: None } => self.type_frames(index, &text),
+            Step::Type { text, into: None } => self.type_frames(world, index, &text),
             Step::Wait(frames) => {
                 for _ in 0..frames {
                     self.frame(index, Vec::new());
@@ -445,7 +445,7 @@ impl Running {
             } => {
                 let to = self.reach_traced(world, index, target, Action::Press, forced)?;
                 self.click_ops(index, to, target, forced);
-                self.type_frames(index, text);
+                self.type_frames(world, index, text);
             }
             Step::Fill { text, into } => {
                 let to = self.reach_traced(world, index, into, Action::Press, forced)?;
@@ -455,7 +455,7 @@ impl Running {
                 if text.is_empty() {
                     self.frame(index, backspace());
                 } else {
-                    self.type_frames(index, text);
+                    self.type_frames(world, index, text);
                 }
             }
             _ => {}
@@ -584,9 +584,12 @@ impl Running {
         }
     }
 
-    fn type_frames(&mut self, step: usize, text: &str) {
+    fn type_frames(&mut self, world: &World, step: usize, text: &str) {
+        let shift_held = world
+            .get_resource::<SyntheticInput>()
+            .is_some_and(SyntheticInput::holds_shift_left);
         for character in text.chars() {
-            self.frame(step, character_events(character));
+            self.frame(step, character_events(character, shift_held));
         }
     }
 

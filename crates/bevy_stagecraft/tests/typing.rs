@@ -260,3 +260,45 @@ fn a_tapped_shortcut_is_seen_held_once() {
     let keys = app.world().resource::<ButtonInput<KeyCode>>();
     assert_eq!(keys.get_pressed().next(), None);
 }
+
+#[derive(Resource, Default)]
+struct ShiftAtEnter(Vec<bool>);
+
+#[test]
+fn typing_a_capital_leaves_a_held_shift_down() {
+    let mut app = headless_app();
+    app.init_resource::<ShiftAtEnter>().add_systems(
+        Update,
+        |keys: Res<ButtonInput<KeyCode>>, mut seen: ResMut<ShiftAtEnter>| {
+            if keys.just_pressed(KeyCode::Enter) {
+                seen.0.push(keys.pressed(KeyCode::ShiftLeft));
+            }
+        },
+    );
+    let shift = KeyCode::ShiftLeft;
+    let modifiers = Modifiers::NONE;
+    let report = Scenario::new("held shift")
+        .setup(spawn_fields)
+        .steps([
+            Step::Key {
+                key: shift,
+                modifiers,
+            },
+            Step::type_into("Bb!", Target::name("First")),
+            Step::tap(KeyCode::Enter),
+            Step::KeyUp {
+                key: shift,
+                modifiers,
+            },
+            Step::wait(2),
+        ])
+        .run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(app.world().resource::<ShiftAtEnter>().0, [true]);
+    assert_eq!(value_of(&mut app, "First"), "Bb!");
+    assert!(
+        !app.world()
+            .resource::<ButtonInput<KeyCode>>()
+            .pressed(shift)
+    );
+}
