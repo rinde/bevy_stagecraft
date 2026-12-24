@@ -56,6 +56,22 @@ fn wait_for_pictures(app: &mut App) {
 }
 
 #[test]
+fn a_scenario_that_resizes_or_rescales_the_window_is_refused() {
+    let checked = Recorder::new(|_| {})
+        .scenario(Scenario::new("resize").steps([Step::resize(400, 600)]))
+        .scenario(Scenario::new("rescale").steps([Step::group("display", [Step::rescale(2.0)])]))
+        .check()
+        .expect("nothing is written");
+
+    for scenario in &checked.scenarios {
+        let failures = scenario.failures().join("\n");
+        assert!(scenario.failed(), "{failures}");
+        assert!(failures.contains("`Resize` or `Rescale`"), "{failures}");
+    }
+    assert_eq!(checked.scenarios.len(), 2);
+}
+
+#[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
 fn gpu_a_click_reaches_a_button_through_an_image_targeted_camera() {
     let scenario = click_pause("click through an image", false);

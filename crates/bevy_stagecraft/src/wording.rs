@@ -224,6 +224,8 @@ pub fn describe_step(
         Step::Capture { name, value } => format!("Capture {name:?}: {value}"),
         Step::Caption(text) => text.clone(),
         Step::App(action) => format!("App: {action}"),
+        Step::Resize { width, height } => format!("Resize the window to {width} x {height}"),
+        Step::Rescale(scale_factor) => format!("Rescale the window to {scale_factor}"),
         Step::Timeout(frames, inner) => format!(
             "{} (waits up to {frames} frames)",
             describe_step(inner, last, descriptions)

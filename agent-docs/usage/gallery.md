@@ -92,7 +92,9 @@ a recording suggests, or pick mode.
 Picking a scenario calls the app's reset hook, then the scenario's setup and
 view (when a setup fails, the run fails with every step and expected check
 skipped), resizes the primary window to the scenario's window size and plays
-it with the cursor overlay. The mouse pointer
+it with the cursor overlay. A run that
+[resized or rescaled](input.md#resizing-and-rescaling-the-window) the window
+leaves it so until the next pick, which puts it back. The mouse pointer
 also leaves what it was over, so an entity the reset keeps gets its
 `PointerOut`. The reset hook must only put the app's own state back:
 it must not despawn the gallery's, the overlay's or the Scenarios window's

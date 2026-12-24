@@ -19,6 +19,7 @@ use crate::{
     capture::{CaptureError, Frame},
     player::{ScenarioReport, ScenarioStatus},
     trace::ScenarioTrace,
+    window_change::UNRECORDABLE,
 };
 
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
@@ -64,6 +65,8 @@ impl From<CaptureError> for RecordError {
 pub enum ScenarioError {
     NeverSettled,
     NeverFinished,
+    /// The scenario has a `Resize` or `Rescale` step.
+    ResizesWindow,
     /// Probably no usable GPU; try `WGPU_BACKEND=vulkan` with lavapipe.
     NoPictures {
         missing: u32,
@@ -75,6 +78,7 @@ impl fmt::Display for ScenarioError {
         match self {
             Self::NeverSettled => write!(f, "the app never settled"),
             Self::NeverFinished => write!(f, "the scenario never finished"),
+            Self::ResizesWindow => f.write_str(UNRECORDABLE),
             Self::NoPictures { missing } => write!(
                 f,
                 "{missing} picture(s) never came back from the GPU; is there a (software) Vulkan \

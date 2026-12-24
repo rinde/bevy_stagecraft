@@ -36,6 +36,7 @@ use crate::{
     script::check_structure,
     targets::{Detail, NotActionable},
     trace::{ScenarioTrace, TargetTrace, TraceCaptured, TracePoint},
+    window_change::WindowChange,
     wording::{TargetDescriptions, step_words},
 };
 
@@ -107,6 +108,10 @@ enum Op {
     App {
         step: usize,
         action: AppActionValue,
+    },
+    Window {
+        step: usize,
+        change: WindowChange,
     },
 }
 
@@ -385,6 +390,7 @@ impl ScenarioPlayer {
                     op,
                     Op::Frame(..)
                         | Op::App { .. }
+                        | Op::Window { .. }
                         | Op::Check { waited: 1.., .. }
                         | Op::Act { waited: 1.., .. }
                 )
@@ -635,6 +641,7 @@ impl ScenarioPlayer {
                 .get_resource::<AppTypeRegistry>()
                 .map(|types| types.read());
             check_structure(
+                scenario.window(),
                 scenario.scale(),
                 scenario.script(),
                 &scenario.expects(),
@@ -786,9 +793,11 @@ impl ScenarioPlayer {
                 Op::SelectAll { step, field } => run.select_all(world, report, step, field),
                 Op::Caption(text) => report.caption = Some(text),
                 Op::App { step, action } => {
-                    if let Err(message) = action.apply(world) {
-                        run.abort(report, step, message);
-                    }
+                    run.abort_on_error(report, step, action.apply(world));
+                    return;
+                }
+                Op::Window { step, change } => {
+                    run.abort_on_error(report, step, change.apply(world));
                     return;
                 }
             }

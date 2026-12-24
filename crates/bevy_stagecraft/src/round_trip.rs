@@ -248,6 +248,8 @@ fn steps() -> Vec<Step> {
         Step::App(_) => Step::App(
             AppActionValue::from_ron("ServerSays(\"full\")").expect("one RON value"),
         ),
+        Step::Resize { .. } => Step::resize(400, 600),
+        Step::Rescale(_) => Step::rescale(1.5),
         Step::Timeout(..) => Step::click().with_timeout(120),
         Step::Force(_) => Step::click().with_timeout(3).forced(),
         Step::Group { .. } => Step::group(
