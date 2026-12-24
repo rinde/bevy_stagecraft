@@ -141,7 +141,7 @@ impl Running {
         self.resolved.push((
             step,
             TargetTrace {
-                target: format!("{target:?}"),
+                target: target.clone(),
                 found,
             },
         ));
