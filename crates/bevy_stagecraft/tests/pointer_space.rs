@@ -1,5 +1,6 @@
 #![allow(
     clippy::expect_used,
+    clippy::indexing_slicing,
     clippy::disallowed_methods,
     reason = "tests may panic on a broken setup"
 )]
@@ -8,6 +9,7 @@ mod common;
 
 use bevy::{
     camera::Viewport,
+    input::{ButtonState, touch::TouchPhase},
     prelude::*,
     ui::{ComputedNode, UiGlobalTransform, UiScale, UiTargetCamera, px},
     ui_widgets::Button,
@@ -17,12 +19,15 @@ use bevy_stagecraft::{
     Check, HeadlessPlugins, Scenario, ScenarioReport, SessionPlugin, Step, Target, WidgetRole,
     check::pick::{node_at, subject_of, target_alternatives},
     overlay::{
-        CursorOverlayPlugin, OverlayCamera, OverlayPickOutline, PickHighlight, PickOutlineKind,
+        CursorOverlayPlugin, OverlayCamera, OverlayCursor, OverlayFinger, OverlayHeld,
+        OverlayPickOutline, OverlayRing, OverlayTouchMark, OverlayTrailDot, PickHighlight,
+        PickOutlineKind,
     },
     session,
 };
 use common::{
-    Activations, button_entity, count_activation, dir, labeled_button, real_click, real_move,
+    Activations, button_entity, count_activation, dir, labeled_button, real_button, real_click,
+    real_move, real_touch,
 };
 
 fn spawn_go(world: &mut World) {
@@ -169,6 +174,101 @@ fn overlay_app(window_scale: f32) -> App {
     app.finish();
     app.cleanup();
     app
+}
+
+fn marks<T: Component>(app: &mut App) -> Vec<Entity> {
+    app.world_mut()
+        .query_filtered::<Entity, With<T>>()
+        .iter(app.world())
+        .collect()
+}
+
+/// `pointer` is in the window's logical pixels, `corner` and what is returned in the physical
+/// pixels of the camera's viewport.
+fn in_viewport_pixels(pointer: Vec2, window_scale: f32, corner: Option<UVec2>) -> Vec2 {
+    pointer * window_scale - corner.unwrap_or_default().as_vec2()
+}
+
+fn assert_centered(app: &App, mark: Entity, expected: Vec2, what: &str) {
+    let (center, _) = physical_rect(app.world(), mark);
+    assert!(
+        center.distance(expected) <= 1.5,
+        "{what}: at {center}, not {expected}"
+    );
+}
+
+#[test]
+fn the_pointer_marks_are_drawn_at_the_pointer_under_a_ui_scale_and_an_offset_viewport() {
+    let offset = Some(UVec2::new(300, 60));
+    for (window_scale, ui_scale, viewport_at) in [
+        (1.0, 2.0, None),
+        (1.5, 2.0, None),
+        (1.0, 1.0, offset),
+        (2.0, 1.0, offset),
+        (1.5, 2.0, offset),
+    ] {
+        let context =
+            format!("window {window_scale}, UiScale {ui_scale}, viewport {viewport_at:?}");
+        let mut app = set_up(overlay_app(window_scale), ui_scale, viewport_at);
+        app.world_mut().spawn(Camera2d);
+        for _ in 0..3 {
+            app.update();
+        }
+        let [from, to, finger] = [
+            Vec2::new(400.0, 200.0),
+            Vec2::new(500.0, 300.0),
+            Vec2::new(600.0, 250.0),
+        ];
+        let expected = |pointer| in_viewport_pixels(pointer, window_scale, viewport_at);
+
+        real_move(&mut app, from);
+        real_move(&mut app, to);
+        // The first dot is where the pointer was before the last move.
+        let dot = marks::<OverlayTrailDot>(&mut app)
+            .into_iter()
+            .find(|dot| {
+                app.world()
+                    .get::<OverlayTrailDot>(*dot)
+                    .is_some_and(|dot| dot.0 == 0)
+            })
+            .expect("a first dot");
+        assert_centered(&app, dot, expected(from), &format!("trail, {context}"));
+
+        let cursor = marks::<OverlayCursor>(&mut app)[0];
+        let (center, size) = physical_rect(app.world(), cursor);
+        let tip = center - size / 2.0;
+        assert!(
+            tip.distance(expected(to)) <= 1.5,
+            "cursor, {context}: tip at {tip}, not {}",
+            expected(to)
+        );
+
+        real_button(&mut app, ButtonState::Pressed);
+        app.update();
+        for (mark, what) in [
+            (marks::<OverlayHeld>(&mut app)[0], "held"),
+            (marks::<OverlayRing>(&mut app)[0], "ring"),
+        ] {
+            assert_centered(&app, mark, expected(to), &format!("{what}, {context}"));
+        }
+
+        real_touch(&mut app, TouchPhase::Started, finger);
+        for (mark, what) in [
+            (marks::<OverlayFinger>(&mut app)[0], "finger"),
+            (marks::<OverlayTouchMark>(&mut app)[0], "touch mark"),
+        ] {
+            assert_centered(&app, mark, expected(finger), &format!("{what}, {context}"));
+        }
+
+        real_touch(&mut app, TouchPhase::Moved, to);
+        let held = marks::<OverlayFinger>(&mut app)[0];
+        assert_centered(
+            &app,
+            held,
+            expected(to),
+            &format!("moved finger, {context}"),
+        );
+    }
 }
 
 /// The hovered outline and the button it was asked to surround.

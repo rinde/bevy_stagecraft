@@ -14,7 +14,9 @@ use bevy::{
     ui::{BackgroundColor, BorderColor, GlobalZIndex, Node, UiTargetCamera, px},
 };
 
-use super::{OVERLAY_Z_INDEX, OverlayAim, OverlayRoot, OverlayTheme, place, round_marker};
+use super::{
+    OVERLAY_Z_INDEX, OverlayAim, OverlayRoot, OverlaySpace, OverlayTheme, place, round_marker,
+};
 use crate::targets::NotUnderTest;
 
 pub const FINGER_SIZE: f32 = 30.0;
@@ -44,6 +46,7 @@ pub struct OverlayTouchMark {
 fn touch_mark_bundle(
     kind: TouchMarkKind,
     center: Vec2,
+    space: &OverlaySpace,
     theme: &OverlayTheme,
     camera: Entity,
 ) -> impl bevy::ecs::bundle::Bundle {
@@ -51,6 +54,7 @@ fn touch_mark_bundle(
         TouchMarkKind::Down => theme.touch_down_mark,
         TouchMarkKind::Up => theme.touch_up_mark,
     };
+    let corner = space.at(center) - TOUCH_MARK_START_SIZE / 2.0;
     (
         OverlayTouchMark {
             kind,
@@ -61,8 +65,8 @@ fn touch_mark_bundle(
         NotUnderTest,
         UiTargetCamera(camera),
         Node {
-            left: px(center.x - TOUCH_MARK_START_SIZE / 2.0),
-            top: px(center.y - TOUCH_MARK_START_SIZE / 2.0),
+            left: px(corner.x),
+            top: px(corner.y),
             ..round_marker(TOUCH_MARK_START_SIZE, TOUCH_MARK_BORDER)
         },
         BorderColor::all(color),
@@ -77,6 +81,7 @@ pub(super) fn show_fingers(
     touches: Res<Touches>,
     theme: Res<OverlayTheme>,
     aim: Res<OverlayAim>,
+    space: OverlaySpace,
     mut fingers: Query<(Entity, &OverlayFinger, &mut Node, &mut BackgroundColor)>,
 ) {
     let Some(camera) = aim.0 else {
@@ -86,6 +91,7 @@ pub(super) fn show_fingers(
         commands.spawn(touch_mark_bundle(
             TouchMarkKind::Down,
             touch.position(),
+            &space,
             &theme,
             camera,
         ));
@@ -97,6 +103,7 @@ pub(super) fn show_fingers(
         commands.spawn(touch_mark_bundle(
             TouchMarkKind::Up,
             touch.position(),
+            &space,
             &theme,
             camera,
         ));
@@ -108,23 +115,22 @@ pub(super) fn show_fingers(
             continue;
         };
         seen.push(*id);
-        let at = touch.position();
-        place(&mut node, at - FINGER_SIZE / 2.0);
+        place(&mut node, space.at(touch.position()) - FINGER_SIZE / 2.0);
         color.set_if_neq(BackgroundColor(theme.finger));
     }
     for touch in touches.iter() {
         if seen.contains(&touch.id()) {
             continue;
         }
-        let at = touch.position();
+        let corner = space.at(touch.position()) - FINGER_SIZE / 2.0;
         commands.spawn((
             OverlayFinger(touch.id()),
             OverlayRoot,
             NotUnderTest,
             UiTargetCamera(camera),
             Node {
-                left: px(at.x - FINGER_SIZE / 2.0),
-                top: px(at.y - FINGER_SIZE / 2.0),
+                left: px(corner.x),
+                top: px(corner.y),
                 ..round_marker(FINGER_SIZE, 0.0)
             },
             BackgroundColor(theme.finger),
@@ -138,6 +144,7 @@ pub(super) fn show_fingers(
 pub(super) fn animate_touch_marks(
     mut commands: Commands,
     theme: Res<OverlayTheme>,
+    space: OverlaySpace,
     mut marks: Query<(Entity, &mut OverlayTouchMark, &mut Node, &mut BorderColor)>,
 ) {
     for (entity, mut mark, mut node, mut border) in &mut marks {
@@ -152,8 +159,9 @@ pub(super) fn animate_touch_marks(
             (TOUCH_MARK_END_SIZE - TOUCH_MARK_START_SIZE).mul_add(progress, TOUCH_MARK_START_SIZE);
         node.width = px(size);
         node.height = px(size);
-        node.left = px(mark.center.x - size / 2.0);
-        node.top = px(mark.center.y - size / 2.0);
+        let center = space.at(mark.center);
+        node.left = px(center.x - size / 2.0);
+        node.top = px(center.y - size / 2.0);
         let color = match mark.kind {
             TouchMarkKind::Down => theme.touch_down_mark,
             TouchMarkKind::Up => theme.touch_up_mark,

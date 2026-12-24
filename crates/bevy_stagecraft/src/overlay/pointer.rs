@@ -26,7 +26,9 @@ use bevy::{
     window::{PrimaryWindow, Window},
 };
 
-use super::{OVERLAY_Z_INDEX, OverlayAim, OverlayRoot, OverlayTheme, place, round_marker};
+use super::{
+    OVERLAY_Z_INDEX, OverlayAim, OverlayRoot, OverlaySpace, OverlayTheme, place, round_marker,
+};
 use crate::targets::NotUnderTest;
 
 pub const CURSOR_WIDTH: u32 = 12;
@@ -151,6 +153,7 @@ pub(super) fn move_cursor(
     windows: Query<&Window, With<PrimaryWindow>>,
     buttons: Res<ButtonInput<MouseButton>>,
     theme: Res<OverlayTheme>,
+    space: OverlaySpace,
     mut cursor: Query<
         (&mut Node, &mut ImageNode, &mut Visibility),
         (With<OverlayCursor>, Without<OverlayHeld>),
@@ -174,7 +177,7 @@ pub(super) fn move_cursor(
     for (mut node, mut image, mut shown) in &mut cursor {
         shown.set_if_neq(visibility(position.is_some()));
         if let Some(position) = position {
-            place(&mut node, position);
+            place(&mut node, space.at(position));
         }
         let color = if down {
             theme.cursor_held
@@ -190,7 +193,7 @@ pub(super) fn move_cursor(
         shown.set_if_neq(visibility(position.is_some() && down));
         border.set_if_neq(BorderColor::all(theme.held_ring));
         if let Some(position) = position {
-            place(&mut node, position - HELD_SIZE / 2.0);
+            place(&mut node, space.at(position) - HELD_SIZE / 2.0);
         }
     }
 }
@@ -201,6 +204,7 @@ pub(super) fn spawn_rings(
     buttons: Res<ButtonInput<MouseButton>>,
     theme: Res<OverlayTheme>,
     aim: Res<OverlayAim>,
+    space: OverlaySpace,
 ) {
     let pressed = buttons.just_pressed(MouseButton::Left)
         || buttons.just_pressed(MouseButton::Right)
@@ -209,6 +213,7 @@ pub(super) fn spawn_rings(
     else {
         return;
     };
+    let corner = space.at(position) - RING_START_SIZE / 2.0;
     commands.spawn((
         OverlayRing {
             age: 0,
@@ -218,8 +223,8 @@ pub(super) fn spawn_rings(
         NotUnderTest,
         UiTargetCamera(camera),
         Node {
-            left: px(position.x - RING_START_SIZE / 2.0),
-            top: px(position.y - RING_START_SIZE / 2.0),
+            left: px(corner.x),
+            top: px(corner.y),
             ..round_marker(RING_START_SIZE, RING_BORDER)
         },
         BorderColor::all(theme.press_ring),
@@ -232,6 +237,7 @@ pub(super) fn spawn_rings(
 pub(super) fn animate_rings(
     mut commands: Commands,
     theme: Res<OverlayTheme>,
+    space: OverlaySpace,
     mut rings: Query<(Entity, &mut OverlayRing, &mut Node, &mut BorderColor)>,
 ) {
     for (entity, mut ring, mut node, mut border) in &mut rings {
@@ -242,7 +248,7 @@ pub(super) fn animate_rings(
         }
         let progress = f32::from(ring.age) / f32::from(RING_FRAMES);
         let size = (RING_END_SIZE - RING_START_SIZE).mul_add(progress, RING_START_SIZE);
-        let center = ring.center;
+        let center = space.at(ring.center);
         node.width = px(size);
         node.height = px(size);
         node.left = px(center.x - size / 2.0);
@@ -258,6 +264,7 @@ pub(super) fn animate_rings(
 pub(super) fn update_trail(
     windows: Query<&Window, With<PrimaryWindow>>,
     theme: Res<OverlayTheme>,
+    space: OverlaySpace,
     mut history: ResMut<TrailHistory>,
     mut dots: Query<(&OverlayTrailDot, &mut Node, &mut BackgroundColor)>,
     mut last: Local<Option<Vec2>>,
@@ -280,7 +287,7 @@ pub(super) fn update_trail(
             continue;
         };
         let fade = 1.0 - (f32::from(dot.0) / f32::from(TRAIL_LENGTH));
-        place(&mut node, *at - TRAIL_DOT_SIZE / 2.0);
+        place(&mut node, space.at(*at) - TRAIL_DOT_SIZE / 2.0);
         color.set_if_neq(BackgroundColor(
             theme.trail.with_alpha(theme.trail.alpha() * fade),
         ));
