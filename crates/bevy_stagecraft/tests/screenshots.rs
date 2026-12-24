@@ -184,6 +184,16 @@ fn gpu_the_index_shows_the_pictures_of_a_screenshot_mismatch() {
         out.join("solid-colors/snapshots/home.baseline.png")
             .exists()
     );
+    let text = fs::read_to_string(out.join("report.json")).expect("the report");
+    let report: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(
+        report["scenarios"][0]["pictures"]["screenshots"],
+        serde_json::json!([
+            "solid-colors/snapshots/home.baseline.png",
+            "solid-colors/snapshots/home.actual.png",
+            "solid-colors/snapshots/home.diff.png",
+        ])
+    );
 }
 
 #[test]
