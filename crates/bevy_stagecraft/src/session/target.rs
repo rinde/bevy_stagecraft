@@ -16,27 +16,37 @@ use crate::{
 };
 
 pub(super) fn classify(world: &World, position: Vec2) -> Target {
-    let subject = node_at(world, position).and_then(|hit| clicked(world, hit));
+    let hit = node_at(world, position);
+    // `target_alternatives` offers a position to `AppTarget::at`, which may move it.
+    if hit.is_some_and(|hit| position_matters(world, hit)) {
+        return Target::screen(position);
+    }
+    let subject = hit.and_then(|hit| named(world, hit));
     target_alternatives(world, subject, Some(position))
         .into_iter()
         .next()
         .unwrap_or_else(|| Target::screen(position))
 }
 
-/// `None` keeps the click's position: a slider, a field that holds text, or a non-text node.
-fn clicked(world: &World, hit: Entity) -> Option<Entity> {
+fn position_matters(world: &World, hit: Entity) -> bool {
     let owner = widget_of(world, hit);
-    if is_in_filled_field(world, hit, owner) {
-        return None;
+    role_of(world, owner).is_some_and(WidgetRole::is_positional)
+        || is_in_filled_field(world, hit, owner)
+}
+
+fn named(world: &World, hit: Entity) -> Option<Entity> {
+    let owner = widget_of(world, hit);
+    match role_of(world, owner) {
+        Some(_) => Some(owner),
+        None => world.get::<Text>(hit).map(|_| hit),
     }
-    let role = world
-        .get_entity(owner)
+}
+
+fn role_of(world: &World, entity: Entity) -> Option<WidgetRole> {
+    world
+        .get_entity(entity)
         .ok()
-        .and_then(|entity| WidgetRole::of(&entity));
-    match role {
-        Some(role) if !role.is_positional() => Some(owner),
-        _ => world.get::<Text>(hit).map(|_| hit),
-    }
+        .and_then(|entity| WidgetRole::of(&entity))
 }
 
 fn is_in_filled_field(world: &World, hit: Entity, owner: Entity) -> bool {
