@@ -56,7 +56,8 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   two sizes are given instead. A new baseline is shown alone.
 - Once a check of a name has settled on a mismatch, a later check of that name
   in the same run passes or fails as usual, but the report and the pictures
-  stay those of the mismatch. One that `Within` waits out is not kept.
+  stay those of the mismatch, and the message of a later mismatch names no
+  picture file. One that `Within` waits out is not kept.
 - `RIN_UPDATE_SNAPSHOTS=1` (or inserting `ScreenshotSettings { update: true }`)
   rewrites every baseline with the picture taken, and the check passes. The
   report has `Updated` for a rewritten baseline, `Created` for one that was not
