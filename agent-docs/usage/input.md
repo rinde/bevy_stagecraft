@@ -1,7 +1,8 @@
 # Kinds of input
 
-What the scripted mouse, keyboard and touch steps send. How a step waits for its
-target is in [scenarios.md](scenarios.md#waiting-for-a-target-to-be-actionable).
+What the scripted mouse and touch steps send; typing and key taps are in
+[keyboard.md](keyboard.md). How a step waits for its target is in
+[scenarios.md](scenarios.md#waiting-for-a-target-to-be-actionable).
 
 ## Positions
 
@@ -33,8 +34,12 @@ it asks once and waits for nothing, also for a widget that already shows.
 
 Only Bevy's `ScrollArea` answers the event. A step that cannot bring the widget
 into view fails, saying whether there is no `ScrollArea` around it or the ones
-there cannot show it. An inner area much taller than the one around it may not
-come to show the widget; `Wheel` scrolls it by a distance instead.
+there cannot show it.
+
+Bevy's event scrolls only the nearest `ScrollArea`, so an outer one is asked to
+show the whole area inside it. Where that area is too tall or wide to show the
+widget that way, the step sets the outer `ScrollPosition` itself, by as little
+as shows the widget.
 
 ```ron
 steps: [
@@ -102,71 +107,6 @@ clicks if a busy machine stalls for more than those 8 ms, so leave a frame or
 more to spare in a scenario that depends on it. In the gallery a paused script
 ages nothing, and while you have taken over, while recording and between runs
 they follow real time. How is in [determinism.md](../determinism.md#click-times).
-
-## Typing text
-
-`Step::type_text("Alpha")` (`Type(text: "Alpha")` in a file) types into
-whatever has keyboard focus, like Playwright's `pressSequentially`, so a Bevy
-text field (`TextInput`) ends up holding exactly that text.
-`Step::type_into("Alpha", Target::text("Name"))`
-(`Type(text: "Alpha", into: Text("Name"))`) first moves
-to the target and clicks it, which focuses a text field (Bevy focuses a
-clicked field only if it has a `TabIndex`). How a character becomes key events
-is on `Step::Type` in [`scenario.rs`](../../crates/bevy_stagecraft/src/scenario.rs).
-
-```ron
-steps: [
-    Type(text: "Alpha", into: Text("Name")),   // click the field, then type
-    Type(text: "Smith"),                       // type into the focused widget
-    Tap(key: Enter, modifiers: []),            // keys that are not text stay taps
-],
-```
-
-The file syntax is the struct form `Type(text: "..")`; a bare `Type("..")` is
-not read. Enter, Tab and Backspace are not text: use `Tap`. Typing with no
-focused widget does nothing and does not fail. A left Shift that the scenario
-already holds stays down while and after `Type` types a shifted character.
-`Type` only adds a form to format version 3, so every older file still loads.
-
-## Replacing a field's text
-
-`Type` adds to what a field holds; `Step::fill("Alpha", Target::name("Name"))`
-(`Fill(text: "Alpha", into: Name("Name"))`, Playwright's `fill`) replaces it.
-It clicks the field as `Type` with `into` does, selects all of it with Bevy's
-`TextEdit::SelectAll`, which needs no platform's shortcut, and types over the
-selection, one character a frame. The app sees the input and the
-`TextEditChange` events that typing gives. An empty text presses Backspace
-instead, which clears the field. It takes two frames and one per character, at
-least three.
-
-```ron
-steps: [
-    Fill(text: "Alpha", into: Name("Name")),   // replace what the field holds
-    Fill(text: "", into: Name("Name")),        // clear it
-],
-```
-
-The target must be the text field itself (`EditableText`); any other widget fails
-the step before it is clicked, and a position (`Screen`, `World`) is refused
-when the scenario loads. A read-only field keeps its text. It only adds a form
-to format version 3, so every older file still loads.
-
-## Tapping keys
-
-`Step::tap(key)` and `Step::tap_with(key, modifiers)`
-(`Tap(key: KeyS, modifiers: [Ctrl])`) press the modifiers and the key in one
-frame and release them on the next, so the app sees them held: a system that
-asks for Control held and S just pressed sees it, and a text field deletes a
-word on Control+Backspace. A `Tap` takes two frames.
-
-`Tap`, `Key` and `KeyUp` send the logical key of a US keyboard: letters,
-digits and punctuation of the main block arrive as `Key::Character`, shifted
-while Shift is held (`A`, `!`). Numpad keys send their characters as with Num
-Lock on (`1`, `+`, `.`), with or without Shift. These keys carry no text, so
-they type nothing; that is what `Type` is for. A text field selects all,
-copies, cuts and pastes on Control with A, C, X and V, but on macOS Bevy uses
-Cmd (`Super`) instead. In an app with Bevy's `system_clipboard` feature, copy,
-cut and paste use the real clipboard during a test.
 
 ## Held input between runs
 

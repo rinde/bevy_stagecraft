@@ -2,7 +2,8 @@
 
 use bevy::{
     ecs::{entity::Entity, hierarchy::ChildOf, world::World},
-    ui::ScrollPosition,
+    math::Vec2,
+    ui::{ComputedNode, Node, OverflowAxis, ScrollPosition, UiGlobalTransform},
     ui_widgets::{ScrollArea, ScrollIntoView},
 };
 
@@ -111,21 +112,91 @@ fn areas_around(world: &World, widget: Entity) -> Vec<Entity> {
 }
 
 /// Bevy's event scrolls only the nearest `ScrollArea`, so each area asks the next one out to
-/// show it. Returns whether any of them moved.
+/// show it, then makes sure that shows the widget too. Returns whether any of them moved.
 fn scroll(world: &mut World, widget: Entity, areas: &[Entity]) -> bool {
-    let positions = |world: &World| -> Vec<_> {
-        areas
-            .iter()
-            .map(|area| {
-                world
-                    .get::<ScrollPosition>(*area)
-                    .map(|position| position.0)
-            })
-            .collect()
-    };
-    let before = positions(world);
-    for entity in core::iter::once(widget).chain(areas.iter().copied()) {
-        world.trigger(ScrollIntoView { entity });
+    let position = |world: &World, area| world.get::<ScrollPosition>(area).map(|it| it.0);
+    let mut moved = false;
+    // The layout does not show these scrolls yet.
+    let mut shift = Vec2::ZERO;
+    let mut target = widget;
+    for &area in areas {
+        let before = position(world, area);
+        world.trigger(ScrollIntoView { entity: target });
+        if target != widget {
+            reveal(world, area, widget, shift);
+        }
+        moved |= position(world, area) != before;
+        shift += pending_scroll(world, area);
+        target = area;
     }
-    positions(world) != before
+    moved
+}
+
+fn rect(world: &World, entity: Entity) -> Option<(Vec2, Vec2)> {
+    let node = world.get::<ComputedNode>(entity)?;
+    let center = world.get::<UiGlobalTransform>(entity)?.affine().translation;
+    let size = node.size() * node.inverse_scale_factor;
+    Some((center * node.inverse_scale_factor - size * 0.5, size))
+}
+
+fn pending_scroll(world: &World, area: Entity) -> Vec2 {
+    let (Some(node), Some(computed), Some(position)) = (
+        world.get::<Node>(area),
+        world.get::<ComputedNode>(area),
+        world.get::<ScrollPosition>(area),
+    ) else {
+        return Vec2::ZERO;
+    };
+    let range =
+        (computed.content_size() - computed.size()).max(Vec2::ZERO) * computed.inverse_scale_factor;
+    let laid_out = computed.scroll_position * computed.inverse_scale_factor;
+    let next = position.0.clamp(Vec2::ZERO, range);
+    Vec2::new(
+        if node.overflow.x == OverflowAxis::Scroll {
+            next.x - laid_out.x
+        } else {
+            0.0
+        },
+        if node.overflow.y == OverflowAxis::Scroll {
+            next.y - laid_out.y
+        } else {
+            0.0
+        },
+    )
+}
+
+/// Scrolls `area` as little as shows the widget where the areas inside it are about to put it.
+fn reveal(world: &mut World, area: Entity, widget: Entity, shift: Vec2) {
+    let (Some((at, size)), Some((area_at, view))) = (rect(world, widget), rect(world, area)) else {
+        return;
+    };
+    let (Some(node), Some(computed)) = (world.get::<Node>(area), world.get::<ComputedNode>(area))
+    else {
+        return;
+    };
+    let overflow = node.overflow;
+    let range = (computed.content_size() * computed.inverse_scale_factor - view).max(Vec2::ZERO);
+    let start = at - shift - area_at + computed.scroll_position * computed.inverse_scale_factor;
+    let end = start + size;
+    let Some(mut position) = world.get_mut::<ScrollPosition>(area) else {
+        return;
+    };
+    let along = |axis, position: f32, start: f32, end: f32, view: f32, range: f32| {
+        if axis != OverflowAxis::Scroll {
+            position
+        } else if start < position {
+            start.clamp(0.0, range)
+        } else if end > position + view {
+            (end - view).clamp(0.0, range)
+        } else {
+            position
+        }
+    };
+    let next = Vec2::new(
+        along(overflow.x, position.x, start.x, end.x, view.x, range.x),
+        along(overflow.y, position.y, start.y, end.y, view.y, range.y),
+    );
+    if position.0 != next {
+        position.0 = next;
+    }
 }
