@@ -304,7 +304,7 @@ pub(crate) struct Pictures {
     found: Vec<(usize, Finding)>,
     /// Why this run's scenario may not read or write a baseline.
     refusal: Option<String>,
-    /// Names whose record and pictures stay: a check settled on their mismatch.
+    /// Names whose record and pictures stay: a check failed on their mismatch.
     mismatched: Vec<String>,
     #[cfg(feature = "record")]
     hidden: Vec<(Entity, Visibility)>,
