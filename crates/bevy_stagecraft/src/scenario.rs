@@ -152,6 +152,8 @@ pub enum Step {
     Press(MouseButton),
     Release(MouseButton),
     Click(MouseButton),
+    /// Two clicks a frame apart, where the pointer is. A click shortly before counts too.
+    DoubleClick(MouseButton),
     /// Move there, press, glide over `frames`, release; [`Step::frames`] gives the total.
     Drag {
         from: Target,
@@ -182,6 +184,11 @@ pub enum Step {
     },
     /// Two frames, because Bevy only clicks an entity a pointer hovered the frame before.
     TouchTap(Target),
+    /// Touch down, hold for `frames`, lift; [`Step::frames`] gives the total.
+    LongPress {
+        target: Target,
+        frames: u16,
+    },
     /// Touch down, move over `frames`, lift; [`Step::frames`] gives the total.
     TouchDrag {
         from: Target,
@@ -218,6 +225,12 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         into: Option<Target>,
     },
+    /// Clicks the text field as [`Step::Type`] does, selects all it holds and types `text` over it,
+    /// one character a frame. An empty `text` presses Backspace, which clears the field.
+    Fill {
+        text: String,
+        into: Target,
+    },
     Wait(u16),
     /// Sees the world as the previous step left it. A failure does not stop the script.
     Check(Check),
@@ -232,6 +245,15 @@ pub enum Step {
     /// Does something in the app, taking one frame: `App(ServerSays("full"))`. An error or a
     /// panic fails the step and stops the script.
     App(AppActionValue),
+    /// Gives the primary window this size in logical pixels, taking one frame:
+    /// `Resize(width: 400, height: 600)`. The recorder refuses a scenario that has one.
+    Resize {
+        width: u32,
+        height: u32,
+    },
+    /// Gives the primary window this scale factor and keeps its logical size: `Rescale(2.0)`.
+    /// The recorder refuses a scenario that has one.
+    Rescale(f32),
     /// Waits at most `frames` for the target instead of the action timeout:
     /// `Timeout(120, MoveTo(Text("Go")))`. Around a step that does not wait for a target, the
     /// scenario is refused.
@@ -247,6 +269,10 @@ pub enum Step {
         name: String,
         steps: Vec<Self>,
     },
+}
+
+fn character_frames(text: &str) -> u32 {
+    u32::try_from(text.chars().count()).unwrap_or(u32::MAX)
 }
 
 /// ASCII, as the bundled font draws nothing else.
@@ -323,6 +349,11 @@ impl Step {
     }
 
     #[must_use]
+    pub const fn double_click() -> Self {
+        Self::DoubleClick(MouseButton::Left)
+    }
+
+    #[must_use]
     pub const fn press() -> Self {
         Self::Press(MouseButton::Left)
     }
@@ -383,6 +414,11 @@ impl Step {
     }
 
     #[must_use]
+    pub const fn long_press(target: Target, frames: u16) -> Self {
+        Self::LongPress { target, frames }
+    }
+
+    #[must_use]
     pub const fn touch_drag(from: Target, to: Target, frames: u16) -> Self {
         Self::TouchDrag { from, to, frames }
     }
@@ -409,8 +445,11 @@ impl Step {
             | Self::ScrollIntoView(_)
             | Self::Key { .. }
             | Self::KeyUp { .. }
-            | Self::App(_) => 1,
-            Self::Tap { .. } | Self::TouchTap(_) => 2,
+            | Self::App(_)
+            | Self::Resize { .. }
+            | Self::Rescale(_) => 1,
+            Self::DoubleClick(_) | Self::Tap { .. } | Self::TouchTap(_) => 2,
+            Self::LongPress { frames, .. } => u32::from((*frames).max(1)) + 1,
             Self::Glide { frames, .. } => u32::from((*frames).max(1)),
             Self::TouchDrag { frames, .. } => {
                 u32::from((*frames).max(1)) + Self::TOUCH_DRAG_OVERHEAD
@@ -418,10 +457,9 @@ impl Step {
             Self::Drag { frames, .. } => u32::from((*frames).max(1)) + Self::DRAG_OVERHEAD,
             Self::Type { text, into } => {
                 let click = if into.is_some() { 2 } else { 0 };
-                u32::try_from(text.chars().count())
-                    .unwrap_or(u32::MAX)
-                    .saturating_add(click)
+                character_frames(text).saturating_add(click)
             }
+            Self::Fill { text, .. } => character_frames(text).max(1).saturating_add(2),
             Self::Wait(frames) => u32::from(*frames),
             Self::Check(_) | Self::Capture { .. } | Self::Caption(_) => 0,
             Self::Timeout(_, step) | Self::Force(step) => step.frames(),
@@ -466,6 +504,14 @@ impl Step {
     }
 
     #[must_use]
+    pub fn fill(text: impl Into<String>, into: Target) -> Self {
+        Self::Fill {
+            text: text.into(),
+            into,
+        }
+    }
+
+    #[must_use]
     pub const fn wait(frames: u16) -> Self {
         Self::Wait(frames)
     }
@@ -491,6 +537,16 @@ impl Step {
     #[must_use]
     pub fn app<T: AppAction + Reflect + GetTypeRegistration + TypePath>(action: T) -> Self {
         Self::App(AppValue::of(action))
+    }
+
+    #[must_use]
+    pub const fn resize(width: u32, height: u32) -> Self {
+        Self::Resize { width, height }
+    }
+
+    #[must_use]
+    pub const fn rescale(scale_factor: f32) -> Self {
+        Self::Rescale(scale_factor)
     }
 
     #[must_use]
@@ -522,10 +578,13 @@ impl Step {
                 | Self::TouchDown { .. }
                 | Self::TouchMove { .. }
                 | Self::TouchTap(_)
+                | Self::LongPress { .. }
                 | Self::TouchDrag { .. }
                 | Self::Click(_)
+                | Self::DoubleClick(_)
                 | Self::Press(_)
                 | Self::Type { into: Some(_), .. }
+                | Self::Fill { .. }
         )
     }
 
@@ -538,9 +597,11 @@ impl Step {
             | Self::Type {
                 into: Some(target), ..
             }
+            | Self::Fill { into: target, .. }
             | Self::TouchDown { at: target, .. }
             | Self::TouchMove { to: target, .. }
-            | Self::TouchTap(target) => vec![target],
+            | Self::TouchTap(target)
+            | Self::LongPress { target, .. } => vec![target],
             Self::Drag { from, to, .. } | Self::TouchDrag { from, to, .. } => vec![from, to],
             Self::Capture { value, .. } => value.target().into_iter().collect(),
             Self::Timeout(_, inner) | Self::Force(inner) => inner.targets(),
@@ -549,6 +610,7 @@ impl Step {
             | Self::Press(_)
             | Self::Release(_)
             | Self::Click(_)
+            | Self::DoubleClick(_)
             | Self::TouchUp { .. }
             | Self::TouchCancel { .. }
             | Self::Wheel { .. }
@@ -559,7 +621,9 @@ impl Step {
             | Self::Wait(_)
             | Self::Check(_)
             | Self::Caption(_)
-            | Self::App(_) => Vec::new(),
+            | Self::App(_)
+            | Self::Resize { .. }
+            | Self::Rescale(_) => Vec::new(),
         }
     }
 
@@ -571,9 +635,11 @@ impl Step {
             | Self::Type {
                 into: Some(target), ..
             }
+            | Self::Fill { into: target, .. }
             | Self::TouchDown { at: target, .. }
             | Self::TouchMove { to: target, .. }
-            | Self::TouchTap(target) => vec![target],
+            | Self::TouchTap(target)
+            | Self::LongPress { target, .. } => vec![target],
             Self::Drag { from, to, .. } | Self::TouchDrag { from, to, .. } => vec![from, to],
             Self::Capture { value, .. } => value.target_mut().into_iter().collect(),
             Self::Timeout(_, inner) | Self::Force(inner) => inner.targets_mut(),
@@ -582,6 +648,7 @@ impl Step {
             | Self::Press(_)
             | Self::Release(_)
             | Self::Click(_)
+            | Self::DoubleClick(_)
             | Self::TouchUp { .. }
             | Self::TouchCancel { .. }
             | Self::Wheel { .. }
@@ -592,7 +659,9 @@ impl Step {
             | Self::Wait(_)
             | Self::Check(_)
             | Self::Caption(_)
-            | Self::App(_) => Vec::new(),
+            | Self::App(_)
+            | Self::Resize { .. }
+            | Self::Rescale(_) => Vec::new(),
         }
     }
 }

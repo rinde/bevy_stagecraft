@@ -273,6 +273,7 @@ impl Emitter {
 const fn names_widget(target: &Target) -> bool {
     match target {
         Target::Text(_)
+        | Target::TextLike(_)
         | Target::Component(_)
         | Target::Name(_)
         | Target::Role { .. }

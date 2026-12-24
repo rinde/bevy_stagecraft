@@ -24,6 +24,7 @@ use bevy_stagecraft::{
     recorder::request_capture,
 };
 use common::{Activations, SHUFFLE_SEEDS, dir, near, shuffle, shuffled_schedules, spawn_ui, srgb8};
+use serde_json::Value;
 
 fn click_pause(name: &str, broken: bool) -> Scenario {
     let wanted: u32 = if broken { 2 } else { 1 };
@@ -52,6 +53,22 @@ fn wait_for_pictures(app: &mut App) {
         app.update();
     }
     panic!("the picture never came back from the GPU");
+}
+
+#[test]
+fn a_scenario_that_resizes_or_rescales_the_window_is_refused() {
+    let checked = Recorder::new(|_| {})
+        .scenario(Scenario::new("resize").steps([Step::resize(400, 600)]))
+        .scenario(Scenario::new("rescale").steps([Step::group("display", [Step::rescale(2.0)])]))
+        .check()
+        .expect("nothing is written");
+
+    for scenario in &checked.scenarios {
+        let failures = scenario.failures().join("\n");
+        assert!(scenario.failed(), "{failures}");
+        assert!(failures.contains("`Resize` or `Rescale`"), "{failures}");
+    }
+    assert_eq!(checked.scenarios.len(), 2);
 }
 
 #[test]
@@ -366,6 +383,36 @@ fn gpu_a_failed_scenario_gets_a_trace_page_with_snapshots_and_pictures_per_step(
     );
 }
 
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_keeping_only_failures_writes_no_folder_for_a_passed_scenario_and_no_broken_link() {
+    let dir = dir("recorder-keep-only-failed");
+    let recording = Recorder::new(|_app| {})
+        .keep_only_failed()
+        .scenario(click_pause("click the pause button", false))
+        .scenario(click_pause("click it twice", true))
+        .record(&dir)
+        .expect("recording works");
+
+    assert!(!dir.join("click-the-pause-button").exists());
+    assert!(dir.join("click-it-twice/scenario.gif").exists());
+    let index = fs::read_to_string(&recording.index).expect("an index");
+    assert!(index.contains("id=\"click-the-pause-button\""), "{index}");
+    let links: Vec<&str> = ["href=\"", "src=\""]
+        .iter()
+        .flat_map(|attribute| index.split(attribute).skip(1))
+        .filter_map(|rest| rest.split(['"', '#']).next())
+        .filter(|link| !link.is_empty())
+        .collect();
+    assert!(!links.is_empty(), "{index}");
+    for link in links {
+        assert!(dir.join(link).exists(), "broken link: {link}");
+    }
+    let report = fs::read_to_string(&recording.report).expect("a report");
+    assert!(!report.contains("click-the-pause-button/"), "{report}");
+    assert!(report.contains("click-it-twice/scenario.gif"), "{report}");
+}
+
 fn record_frames(
     dir: &str,
     shuffled: Vec<(Interned<dyn ScheduleLabel>, u64)>,
@@ -638,6 +685,55 @@ fn gpu_a_scenario_that_never_settles_does_not_lose_the_others() {
     }
     assert!(index.contains("the app never settled"), "{index}");
     assert!(dir.join("after/filmstrip.png").exists());
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_the_json_report_tells_how_each_scenario_ended_and_where_its_pictures_are() {
+    let dir = dir("recorder-json-report");
+    let stuck = click_pause("errors", false).view(|world| {
+        world.insert_resource(NeverSettles);
+    });
+    let recording = Recorder::new(|_app| {})
+        .every(5)
+        .settle(|world| !world.contains_resource::<NeverSettles>())
+        // Not last: see https://github.com/rinde/bevy_stagecraft/issues/547.
+        .scenario(stuck)
+        .scenario(click_pause("passes", false))
+        .scenario(click_pause("fails", true))
+        .scenario(click_pause("is skipped", false).skip("not today"))
+        .record(&dir)
+        .expect("recording works");
+
+    assert_eq!(recording.report, dir.join("report.json"));
+    let text = fs::read_to_string(&recording.report).expect("a report");
+    let report: Value = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(report["format_version"], 1);
+    let scenarios = report["scenarios"].as_array().expect("a list");
+    let statuses: Vec<_> = scenarios.iter().map(|one| &one["status"]).collect();
+    assert_eq!(statuses, ["errored", "passed", "failed", "skipped"]);
+    assert_eq!(scenarios[2]["name"], "fails");
+    assert_eq!(scenarios[2]["variant"], "default");
+    assert_eq!(scenarios[2]["failed_step"]["number"], 6);
+    let messages = scenarios[2]["messages"].to_string();
+    assert!(messages.contains("step 6"), "{messages}");
+    assert_eq!(
+        scenarios[0]["messages"],
+        serde_json::json!(["the app never settled"])
+    );
+    for one in &scenarios[1..3] {
+        let pictures = &one["pictures"];
+        let frames = pictures["frames"].as_array().expect("frames");
+        assert!(!frames.is_empty(), "{pictures}");
+        for path in frames
+            .iter()
+            .chain([&pictures["filmstrip"], &pictures["gif"]])
+        {
+            let path = path.as_str().expect("a path");
+            assert!(dir.join(path).is_file(), "{path}");
+        }
+    }
+    assert_eq!(scenarios[0]["pictures"]["frames"], serde_json::json!([]));
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! A jump pauses at its step and is refused while recording.
 
 use bevy::{
-    ecs::world::World,
+    ecs::{entity::Entity, query::With, world::World},
     input::{ButtonInput, keyboard::KeyCode, mouse::MouseButton, touch::Touches},
     log::warn,
     math::Vec2,
@@ -23,6 +23,7 @@ use crate::{
     scenario::Scenario,
     script::check_scale_factor,
     variant::Variant,
+    window_change::set_window,
 };
 
 /// Updates before the script starts, so layout and picking have seen the new
@@ -108,31 +109,34 @@ fn fit_window(world: &mut World, state: &mut GalleryState, scenario: &Scenario) 
     let scale = scenario
         .scale()
         .filter(|scale| check_scale_factor(*scale).is_ok());
-    for mut window in world
-        .query_filtered::<&mut Window, bevy::ecs::query::With<PrimaryWindow>>()
-        .iter_mut(world)
-    {
-        let resolution = &mut window.resolution;
-        let (original_width, original_height, original_scale) =
-            *state.original_window.get_or_insert_with(|| {
-                (
-                    resolution.width(),
-                    resolution.height(),
-                    resolution.scale_factor_override(),
-                )
-            });
+    let windows: Vec<(Entity, f32, f32, Option<f32>)> = world
+        .query_filtered::<(Entity, &Window), With<PrimaryWindow>>()
+        .iter(world)
+        .map(|(entity, window)| {
+            let resolution = &window.resolution;
+            (
+                entity,
+                resolution.width(),
+                resolution.height(),
+                resolution.scale_factor_override(),
+            )
+        })
+        .collect();
+    for (window, width, height, scale_override) in windows {
+        let (original_width, original_height, original_scale) = *state
+            .original_window
+            .get_or_insert((width, height, scale_override));
         let (width, height) = scenario
             .window()
             .map_or((original_width, original_height), |(width, height)| {
                 (pixels(width), pixels(height))
             });
-        let scale = scale.or(original_scale);
-        if resolution.scale_factor_override() != scale {
-            resolution.set_scale_factor_override(scale);
-        }
-        if (resolution.width(), resolution.height()) != (width, height) {
-            resolution.set(width, height);
-        }
+        set_window(
+            world,
+            window,
+            Vec2::new(width, height),
+            scale.or(original_scale),
+        );
     }
 }
 

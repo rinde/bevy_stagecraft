@@ -12,7 +12,7 @@ camera's viewport is not actionable.
 
 ## Mouse motion
 
-Each scripted pointer move (`MoveTo`, `Glide`, `Drag`, a `Type` with `into`
+Each scripted pointer move (`MoveTo`, `Glide`, `Drag`, a `Type` with `into`, a `Fill`
 and every position of a `MoveBurst`) also writes one `MouseMotion` with the
 delta of its `CursorMoved`, so an app that reads `AccumulatedMouseMotion`, say
 to orbit a camera while a button is held, sees the pointer move. The delta is in
@@ -46,9 +46,54 @@ steps: [
 
 It only adds a form to format version 3, so every older file still loads.
 
+## Resizing and rescaling the window
+
+`Step::resize(400, 600)` (`Resize(width: 400, height: 600)`) gives the primary
+window a new size in logical pixels, and `Step::rescale(2.0)` (`Rescale(2.0)`)
+a new scale factor, keeping the logical size, as a move to another display
+does. Each takes one frame and sends the app `WindowResized` and
+`WindowScaleFactorChanged` as a platform would. A rescale changes the physical
+size, so it sends both. The script's pointer keeps its logical position, and in
+the gallery the real pointer is not moved.
+
+```ron
+steps: [
+    Resize(width: 400, height: 600),
+    Rescale(2.0),
+    Click(Left),
+],
+```
+
+The values follow the rules of `window_size` and `scale_factor`: a width and
+height above zero, and a finite scale factor above zero, or the script does not
+load. A `Screen(..)` position after a resize is in the new window.
+
+It works headless and in the gallery. In a real window the platform also
+reports the change, so the app may get a message twice, and a window manager
+may refuse the size. The [recorder](recording.md) refuses the scenario.
+
 ## Double clicks and press times
 
-They follow the script, not the machine, in all three runners. At
+`Step::double_click()` (`DoubleClick(Left)` in a file) clicks twice where the
+pointer is, a frame apart, so the app gets a `PointerClick` with `count` 1 and
+then 2. As for a person, a click shortly before it counts too, so the counts
+then carry on from that one. `Step::long_press(target, frames)`
+(`LongPress(target: Text("Row 3"), frames: 40)`) is the long form of
+`TouchTap`: finger 0 goes down on the target, stays `frames` frames and lifts,
+so `PointerClick::duration` is that long. It takes one frame more than
+`frames`. Both wait for their target as `Click` and `TouchTap` do, and
+`Timeout(..)` and `Force(..)` wrap them. The session recorder writes separate
+clicks and touch steps, which replay the same.
+
+```ron
+steps: [
+    MoveTo(Text("Row 3")),
+    DoubleClick(Left),
+    LongPress(target: Text("Row 3"), frames: 40),
+],
+```
+
+Click counts and press times follow the script, not the machine, in all three runners. At
 Bevy's 500 ms `multi_click_interval`, a press up to 30 frames after the last
 click makes a double click, and `PointerClick::duration` counts 1/60 s per
 frame, less about 8 ms. A gap of exactly 30 frames can still come out as two
@@ -63,7 +108,7 @@ they follow real time. How is in [determinism.md](../determinism.md#click-times)
 whatever has keyboard focus, like Playwright's `pressSequentially`, so a Bevy
 text field (`TextInput`) ends up holding exactly that text.
 `Step::type_into("Alpha", Target::text("Name"))`
-(`Type(text: "Alpha", into: Text("Name"))`, Playwright's `fill`) first moves
+(`Type(text: "Alpha", into: Text("Name"))`) first moves
 to the target and clicks it, which focuses a text field (Bevy focuses a
 clicked field only if it has a `TabIndex`). How a character becomes key events
 is on `Step::Type` in [`scenario.rs`](../../crates/bevy_stagecraft/src/scenario.rs).
@@ -80,6 +125,29 @@ The file syntax is the struct form `Type(text: "..")`; a bare `Type("..")` is
 not read. Enter, Tab and Backspace are not text: use `Tap`. Typing with no
 focused widget does nothing and does not fail. `Type` only adds a form to
 format version 3, so every older file still loads.
+
+## Replacing a field's text
+
+`Type` adds to what a field holds; `Step::fill("Alpha", Target::name("Name"))`
+(`Fill(text: "Alpha", into: Name("Name"))`, Playwright's `fill`) replaces it.
+It clicks the field as `Type` with `into` does, selects all of it with Bevy's
+`TextEdit::SelectAll`, which needs no platform's shortcut, and types over the
+selection, one character a frame. The app sees the input and the
+`TextEditChange` events that typing gives. An empty text presses Backspace
+instead, which clears the field. It takes two frames and one per character, at
+least three.
+
+```ron
+steps: [
+    Fill(text: "Alpha", into: Name("Name")),   // replace what the field holds
+    Fill(text: "", into: Name("Name")),        // clear it
+],
+```
+
+The target must be the text field itself (`EditableText`); any other widget fails
+the step before it is clicked, and a position (`Screen`, `World`) is refused
+when the scenario loads. A read-only field keeps its text. It only adds a form
+to format version 3, so every older file still loads.
 
 ## Tapping keys
 
@@ -139,8 +207,8 @@ for the primary window (logical positions), so `Touches` works, and a
 touch pointer, which exists from the finger going down until it lifts. The
 cursor and `Hovered` never move. `finger` is 0 unless a step says, and is left
 out of a file when it is 0. In Rust, `Step::touch_down_with`, `touch_move_with`,
-`touch_up_with` and `touch_cancel_with` take the finger; `TouchTap` and
-`TouchDrag` always use finger 0.
+`touch_up_with` and `touch_cancel_with` take the finger; `TouchTap`,
+`LongPress` and `TouchDrag` always use finger 0.
 
 The steps are `TouchDown`, `TouchMove`, `TouchUp`, `TouchCancel` (the system
 takes the finger away: no click, `Pointer<Out>` only, see below), `TouchTap`

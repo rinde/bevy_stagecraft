@@ -9,6 +9,7 @@ use bevy::{
 };
 
 use crate::{
+    check::TextMatch,
     outcome::Outcome,
     report::ScenarioReport,
     scenario::{Modifiers, Step, flatten, with_group_path},
@@ -51,7 +52,11 @@ impl TargetDescriptions {
     fn plain(&self, target: &Target) -> String {
         match target {
             Target::Screen(position) => format!("({}, {})", position.x, position.y),
-            Target::Text(text) => text.clone(),
+            Target::Text(text) | Target::TextLike(TextMatch::Exact(text)) => text.clone(),
+            Target::TextLike(TextMatch::Contains(text)) => format!("text containing {text:?}"),
+            Target::TextLike(TextMatch::StartsWith(text)) => {
+                format!("text starting with {text:?}")
+            }
             Target::World(position) => format!("({}, {}, {})", position.x, position.y, position.z),
             Target::App(value) => value.to_string(),
             Target::Component(name) | Target::Name(name) => name.clone(),
@@ -112,6 +117,15 @@ const fn button_name(button: MouseButton) -> &'static str {
     }
 }
 
+const fn double_button_name(button: MouseButton) -> &'static str {
+    match button {
+        MouseButton::Left => "Double-click",
+        MouseButton::Right => "Double right-click",
+        MouseButton::Middle => "Double middle-click",
+        MouseButton::Back | MouseButton::Forward | MouseButton::Other(_) => "Double-click button",
+    }
+}
+
 fn finger_suffix(finger: u8) -> String {
     if finger == 0 {
         String::new()
@@ -133,6 +147,7 @@ where
         | Step::Type {
             into: Some(target), ..
         }
+        | Step::Fill { into: target, .. }
         | Step::Drag { to: target, .. } => Some(Cow::Borrowed(target)),
         Step::MoveBurst(positions) => positions
             .last()
@@ -160,6 +175,7 @@ pub fn describe_step(
         Step::Press(_) => with_target("Press"),
         Step::Release(_) => with_target("Release"),
         Step::Click(button) => with_target(button_name(*button)),
+        Step::DoubleClick(button) => with_target(double_button_name(*button)),
         Step::Drag { from, to, .. } => format!(
             "Drag {} to {}",
             descriptions.describe(from),
@@ -178,6 +194,10 @@ pub fn describe_step(
         Step::TouchUp { finger } => format!("Touch up{}", finger_suffix(*finger)),
         Step::TouchCancel { finger } => format!("Touch cancel{}", finger_suffix(*finger)),
         Step::TouchTap(target) => format!("Tap {}", descriptions.describe(target)),
+        Step::LongPress { target, frames } => format!(
+            "Long press {} ({frames} frames)",
+            descriptions.describe(target)
+        ),
         Step::TouchDrag { from, to, .. } => format!(
             "Touch drag {} to {}",
             descriptions.describe(from),
@@ -196,11 +216,16 @@ pub fn describe_step(
             text,
             into: Some(target),
         } => format!("Type {text:?} into {}", descriptions.describe(target)),
+        Step::Fill { text, into } => {
+            format!("Fill {} with {text:?}", descriptions.describe(into))
+        }
         Step::Wait(frames) => format!("Wait {frames} frames"),
         Step::Check(check) => format!("Check: {check}"),
         Step::Capture { name, value } => format!("Capture {name:?}: {value}"),
         Step::Caption(text) => text.clone(),
         Step::App(action) => format!("App: {action}"),
+        Step::Resize { width, height } => format!("Resize the window to {width} x {height}"),
+        Step::Rescale(scale_factor) => format!("Rescale the window to {scale_factor}"),
         Step::Timeout(frames, inner) => format!(
             "{} (waits up to {frames} frames)",
             describe_step(inner, last, descriptions)

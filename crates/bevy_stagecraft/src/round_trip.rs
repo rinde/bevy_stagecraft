@@ -36,6 +36,7 @@ fn targets() -> Vec<Target> {
     let mut targets = samples!(Target {
         Target::Screen(_) => Target::screen(Vec2::new(1.5, -2.0)),
         Target::Text(_) => Target::text("Say \"hi\"\\\n"),
+        Target::TextLike(_) => Target::text_like(TextMatch::starts_with("Inbox")),
         Target::World(_) => Target::world(Vec3::new(0.25, -1.0, 3.0)),
         Target::App(_) => Target::App(
             AppTargetValue::from_ron("Showing(\"Pause\")").expect("one RON value"),
@@ -50,6 +51,8 @@ fn targets() -> Vec<Target> {
         Target::Nth(..) => Target::nth(2, Target::within(Target::name("list"), Target::text("x"))),
     });
     targets.push(Target::of_role(WidgetRole::Slider));
+    targets.push(Target::text_like(TextMatch::exact("Inbox")));
+    targets.push(Target::text_like(TextMatch::contains("unread")));
     targets
 }
 
@@ -222,12 +225,14 @@ fn steps() -> Vec<Step> {
         Step::Press(_) => Step::Press(MouseButton::Right),
         Step::Release(_) => Step::Release(MouseButton::Middle),
         Step::Click(_) => Step::Click(MouseButton::Other(7)),
+        Step::DoubleClick(_) => Step::DoubleClick(MouseButton::Right),
         Step::Drag { .. } => Step::drag(from(), to(), 5),
         Step::TouchDown { .. } => Step::touch_down(from()),
         Step::TouchMove { .. } => Step::touch_move(to()),
         Step::TouchUp { .. } => Step::touch_up(),
         Step::TouchCancel { .. } => Step::touch_cancel(),
         Step::TouchTap(_) => Step::touch_tap(from()),
+        Step::LongPress { .. } => Step::long_press(from(), 40),
         Step::TouchDrag { .. } => Step::touch_drag(from(), to(), 7),
         Step::Wheel { .. } => Step::wheel(-1.5, 3.0),
         Step::ScrollIntoView(_) => Step::scroll_into_view(to()),
@@ -235,6 +240,7 @@ fn steps() -> Vec<Step> {
         Step::KeyUp { .. } => Step::KeyUp { key, modifiers: Modifiers::NONE },
         Step::Tap { .. } => Step::tap(key),
         Step::Type { .. } => Step::type_text("Beta 2!\n\t\""),
+        Step::Fill { .. } => Step::fill("New\n\"text\"", to()),
         Step::Wait(_) => Step::wait(u16::MAX),
         Step::Check(_) => Step::check(Check::shows("Pause")),
         Step::Capture { .. } => Step::capture("ghosts", Measure::count_of(["Ghost"])),
@@ -242,6 +248,8 @@ fn steps() -> Vec<Step> {
         Step::App(_) => Step::App(
             AppActionValue::from_ron("ServerSays(\"full\")").expect("one RON value"),
         ),
+        Step::Resize { .. } => Step::resize(400, 600),
+        Step::Rescale(_) => Step::rescale(1.5),
         Step::Timeout(..) => Step::click().with_timeout(120),
         Step::Force(_) => Step::click().with_timeout(3).forced(),
         Step::Group { .. } => Step::group(

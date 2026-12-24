@@ -48,6 +48,7 @@ use crate::{
     headless::{DEFAULT_SCALE_FACTOR, DEFAULT_WINDOW_SIZE, HeadlessPlugins, RenderCameraSupport},
     index::{self, Reel},
     input::SyntheticInput,
+    json_report,
     overlay::{CursorOverlayPlugin, OverlayRoot},
     player::{
         Outcome, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, ScenarioSystems,
@@ -466,6 +467,7 @@ pub fn request_capture(world: &mut World, meta: CaptureMeta) {
 pub struct Recording {
     pub directory: PathBuf,
     pub index: PathBuf,
+    pub report: PathBuf,
     pub scenarios: Vec<ScenarioRecording>,
 }
 
@@ -527,6 +529,12 @@ fn has_screenshot(scenario: &Scenario) -> bool {
         || scenario.expects().iter().any(Check::has_screenshot)
 }
 
+fn changes_the_window(scenario: &Scenario) -> bool {
+    flatten(scenario.script())
+        .iter()
+        .any(|flat| matches!(flat.step, Step::Resize { .. } | Step::Rescale(_)))
+}
+
 /// Why each scenario may not use its baselines: others in the run would overwrite them.
 fn shared_names(planned: &[Planned<'_>]) -> Vec<Option<String>> {
     let mut groups: BTreeMap<(&str, PathBuf), Vec<&str>> = BTreeMap::new();
@@ -571,6 +579,7 @@ pub struct Recorder {
     noise: NoiseFilter,
     variants: Vec<Variant>,
     tags: TagFilter,
+    keep_only_failed: bool,
 }
 
 impl fmt::Debug for Recorder {
@@ -592,6 +601,7 @@ impl Recorder {
             noise: NoiseFilter::default(),
             variants: vec![Variant::default()],
             tags: TagFilter::default(),
+            keep_only_failed: false,
         }
     }
 
@@ -628,6 +638,14 @@ impl Recorder {
         self
     }
 
+    /// [`Recorder::record`] writes a folder only for a scenario that failed or wrote a new
+    /// baseline.
+    #[must_use]
+    pub const fn keep_only_failed(mut self) -> Self {
+        self.keep_only_failed = true;
+        self
+    }
+
     #[must_use]
     pub fn with_noise_filter(mut self, noise: NoiseFilter) -> Self {
         self.noise = noise;
@@ -649,14 +667,26 @@ impl Recorder {
     pub fn record(&self, directory: impl AsRef<Path>) -> Result<Recording, RecordError> {
         let directory = directory.as_ref();
         create_dir(directory)?;
+        let keep_only_failed = self.keep_only_failed;
+        let mut written = BTreeMap::new();
         let scenarios = self.run_all(true, |recording, pictures| {
-            index::write_scenario(&directory.join(&recording.slug), pictures, recording)
+            if !index::has_folder(recording, keep_only_failed) {
+                return Ok(());
+            }
+            let folder = directory.join(&recording.slug);
+            let files = index::write_scenario(&folder, pictures, recording)?;
+            written.insert(recording.slug.clone(), files);
+            Ok(())
         })?;
         let index = directory.join("index.html");
-        write_file(&index, index::index_html(&scenarios).as_bytes())?;
+        let page = index::index_page(&scenarios, keep_only_failed);
+        write_file(&index, page.as_bytes())?;
+        let report = directory.join(json_report::REPORT_FILE);
+        json_report::write(&report, &scenarios, &written)?;
         Ok(Recording {
             directory: directory.to_path_buf(),
             index,
+            report,
             scenarios,
         })
     }
@@ -698,6 +728,7 @@ impl Recorder {
             let (outcome, taken) = self.outcome(one, shared_name, capture);
             let recording = ScenarioRecording {
                 name: scenario.name().into(),
+                variant: one.variant.name().to_owned(),
                 group: one.entry.group.clone(),
                 slug,
                 tags: scenario.tag_names().to_vec(),
@@ -724,6 +755,12 @@ impl Recorder {
         }
         if variant.skips(written) {
             return (RecordingOutcome::Skipped, None);
+        }
+        if changes_the_window(written) {
+            return (
+                RecordingOutcome::Errored(ScenarioError::ResizesWindow),
+                None,
+            );
         }
         let refused = variant.problem(written).map(|problem| problem.to_string());
         match self.play(&planned.scenario, refused, shared_name, capture) {

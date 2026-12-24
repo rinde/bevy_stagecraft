@@ -51,6 +51,8 @@ pub(super) struct ScenariosScroll(pub(super) f32);
 pub(super) struct RealCursor {
     active: bool,
     cursor: Option<Vec2>,
+    /// What is put back: a position in logical pixels moves with the scale factor.
+    physical: Option<Vec2>,
 }
 
 impl RealCursor {
@@ -389,7 +391,9 @@ pub(super) fn save_real_cursor(
     windows: Query<&Window, With<PrimaryWindow>>,
 ) {
     real.active = state.input_is_scripted() || state.is_picking();
-    real.cursor = windows.iter().next().and_then(Window::cursor_position);
+    let window = windows.iter().next();
+    real.cursor = window.and_then(Window::cursor_position);
+    real.physical = window.and_then(Window::physical_cursor_position);
 }
 
 pub(super) fn assert_script_cursor(
@@ -421,7 +425,7 @@ pub(super) fn restore_real_cursor(
     }
     real.active = false;
     for mut window in &mut windows {
-        window.set_cursor_position(real.cursor);
+        window.set_physical_cursor_position(real.physical.map(Vec2::as_dvec2));
     }
 }
 

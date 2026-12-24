@@ -19,6 +19,7 @@ use crate::{
     capture::{CaptureError, Frame},
     player::{ScenarioReport, ScenarioStatus},
     trace::ScenarioTrace,
+    window_change::UNRECORDABLE,
 };
 
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
@@ -64,6 +65,8 @@ impl From<CaptureError> for RecordError {
 pub enum ScenarioError {
     NeverSettled,
     NeverFinished,
+    /// The scenario has a `Resize` or `Rescale` step.
+    ResizesWindow,
     /// Probably no usable GPU; try `WGPU_BACKEND=vulkan` with lavapipe.
     NoPictures {
         missing: u32,
@@ -75,6 +78,7 @@ impl fmt::Display for ScenarioError {
         match self {
             Self::NeverSettled => write!(f, "the app never settled"),
             Self::NeverFinished => write!(f, "the scenario never finished"),
+            Self::ResizesWindow => f.write_str(UNRECORDABLE),
             Self::NoPictures { missing } => write!(
                 f,
                 "{missing} picture(s) never came back from the GPU; is there a (software) Vulkan \
@@ -102,6 +106,7 @@ pub enum RecordingOutcome {
 #[derive(Debug, Clone)]
 pub struct ScenarioRecording {
     pub name: String,
+    pub variant: String,
     pub group: String,
     pub slug: String,
     pub tags: Vec<String>,
@@ -180,6 +185,15 @@ impl ScenarioRecording {
             RecordingOutcome::Skipped | RecordingOutcome::Disabled(_) => Vec::new(),
         }
     }
+}
+
+/// The pictures written for one scenario, as paths below its folder.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PictureFiles {
+    pub(crate) frames: Vec<String>,
+    pub(crate) filmstrip: Option<String>,
+    pub(crate) gif: Option<String>,
+    pub(crate) screenshots: Vec<String>,
 }
 
 pub(crate) fn create_dir(path: &Path) -> Result<(), RecordError> {
