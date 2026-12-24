@@ -77,6 +77,11 @@ frame and release them on the next, so the app sees them held: a system that
 asks for Control held and S just pressed sees it, and a text field deletes a
 word on Control+Backspace. A `Tap` takes two frames.
 
+A modifier that an earlier `Key` step holds, as its `key` or in its `modifiers`,
+stays down through a `Tap` or `KeyUp` that names it in `modifiers`. Release it
+with a `KeyUp` whose `key` is that modifier, or with the `KeyUp` matching the
+`Key` step that names it. `modifiers` are the left keys.
+
 `Tap`, `Key` and `KeyUp` send the logical key of a US keyboard: letters,
 digits and punctuation of the main block arrive as `Key::Character`, shifted
 while Shift is held (`A`, `!`). Numpad keys send their characters as with Num

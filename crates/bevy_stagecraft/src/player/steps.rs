@@ -24,7 +24,7 @@ use crate::{
     },
     input::{SyntheticEvent, SyntheticInput, character_events},
     report::{fail_step, record_check, record_expects},
-    scenario::{Modifiers, Step},
+    scenario::Step,
     targets::{
         Action, Detail, NotActionable, ResolvedTarget, Target, actionable, pressable, resolve,
     },
@@ -216,7 +216,7 @@ impl Running {
             record.outcome = Outcome::Pass;
             record.frame = report.frames;
         }
-        if let Some(frames) = key_events(&step) {
+        if let Some(frames) = self.chords.frames(&step) {
             for events in frames {
                 self.frame(index, events);
             }
@@ -862,31 +862,6 @@ fn reach(
             .map_err(NotActionable::Never)
     } else {
         actionable(world, target, action, detail)
-    }
-}
-
-fn key_events(step: &Step) -> Option<Vec<Vec<SyntheticEvent>>> {
-    let press = |key: KeyCode, modifiers: Modifiers| -> Vec<_> {
-        modifiers
-            .keys()
-            .into_iter()
-            .chain(core::iter::once(key))
-            .map(|code| SyntheticEvent::Key(code, ButtonState::Pressed))
-            .collect()
-    };
-    let release = |key: KeyCode, modifiers: Modifiers| -> Vec<_> {
-        core::iter::once(key)
-            .chain(modifiers.keys().into_iter().rev())
-            .map(|code| SyntheticEvent::Key(code, ButtonState::Released))
-            .collect()
-    };
-    match step {
-        Step::Key { key, modifiers } => Some(vec![press(*key, *modifiers)]),
-        Step::KeyUp { key, modifiers } => Some(vec![release(*key, *modifiers)]),
-        Step::Tap { key, modifiers } => {
-            Some(vec![press(*key, *modifiers), release(*key, *modifiers)])
-        }
-        _ => None,
     }
 }
 
