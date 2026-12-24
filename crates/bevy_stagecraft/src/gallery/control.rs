@@ -11,7 +11,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use bevy::{ecs::world::World, picking::input::PointerInputSettings};
+use bevy::{
+    ecs::{system::ResMut, world::World},
+    picking::input::PointerInputSettings,
+};
 
 pub(super) use self::run_all::cut_run_short;
 
@@ -28,8 +31,8 @@ use super::{
     catalogue::Gallery,
     run::{Drive, Run, RunPhase},
     state::{
-        FilterFocus, GalleryAction, GalleryState, GalleryTab, PendingStep, Picking, Recording,
-        ScenarioResult, TraceWorld,
+        FilterFocus, GalleryAction, GalleryPhase, GalleryState, GalleryTab, PendingStep, Picking,
+        Recording, ScenarioResult, TraceWorld,
     },
     ui::followed_step,
 };
@@ -491,19 +494,24 @@ fn finish(world: &mut World, state: &mut GalleryState, entry: usize) {
         Some(Drive::Jumping(_)) => set_drive(world, state, Drive::Playing),
         _ => {}
     }
-    if let Some(trace) = world
-        .get_resource_mut::<ScenarioPlayer>()
-        .and_then(|mut player| player.take_trace())
-    {
-        state.trace = Some(trace);
-        state.trace_revision = state.trace_revision.wrapping_add(1);
-    }
     if state.is_running_all() {
         record_outcome(world, state);
         run_next(world, state);
         return;
     }
     set_phase(state, RunPhase::Finished(state.loop_pause));
+}
+
+/// Only after the run's last update is traced: taking it sooner loses the world after the last step.
+pub(super) fn keep_trace(mut state: ResMut<GalleryState>, mut player: ResMut<ScenarioPlayer>) {
+    if !matches!(state.phase(), GalleryPhase::Finished(_))
+        || player.is_active()
+        || player.trace().is_none()
+    {
+        return;
+    }
+    state.trace = player.take_trace();
+    state.trace_revision = state.trace_revision.wrapping_add(1);
 }
 
 fn arrive(world: &mut World, state: &mut GalleryState) {
