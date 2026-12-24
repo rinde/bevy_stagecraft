@@ -23,9 +23,9 @@
 
 `just test-gpu-headless` needs a Vulkan driver. On a machine without a GPU, install
 lavapipe: `sudo apt-get install -y mesa-vulkan-drivers libvulkan1`.
-`just gallery-test-headless` also needs `xvfb libxkbcommon-x11-0`. CI installs all
-of these in its `gpu` job, which runs both recipes. Linux builds also need
-`libwayland-dev libx11-dev libxkbcommon-dev`.
+`just gallery-test-headless` also needs `xvfb libxkbcommon-x11-0`. Linux builds also
+need `libwayland-dev libx11-dev libxkbcommon-dev`. CI's `gpu` job installs all of
+these packages and runs both recipes.
 
 `.claude/hooks/session-start.sh` sets all of this up for cloud sessions; it is
 registered as a `SessionStart` hook in `.claude/settings.json`. It installs the

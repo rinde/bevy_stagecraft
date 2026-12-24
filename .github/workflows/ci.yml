@@ -124,7 +124,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - uses: extractions/setup-just@v2
-      - name: Install software Vulkan (lavapipe) and a virtual display
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 xvfb libxkbcommon-x11-0
+      - name: Install system libraries, software Vulkan (lavapipe) and a virtual display
+        run: >-
+          sudo apt-get update && sudo apt-get install -y libwayland-dev libx11-dev libxkbcommon-dev
+          mesa-vulkan-drivers libvulkan1 xvfb libxkbcommon-x11-0
       - run: just test-gpu-headless
       - run: just gallery-test-headless
