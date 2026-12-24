@@ -92,7 +92,7 @@ impl fmt::Debug for Target {
 }
 
 #[derive(Deserialize)]
-#[serde(remote = "Target", rename = "Target")]
+#[serde(remote = "Target", rename = "Target", deny_unknown_fields)]
 enum Written {
     Screen(Vec2),
     Text(String),

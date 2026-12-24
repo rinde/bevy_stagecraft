@@ -13,7 +13,7 @@ Check::in_state(Mode::Editing)                       // a Bevy State<S>
 Check::disabled(Target::text("Save"))                // also checked, selected,
                                                      // pressed, focused, visible,
                                                      // exists
-Check::text_of(Target::text("Score"), TextMatch::starts_with("Score: "))
+Check::text_of(Target::name("Score"), TextMatch::starts_with("Score: "))
 Check::all([a, b]), Check::any([a, b])
 Check::within(30, Check::shows("Saved"))             // waits up to 30 frames
 ```

@@ -137,6 +137,7 @@ impl BitOr for Modifiers {
 /// timeout runs out; positions never wait.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
+#[serde(deny_unknown_fields)]
 pub enum Step {
     MoveTo(Target),
     /// Eased path over `frames` frames, at human speed. The target is worked out when the
