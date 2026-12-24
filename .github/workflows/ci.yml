@@ -1,4 +1,5 @@
 # CI runs exactly the `just` recipes, so a green `just ci` is a green CI.
+# No `cache-on-failure` on rust-cache: it also saves from a canceled run, and a broken cache stays.
 name: CI
 
 on:
@@ -26,7 +27,6 @@ jobs:
         with:
           prefix-key: v1-rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: extractions/setup-just@v2
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libx11-dev libxkbcommon-dev
@@ -40,7 +40,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: extractions/setup-just@v2
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libx11-dev libxkbcommon-dev
@@ -56,7 +55,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: extractions/setup-just@v2
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libx11-dev libxkbcommon-dev
@@ -70,7 +68,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: extractions/setup-just@v2
       - uses: taiki-e/install-action@v2
         with:
@@ -101,7 +98,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - run: cargo check --workspace --all-targets --locked
 
   check-targets:
@@ -112,7 +108,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: extractions/setup-just@v2
       - run: just check-targets
 
@@ -124,7 +119,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: extractions/setup-just@v2
       - name: Install system libraries, software Vulkan (lavapipe) and a virtual display
         run: >-
