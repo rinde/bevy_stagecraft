@@ -37,7 +37,6 @@ pub(super) fn record(world: &mut World, state: &mut GalleryState) -> Verdict {
     Verdict::Accepted
 }
 
-/// Empties the world even where the reset closure panics.
 fn clear(world: &mut World, state: &mut GalleryState) -> Result<(), String> {
     release_held(world);
     if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
@@ -54,7 +53,7 @@ fn clear(world: &mut World, state: &mut GalleryState) -> Result<(), String> {
     reset
 }
 
-/// Accepted once the world is emptied, whether or not the recording starts.
+/// Accepted even where the reset or the recording fails: the old run is dropped by then.
 pub(super) fn new_empty(world: &mut World, state: &mut GalleryState) -> Verdict {
     match clear(world, state) {
         Ok(()) => {
