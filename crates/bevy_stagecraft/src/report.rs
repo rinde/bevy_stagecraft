@@ -124,6 +124,12 @@ impl ScenarioReport {
                     .any(|outcome| matches!(outcome, Outcome::Fail(_))))
     }
 
+    pub(crate) fn errors_outside_steps(&self) -> Vec<String> {
+        let setup = self.setup_failure.iter().map(|m| format!("setup: {m}"));
+        let run = self.run_error.iter().map(|m| format!("run: {m}"));
+        setup.chain(run).collect()
+    }
+
     #[must_use]
     pub fn failures(&self) -> Vec<String> {
         let steps =
@@ -144,14 +150,8 @@ impl ScenarioReport {
                 Outcome::Fail(message) => Some(format!("check `{}`: {message}", record.name)),
                 Outcome::Pass | Outcome::Skipped => None,
             });
-        self.setup_failure
-            .iter()
-            .map(|message| format!("setup: {message}"))
-            .chain(
-                self.run_error
-                    .iter()
-                    .map(|message| format!("run: {message}")),
-            )
+        self.errors_outside_steps()
+            .into_iter()
             .chain(steps)
             .chain(checks)
             .collect()
