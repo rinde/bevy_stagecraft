@@ -34,7 +34,8 @@ place at a time and reports the changes no test notices. It is not in `just ci`,
 as it builds and tests once per change.
 
 Run it on a module whose results you want checked: one you added or rewrote, or
-one a bug got through. Line coverage does not show this.
+one a bug got through. Line coverage does not show this. A folder leaves out the
+module's root file beside it, so name that too (`src/targets src/targets.rs`).
 
 - It works on a copy of the repository, which it first builds from scratch.
   `--in-place` mutates your checkout instead and reuses its build; edit nothing

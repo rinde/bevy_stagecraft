@@ -95,16 +95,29 @@ docs:
 mutants +args:
     #!/usr/bin/env bash
     set -euo pipefail
+    root=$(pwd -P)
     files=()
     while (($#)) && [[ "$1" != -* ]]; do
         if [[ -d "$1" ]]; then
-            files+=(--file "${1%/}/**/*.rs")
+            path=$(cd "$1" && pwd -P)
         elif [[ -f "$1" ]]; then
-            files+=(--file "$1")
+            path=$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")
         else
             echo "no such file or directory: $1" >&2
             exit 1
         fi
+        # cargo-mutants matches only paths relative to the root, and passes when none match.
+        path=${path#"$root"}
+        path=${path#/}
+        if [[ -d "$1" ]]; then
+            path=${path:+$path/}'**/*.rs'
+        fi
+        found=$(cargo mutants --list --file "$path")
+        if [[ -z "$found" ]]; then
+            echo "nothing to mutate in: $1" >&2
+            exit 1
+        fi
+        files+=(--file "$path")
         shift
     done
     if ((${#files[@]} == 0)); then
