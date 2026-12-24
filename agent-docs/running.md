@@ -7,15 +7,15 @@
 | `just build`       | Build everything                                | `cargo build --workspace --all-targets --all-features`                            |
 | `just check`       | Type-check everything                           | `cargo check --workspace --all-targets --all-features`                            |
 | `just check-targets` | Type-check macOS and Windows, every feature; adds the two rustup targets | `CARGO_FEATURE_PURE=1 CARGO_FEATURE_NO_NEON=1 cargo check ... --all-features --target ...` |
-| `just test`        | Unit, integration and doc tests                 | `cargo test --workspace --all-targets --all-features` plus the same with `--doc`  |
+| `just test`        | Unit, integration and doc tests                 | `cargo test --workspace --exclude app_features --all-targets --all-features`, `--doc`, `-p app_features` |
 | `just lint`        | Format check, clippy, rustdoc, warnings denied  | `cargo fmt --all -- --check`, `cargo clippy ... -- -D warnings`, `cargo doc ...`  |
 | `just fmt`         | Format in place                                 | `cargo fmt --all`                                                                 |
 | `just doc`         | Rustdoc, warnings denied                        | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --document-private-items` |
 | `just features`    | Check each feature set, warnings denied         | `CARGO_BUILD_WARNINGS=deny cargo check --workspace --all-targets [feature flags]` |
 | `just unused-deps` | Fail on unused dependencies                     | `cargo machete --with-metadata`                                                   |
 | `just deny`        | Licenses, advisories, bans                      | `cargo deny check`                                                                |
-| `just test-gpu`    | Tests needing a GPU, on the backend wgpu picks (needs a display) | `cargo test --workspace --features record gpu -- --include-ignored` |
-| `just test-gpu-headless` | The same on a software GPU (lavapipe), forcing Vulkan | `WGPU_BACKEND=vulkan cargo test --workspace --features record gpu -- --include-ignored` |
+| `just test-gpu`    | Tests needing a GPU, on the backend wgpu picks (needs a display) | `cargo test --workspace --exclude app_features --features record gpu -- --include-ignored` |
+| `just test-gpu-headless` | The same on a software GPU (lavapipe), forcing Vulkan | `WGPU_BACKEND=vulkan cargo test --workspace --exclude app_features --features record gpu -- --include-ignored` |
 | `just gallery-test` | Play every gallery scenario in a window; non-zero on failure (needs a display, not in `ci`) | `cargo run --example gallery --features gallery -- --run-all` |
 | `just gallery-test-headless` | The same on a virtual display and lavapipe (not in `ci`) | `WGPU_BACKEND=vulkan xvfb-run -a -s "-screen 0 1700x1000x24" just gallery-test` |
 | `just docs`        | Docs size budgets and links (part of `test`)    | `cargo test -p bevy_stagecraft --test docs`                                       |

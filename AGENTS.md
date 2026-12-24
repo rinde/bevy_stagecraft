@@ -12,7 +12,7 @@ view, scripted pointer and keyboard steps, checks) runs three ways:
 - recorded offscreen for review (feature `record`);
 - played in a gallery (feature `gallery`).
 
-The crate is `crates/bevy_stagecraft`.
+The crate is `crates/bevy_stagecraft`; `crates/app_features` only tests it.
 
 ## The one architectural rule
 
