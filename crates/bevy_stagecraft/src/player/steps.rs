@@ -721,6 +721,17 @@ impl Running {
     }
 }
 
+/// The frames `expand` queues for the step without reading the world, all of which may share an
+/// update; `None` if that is not known.
+pub(super) fn shareable_frames(step: &Step) -> Option<u32> {
+    match step {
+        Step::Wait(frames) => Some(u32::from(*frames)),
+        Step::MoveBurst(_) => Some(1),
+        Step::Caption(_) => Some(0),
+        _ => None,
+    }
+}
+
 /// Returns the frames it may wait and whether it is forced.
 fn unwrapped(step: Step, timeout: u16) -> (Step, u16, bool) {
     match step {

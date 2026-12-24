@@ -191,6 +191,51 @@ fn at_double_speed_a_run_gives_the_app_as_much_time_as_it_has_script_frames() {
     assert_eq!(passed, played);
 }
 
+/// The script frames of each of the `updates` updates that follow the run's first frame.
+fn frames_per_update(steps: Vec<Step>, updates: usize) -> Vec<u32> {
+    let scenario = Scenario::new("per update").setup(spawn_app).steps(steps);
+    let mut app =
+        app_with(GalleryPlugin::new(Gallery::new().group("All", [scenario])).with_reset(reset_app));
+    app.insert_resource(PacedUpdate(FRAME_STEP));
+    ask(&mut app, GalleryAction::SetSpeed(Speed::Double));
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 1);
+    (0..updates)
+        .map(|_| {
+            let before = frames(app.world());
+            app.update();
+            frames(app.world()) - before
+        })
+        .collect()
+}
+
+#[test]
+fn at_double_speed_short_steps_play_two_frames_an_update() {
+    let steps = [
+        Step::wait(1),
+        Step::caption("next"),
+        Step::wait(1),
+        Step::move_burst([Vec2::splat(10.0), Vec2::splat(20.0)]),
+        Step::wait(0),
+        Step::wait(1),
+    ];
+    let steps: Vec<Step> = core::iter::repeat_n(steps, 5).flatten().collect();
+    assert_eq!(frames_per_update(steps, 8), [2; 8]);
+}
+
+#[test]
+fn at_double_speed_a_step_that_reads_the_app_starts_in_an_update_of_its_own() {
+    let steps = vec![
+        Step::wait(2),
+        Step::check(Check::shows("Add")),
+        Step::wait(2),
+        Step::click(),
+        Step::wait(2),
+    ];
+    // The first frame is played before counting starts.
+    assert_eq!(frames_per_update(steps, 5), [1, 1, 1, 1, 2]);
+}
+
 #[test]
 fn a_jump_gives_the_app_no_time_for_the_frame_it_stops_before() {
     let mut app = short_steps_app();
