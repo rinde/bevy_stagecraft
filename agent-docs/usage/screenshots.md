@@ -7,7 +7,8 @@ Check(Screenshot(name: "toolbar", of: Name("Toolbar"), tolerance: (color: 4, pix
 
 `Check::screenshot("home")` and `Check::screenshot_of("toolbar", target)` (with
 `.with_tolerance(Tolerance::default().with_color(4).with_pixels(0.01))`)
-compare the frame, or the rectangle the target's node covers, with the
+compare the frame, or the rectangle the target's node covers (as far as its
+camera's viewport shows it), with the
 baseline `<base dir>/<scenario name as a slug>/<name>.png`. The base directory
 is the one set with `Scenario::with_base_dir`, and for a `.ron` file the
 directory the file is in. A pixel differs when a channel is further than
