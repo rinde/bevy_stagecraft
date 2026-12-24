@@ -250,6 +250,7 @@ fn has_screen(target: &Target) -> bool {
         Target::Within(outer, inner) => has_screen(outer) || has_screen(inner),
         Target::Nth(_, inner) => has_screen(inner),
         Target::Text(_)
+        | Target::TextLike(_)
         | Target::World(_)
         | Target::App(_)
         | Target::Component(_)

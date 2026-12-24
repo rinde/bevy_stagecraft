@@ -18,10 +18,10 @@ use bevy::{
     ui_widgets::{Activate, Button, Checkbox, MenuButton, MenuItem, RadioButton},
 };
 use bevy_stagecraft::{
-    Check, LoadError, Outcome, Registry, Scenario, ScenarioReport, Step, Target, WidgetRole,
-    entity_of, target_alternatives,
+    Check, LoadError, Outcome, Registry, Scenario, ScenarioReport, Step, Target, TextMatch,
+    WidgetRole, entity_of, target_alternatives,
 };
-use common::{center, click, headless_app, load_steps, outcomes};
+use common::{Activations, center, click, failure, headless_app, load_steps, outcomes, play};
 
 #[derive(Component, Reflect, Debug, Default)]
 #[reflect(Component)]
@@ -154,7 +154,7 @@ fn a_click_through_each_locator_lands_on_the_widget_it_names() {
             ))),
             Step::check(Check::text_of(
                 Target::within(Target::component::<PauseButton>(), Target::text("Pause")),
-                bevy_stagecraft::TextMatch::exact("Pause"),
+                TextMatch::exact("Pause"),
             )),
         ]);
     let (report, clicks) = run(&scenario);
@@ -260,7 +260,7 @@ fn a_check_of_the_ui_over_an_entity_outside_it_fails_even_inside_not() {
         Check::focused(lens()),
         Check::visible(lens()),
         Check::on_top(lens()),
-        Check::text_of(lens(), bevy_stagecraft::TextMatch::exact("x")),
+        Check::text_of(lens(), TextMatch::exact("x")),
         Check::tree(lens(), "- button"),
     ];
     for check in checks.into_iter().flat_map(|check| [!check.clone(), check]) {
@@ -597,4 +597,80 @@ fn radio_buttons_and_menu_widgets_are_found_by_their_own_role() {
     ] {
         assert_eq!(WidgetRole::of(&world.entity(entity)), Some(role));
     }
+}
+
+fn spawn_mail(world: &mut World) {
+    world.init_resource::<Activations>();
+    world.spawn(Camera2d);
+    let column = world
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            ..Node::default()
+        })
+        .id();
+    for label in ["Inbox (3 unread)", "Sent (3 unread)"] {
+        world
+            .spawn((button(label), Name::new(label), ChildOf(column)))
+            .observe(|_: On<Activate>, mut count: ResMut<Activations>| count.0 += 1);
+    }
+}
+
+fn mail_steps(steps: &str) -> Scenario {
+    load_steps(steps, &Registry::default())
+        .expect("the script loads")
+        .setup(spawn_mail)
+}
+
+#[test]
+fn a_click_on_part_of_a_text_lands_on_its_button() {
+    let scenario = Scenario::new("part of a text")
+        .setup(spawn_mail)
+        .steps(click(Target::text_like(TextMatch::starts_with("Inbox"))))
+        .step(Step::check(Check::hovered(Target::name(
+            "Inbox (3 unread)",
+        ))));
+    let (report, activations) = play(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(activations, 1);
+}
+
+#[test]
+fn a_text_like_target_loads_from_ron_and_matches_as_written() {
+    let report = mail_steps(
+        r#"Check(Exists(TextLike(Exact("Inbox (3 unread)")))),
+        Check(Exists(TextLike(StartsWith("Inbox")))),
+        Check(Exists(TextLike(Contains("box (")))),
+        Check(Not(Exists(TextLike(Exact("Inbox"))))),
+        Check(Not(Exists(TextLike(StartsWith("unread"))))),
+        Check(Not(Exists(Text("Inbox"))))"#,
+    )
+    .run_headless();
+    assert!(report.passed(), "{:?}", report.failures());
+}
+
+#[test]
+fn a_part_that_several_texts_share_is_ambiguous_until_narrowed() {
+    let report = mail_steps(
+        r#"Check(Exists(Nth(1, TextLike(Contains("unread"))))),
+        Check(TextOf(Nth(1, TextLike(Contains("unread"))), StartsWith("Sent"))),
+        Check(Exists(Within(Name("Sent (3 unread)"), TextLike(Contains("unread"))))),
+        Check(Not(Exists(TextLike(Contains("unread")))))"#,
+    )
+    .run_headless();
+    let message = failure(&report, 4);
+    assert!(
+        message.starts_with("TextLike(Contains(\"unread\")) is ambiguous: it matches 2 widgets: "),
+        "{message}"
+    );
+    assert_eq!(report.failures().len(), 1, "{:?}", report.failures());
+}
+
+#[test]
+fn a_part_that_no_text_has_fails_in_words() {
+    let report = mail_steps(r#"Check(Exists(TextLike(StartsWith("Drafts"))))"#).run_headless();
+    let message = failure(&report, 1);
+    assert!(
+        message.contains("no widget shows a text that starts with \"Drafts\""),
+        "{message}"
+    );
 }

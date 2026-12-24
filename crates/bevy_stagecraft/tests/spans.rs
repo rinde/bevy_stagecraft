@@ -62,6 +62,7 @@ fn a_text_of_several_spans_is_found_by_its_whole_text() {
         [
             Check::shows("Score: 42"),
             Check::exists(Target::text("Score: 42")),
+            Check::exists(Target::text_like(TextMatch::contains(": 4"))),
             Check::text_of(Target::name("Score"), TextMatch::exact("Score: 42")),
         ],
     );

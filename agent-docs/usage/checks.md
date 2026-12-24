@@ -68,10 +68,11 @@ for such text. A `Shows` that fails over it says it is there but not seen.
 
 The text of a text node is its `Text` joined with its `TextSpan`s, as on
 screen: `Text("Score: ")` with a span `"42"` below it reads `Score: 42`.
-`Shows`, `Text(..)` targets, `Role(..)` labels, `TextOf` and suggested checks
-all read it so. `Shows` and `Text(..)` also match the first part, the `Text`
-alone. A `Text(..)` target takes that match only where no whole text matches;
-inside `Within(..)`, only the nodes below the outer match count for this.
+`Shows`, `Text(..)` and `TextLike(..)` targets, `Role(..)` labels, `TextOf` and
+suggested checks all read it so. `Shows`, `Text(..)` and `TextLike(..)` also
+match the first part, the `Text` alone. A `Text(..)` or `TextLike(..)` target
+takes that match only where no whole text matches; inside `Within(..)`, only the
+nodes below the outer match count for this.
 
 ### Reading physical pixels as logical
 
@@ -156,6 +157,7 @@ and locators in the manner of Playwright's:
 
 | Rust                                              | RON                                              | Finds                                                     |
 | ------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------- |
+| `Target::text_like(TextMatch::starts_with("Inbox"))` | `TextLike(StartsWith("Inbox"))`             | the text node whose text matches: `Exact`, `Contains` or `StartsWith`, as in `TextOf` |
 | `Target::component::<PauseButton>()`              | `Component("PauseButton")`                       | the entity with this reflected marker component (a test id, Playwright's `getByTestId`) |
 | `Target::name("pause")`                           | `Name("pause")`                                  | the entity whose Bevy `Name` is exactly this               |
 | `Target::role(WidgetRole::Button, "Pause")`       | `Role(role: Button, label: "Pause")`             | the widget of this role showing exactly this text (`getByRole(.., { name })`) |

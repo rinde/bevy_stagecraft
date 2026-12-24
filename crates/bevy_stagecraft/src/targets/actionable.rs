@@ -84,6 +84,7 @@ pub(super) fn find(
             .map_err(NotActionable::Never)?
             .map_err(NotActionable::Yet),
         Target::Text(_)
+        | Target::TextLike(_)
         | Target::Component(_)
         | Target::Name(_)
         | Target::Role { .. }

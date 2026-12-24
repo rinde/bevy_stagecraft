@@ -9,6 +9,7 @@ use bevy::{
 };
 
 use crate::{
+    check::TextMatch,
     outcome::Outcome,
     report::ScenarioReport,
     scenario::{Modifiers, Step, flatten, with_group_path},
@@ -51,7 +52,11 @@ impl TargetDescriptions {
     fn plain(&self, target: &Target) -> String {
         match target {
             Target::Screen(position) => format!("({}, {})", position.x, position.y),
-            Target::Text(text) => text.clone(),
+            Target::Text(text) | Target::TextLike(TextMatch::Exact(text)) => text.clone(),
+            Target::TextLike(TextMatch::Contains(text)) => format!("text containing {text:?}"),
+            Target::TextLike(TextMatch::StartsWith(text)) => {
+                format!("text starting with {text:?}")
+            }
             Target::World(position) => format!("({}, {}, {})", position.x, position.y, position.z),
             Target::App(value) => value.to_string(),
             Target::Component(name) | Target::Name(name) => name.clone(),
