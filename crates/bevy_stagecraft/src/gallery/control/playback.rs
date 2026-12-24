@@ -137,6 +137,10 @@ fn fit_window(world: &mut World, state: &mut GalleryState, scenario: &Scenario) 
 }
 
 pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict {
+    if let Some(why) = world.get_resource::<Gallery>().and_then(Gallery::refusal) {
+        state.status = why;
+        return Verdict::Refused;
+    }
     let Some(entry) = world
         .get_resource::<Gallery>()
         .and_then(|gallery| gallery.get(index))

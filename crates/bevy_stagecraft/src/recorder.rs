@@ -57,7 +57,7 @@ use crate::{
     recording::{create_dir, write_file},
     scenario::{Scenario, Step, flatten},
     trace::ScenarioTrace,
-    variant::Variant,
+    variant::{Variant, repeated_name},
 };
 
 pub use crate::recording::{
@@ -611,7 +611,7 @@ impl Recorder {
         self
     }
 
-    /// Name variants differently: two with one name share an index title.
+    /// Two with one name make [`Recorder::record`] and [`Recorder::check`] fail.
     #[must_use]
     pub fn variants(mut self, variants: impl IntoIterator<Item = Variant>) -> Self {
         self.variants = variants.into_iter().collect();
@@ -646,9 +646,11 @@ impl Recorder {
 
     /// # Errors
     ///
-    /// Fails when a file cannot be written or a picture cannot be encoded. A scenario that cannot
+    /// Fails when two variants have the same name, a file cannot be written or a picture cannot be
+    /// encoded. A scenario that cannot
     /// be played to its end is [`RecordingOutcome::Errored`], not an error.
     pub fn record(&self, directory: impl AsRef<Path>) -> Result<Recording, RecordError> {
+        self.check_variant_names()?;
         let directory = directory.as_ref();
         create_dir(directory)?;
         let mut written = BTreeMap::new();
@@ -675,10 +677,16 @@ impl Recorder {
     ///
     /// # Errors
     ///
-    /// None today: what goes wrong in a scenario is in its [`RecordingOutcome`].
+    /// [`RecordError::RepeatedVariant`] when two variants have the same name. What goes wrong in a
+    /// scenario is in its [`RecordingOutcome`].
     pub fn check(&self) -> Result<Checked, RecordError> {
+        self.check_variant_names()?;
         let scenarios = self.run_all(false, |_, _| Ok(()))?;
         Ok(Checked { scenarios })
+    }
+
+    fn check_variant_names(&self) -> Result<(), RecordError> {
+        repeated_name(&self.variants).map_or(Ok(()), |name| Err(RecordError::RepeatedVariant(name)))
     }
 
     fn run_all(
@@ -923,7 +931,30 @@ fn unique_slug(name: &str, used: &mut Vec<String>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::panic, reason = "tests may panic")]
+
     use super::*;
+    use crate::test_dir::TestDir;
+
+    #[test]
+    fn two_variants_with_one_name_are_refused_before_anything_plays() {
+        let recorder = Recorder::new(|_app| panic!("played"))
+            .scenario(Scenario::new("s"))
+            .variants([Variant::new("narrow"), Variant::new("narrow")]);
+        let directory = TestDir::new("recorder-repeated_variant").join("out");
+        for error in [
+            recorder.check().map(drop),
+            recorder.record(&directory).map(drop),
+        ] {
+            assert!(
+                matches!(&error, Err(RecordError::RepeatedVariant(name)) if name == "narrow"),
+                "{error:?}"
+            );
+            let text = error.map_err(|error| error.to_string()).err();
+            assert!(text.is_some_and(|text| text.contains("`narrow`")));
+        }
+        assert!(!directory.exists(), "nothing was written");
+    }
 
     #[test]
     fn slugs_are_directory_safe_and_unique() {

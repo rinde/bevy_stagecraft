@@ -29,7 +29,7 @@ use crate::{
     save::is_scene_file,
     scenario::Scenario,
     script::{LoadError, Registry},
-    variant::Variant,
+    variant::{Variant, repeated_name, repeated_name_text},
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -178,8 +178,9 @@ pub fn run_ron_files(
 ///
 /// # Errors
 ///
-/// [`LoadError::Io`] if the directory cannot be read. A file that does not
-/// load is a failed [`FileResult`] per variant, not an error here.
+/// [`LoadError::Invalid`] if two variants have the same name, before any file
+/// is read, and [`LoadError::Io`] if the directory cannot be read. A file that
+/// does not load is a failed [`FileResult`] per variant, not an error here.
 pub fn run_ron_variants(
     dir: impl AsRef<Path>,
     registry: &Registry,
@@ -194,6 +195,7 @@ pub fn run_ron_variants(
 ///
 /// # Errors
 ///
+/// [`LoadError::Invalid`] if two variants have the same name, and
 /// [`LoadError::Io`] if the directory cannot be read.
 pub fn run_ron_tagged(
     dir: impl AsRef<Path>,
@@ -222,6 +224,12 @@ fn select_files<'a>(
     tags: &'a TagFilter,
     variants: &'a [Variant],
 ) -> Result<impl Iterator<Item = RonFile<'a>>, LoadError> {
+    if let Some(name) = repeated_name(variants) {
+        return Err(LoadError::Invalid {
+            used_by: "the list of variants".to_owned(),
+            message: repeated_name_text(&name),
+        });
+    }
     let dir = dir.to_path_buf();
     Ok(ron_files(&dir)?.into_iter().filter_map(move |path| {
         let file = name_below(&dir, &path);
@@ -511,6 +519,7 @@ mod tests {
     #![allow(
         clippy::expect_used,
         clippy::indexing_slicing,
+        clippy::panic,
         reason = "tests may panic"
     )]
 
@@ -887,6 +896,34 @@ mod tests {
             "{out}"
         );
         assert!(!out.contains("fixed"), "{out}");
+    }
+
+    #[test]
+    fn two_variants_with_one_name_are_refused_before_anything_plays() {
+        let dir = TestDir::new("files-repeated_variant");
+        write_scenario(&dir, "fine", &Scenario::new("fine").step(Step::wait(1)));
+        for (variants, name) in [
+            (
+                [
+                    Variant::new("narrow").window_size(640, 480),
+                    Variant::new("narrow").scale_factor(2.0),
+                ],
+                "`narrow`",
+            ),
+            ([Variant::default(), Variant::default()], "`default`"),
+            ([Variant::default(), Variant::new("default")], "`default`"),
+        ] {
+            let error = run_ron_variants(&dir, &Registry::default(), "", &variants, |_| {
+                panic!("played")
+            })
+            .expect_err("refused");
+            assert!(matches!(error, LoadError::Invalid { .. }), "{error:?}");
+            assert!(error.to_string().contains(name), "{error}");
+            let (passed, out, err) = print_for(&dir, "", &variants);
+            assert!(!passed);
+            assert!(out.is_empty(), "{out}");
+            assert!(err.contains(name), "{err}");
+        }
     }
 
     #[test]
