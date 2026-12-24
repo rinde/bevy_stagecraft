@@ -134,7 +134,7 @@ pub(super) fn control_text(control: Control, state: &GalleryState) -> String {
         .into(),
         Control::Filter => {
             if state.filter().is_empty() && !state.is_filter_focused() {
-                "Filter scenarios by name, description or group".into()
+                "Filter scenarios by name, description, group or file path".into()
             } else if state.is_filter_focused() {
                 format!("{}|", state.filter())
             } else {
