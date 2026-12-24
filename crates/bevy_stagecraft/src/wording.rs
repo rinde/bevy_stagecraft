@@ -1,15 +1,20 @@
 //! How steps and targets read in the overlay, the trace page and the gallery.
 
-use alloc::{borrow::Cow, sync::Arc};
-use core::fmt;
+use alloc::{borrow::Cow, boxed::Box, sync::Arc};
+use core::{
+    fmt,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use bevy::{
     ecs::resource::Resource,
     input::{keyboard::KeyCode, mouse::MouseButton},
+    log::warn,
 };
 
 use crate::{
     check::{TextMatch, frame_count},
+    extension::call_app,
     outcome::Outcome,
     report::ScenarioReport,
     scenario::{Modifiers, Step, flatten, with_group_path},
@@ -18,10 +23,30 @@ use crate::{
 
 type DescribeFn = dyn Fn(&Target) -> Option<String> + Send + Sync;
 
+struct Describer {
+    describe: Box<DescribeFn>,
+    warned: AtomicBool,
+}
+
+impl Describer {
+    fn answer(&self, target: &Target) -> Option<String> {
+        call_app(format_args!("a target describer"), || {
+            (self.describe)(target)
+        })
+        .unwrap_or_else(|why| {
+            // The overlay words its caption on every frame.
+            if !self.warned.swap(true, Ordering::Relaxed) {
+                warn!("{why}; it is passed over");
+            }
+            None
+        })
+    }
+}
+
 #[derive(Resource, Default, Clone)]
 pub struct TargetDescriptions {
     /// The first to answer wins.
-    describers: Vec<Arc<DescribeFn>>,
+    describers: Vec<Arc<Describer>>,
 }
 
 impl fmt::Debug for TargetDescriptions {
@@ -37,7 +62,10 @@ impl TargetDescriptions {
         &mut self,
         describer: impl Fn(&Target) -> Option<String> + Send + Sync + 'static,
     ) -> &mut Self {
-        self.describers.push(Arc::new(describer));
+        self.describers.push(Arc::new(Describer {
+            describe: Box::new(describer),
+            warned: AtomicBool::new(false),
+        }));
         self
     }
 
@@ -45,7 +73,7 @@ impl TargetDescriptions {
     pub fn describe(&self, target: &Target) -> String {
         self.describers
             .iter()
-            .find_map(|describer| describer(target))
+            .find_map(|describer| describer.answer(target))
             .unwrap_or_else(|| self.plain(target))
     }
 
@@ -295,6 +323,8 @@ pub fn current_step_text(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::panic, reason = "tests may panic")]
+
     use bevy::math::Vec2;
 
     use super::*;
@@ -330,6 +360,18 @@ mod tests {
             ))),
             "Check: within 1 frame: within 2 frames: \"Saved\" is shown"
         );
+    }
+
+    #[test]
+    fn a_panicking_describer_is_passed_over() {
+        let mut words = TargetDescriptions::default();
+        words.add(|_| panic!("the describer blew up"));
+        let target = Target::Name("save".into());
+        let nested = Target::Nth(1, Box::new(target.clone()));
+        assert_eq!(words.describe(&target), "save");
+        assert_eq!(words.describe(&nested), "save #1");
+        words.add(|_| Some("the save button".into()));
+        assert_eq!(words.describe(&target), "the save button");
     }
 
     #[test]

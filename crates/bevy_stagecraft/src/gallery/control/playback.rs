@@ -6,6 +6,10 @@ use bevy::{
     input::{ButtonInput, keyboard::KeyCode, mouse::MouseButton, touch::Touches},
     log::warn,
     math::Vec2,
+    picking::{
+        events::{Pointer, PointerCancel, PointerState},
+        pointer::{PointerAction, PointerButton, PointerId, PointerInput, PointerLocation},
+    },
     text::RemSize,
     window::{PrimaryWindow, Window},
 };
@@ -88,6 +92,55 @@ pub(super) fn release_held(world: &mut World) {
     if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
         player.forget_pressed();
     }
+}
+
+/// Ends the mouse's presses and drags, so that the release that follows clicks and drops nothing.
+pub(super) fn cancel_mouse_presses(world: &mut World) {
+    let Some(location) = world
+        .query::<(&PointerId, &PointerLocation)>()
+        .iter(world)
+        .find(|(id, _)| **id == PointerId::Mouse)
+        .and_then(|(_, pointer)| pointer.location.clone())
+    else {
+        return;
+    };
+    // Picking clears its state on a canceled pointer, but triggers nothing: its hover is emptied.
+    let pressed: Vec<PointerCancel> =
+        world
+            .get_resource::<PointerState>()
+            .map_or_default(|state| {
+                [
+                    PointerButton::Primary,
+                    PointerButton::Secondary,
+                    PointerButton::Middle,
+                ]
+                .into_iter()
+                .filter_map(|button| state.get(PointerId::Mouse, button))
+                .flat_map(|held| &held.pressing)
+                .map(|(&entity, (_, _, hit))| PointerCancel {
+                    entity,
+                    pointer: Pointer::new(PointerId::Mouse, location.clone()),
+                    hit: hit.clone(),
+                })
+                .collect()
+            });
+    // Canceling takes the hover off for a frame: leave a pointer that presses nothing alone.
+    if pressed.is_empty() {
+        return;
+    }
+    for cancel in pressed {
+        world.write_message(cancel.clone());
+        if let Err(panic) = call_app(format_args!("an observer of a canceled press"), || {
+            world.trigger(cancel);
+        }) {
+            warn!("{panic}");
+        }
+    }
+    world.write_message(PointerInput::new(
+        PointerId::Mouse,
+        location,
+        PointerAction::Cancel,
+    ));
 }
 
 pub(super) fn reset_app(world: &mut World) -> Result<(), String> {

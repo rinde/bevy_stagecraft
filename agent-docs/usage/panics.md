@@ -39,6 +39,8 @@ The crate calls more of the app's code, and a panic directly inside it is caught
 | `AppView::current` | a session does not start |
 | `AppTarget::at` | no app target is offered there, with a warning |
 | `AppCheck::facts` | no facts are read, with a warning; the recording goes on |
+| `Gallery::prepare_files`'s closure | the file [does not load](gallery.md#editing-scenario-files-while-the-gallery-runs), at first and on a reload |
+| a describer added with `TargetDescriptions::add` | it is passed over for that target, as if it had no answer; a warning is logged once |
 
 Apps that enable Bevy's `multi_threaded` are covered too. At most 256 apps that have played a scenario
 can be alive in one process; a panic in one beyond that ends its test. How the

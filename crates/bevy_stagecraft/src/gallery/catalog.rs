@@ -17,6 +17,7 @@ use bevy::{
 use super::Reload;
 use crate::{
     check::Check,
+    extension::call_app,
     files::{load_ron_file, name_below, path_below, ron_files},
     scenario::Scenario,
     script::Registry,
@@ -97,17 +98,22 @@ impl GalleryEntry {
         };
         self.stamp = stamp_of(&path);
         self.scan_error = false;
-        match load_ron_file(&path, registry) {
+        let loaded = load_ron_file(&path, registry)
+            .map_err(|error| error.to_string())
+            .and_then(|scenario| match prepare {
+                Some(prepare) => call_app(format_args!("the gallery's prepare closure"), || {
+                    (prepare.0)(scenario)
+                }),
+                None => Ok(scenario),
+            });
+        match loaded {
             Ok(scenario) => {
-                self.scenario = match prepare {
-                    Some(prepare) => (prepare.0)(scenario),
-                    None => scenario,
-                };
+                self.scenario = scenario;
                 self.error = None;
                 self.unloaded = false;
                 self.edited = false;
             }
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => self.error = Some(error),
         }
     }
 

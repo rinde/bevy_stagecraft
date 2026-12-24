@@ -4,7 +4,7 @@ use bevy::ecs::world::World;
 
 use super::{
     RECORDING_NAME, Verdict,
-    playback::{give_to_user, release_held, reset_app, set_drive},
+    playback::{cancel_mouse_presses, give_to_user, release_held, reset_app, set_drive},
 };
 use crate::{
     gallery::{
@@ -27,7 +27,7 @@ pub(super) fn record(world: &mut World, state: &mut GalleryState) -> Verdict {
     give_to_user(world, state);
     // After `start`: a refused recording leaves the script holding what it holds.
     if state.selected().is_some() {
-        release_held(world);
+        let_go(world);
     }
     let key = world
         .get_resource::<SessionConfig>()
@@ -37,8 +37,14 @@ pub(super) fn record(world: &mut World, state: &mut GalleryState) -> Verdict {
     Verdict::Accepted
 }
 
-fn clear(world: &mut World, state: &mut GalleryState) -> Result<(), String> {
+/// The release is played after the recording has captured the world, so it must not click.
+fn let_go(world: &mut World) {
+    cancel_mouse_presses(world);
     release_held(world);
+}
+
+fn clear(world: &mut World, state: &mut GalleryState) -> Result<(), String> {
+    let_go(world);
     if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
         player.stop();
         drop(player.take_trace());

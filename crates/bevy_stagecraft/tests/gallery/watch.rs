@@ -1,3 +1,6 @@
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicBool, Ordering};
+
 use crate::{common::TestDir, support::*};
 use bevy::prelude::*;
 use bevy_stagecraft::{
@@ -377,5 +380,74 @@ fn adding_a_picked_check_names_the_group_of_the_scenario() {
     assert!(
         status.contains(&format!("to the expect of {name};")),
         "{status}"
+    );
+}
+
+#[test]
+fn a_panicking_prepare_closure_leaves_the_last_version_of_the_file() {
+    let dir = scenario_dir("prepare-panics");
+    let file = dir.join("a.ron");
+    std::fs::write(&file, scenario_file(0)).expect("written");
+    let panics = Arc::new(AtomicBool::new(false));
+    let armed = Arc::clone(&panics);
+    let gallery = Gallery::new()
+        .prepare_files(move |scenario| {
+            assert!(
+                !armed.load(Ordering::Relaxed),
+                "the prepare closure blew up"
+            );
+            scenario
+        })
+        .directory("Files", &dir, &Registry::default());
+    let mut app = app_with(GalleryPlugin::new(gallery).with_reset(reset_app));
+    let kept = |app: &App| {
+        let gallery = app.world().resource::<Gallery>();
+        gallery
+            .get(0)
+            .and_then(|entry| entry.scenario.to_ron().ok())
+    };
+    let loaded = kept(&app);
+
+    panics.store(true, Ordering::Relaxed);
+    std::fs::write(&file, scenario_file(2)).expect("written");
+    let_the_gallery_look(&mut app);
+    let why = "the gallery's prepare closure panicked: the prepare closure blew up";
+    let entry = app.world().resource::<Gallery>().get(0).expect("listed");
+    assert_eq!(entry.error(), Some(why));
+    assert!(!entry.is_unloaded());
+    assert_eq!(kept(&app), loaded);
+    assert_eq!(
+        app.world().resource::<GalleryState>().status(),
+        format!("from a file does not load: {why}")
+    );
+
+    panics.store(false, Ordering::Relaxed);
+    std::fs::write(&file, scenario_file(3)).expect("written");
+    let_the_gallery_look(&mut app);
+    let entry = app.world().resource::<Gallery>().get(0).expect("listed");
+    assert_eq!(entry.error(), None);
+    assert_ne!(kept(&app), loaded);
+}
+
+#[test]
+fn a_prepare_closure_that_panics_on_the_first_read_fails_a_run_of_everything() {
+    let dir = scenario_dir("prepare-panics-first");
+    std::fs::write(dir.join("a.ron"), scenario_file(0)).expect("written");
+    let gallery = Gallery::new()
+        .prepare_files(|_| panic!("the prepare closure blew up"))
+        .directory("Files", &dir, &Registry::default());
+    let mut app = app_with(
+        GalleryPlugin::new(gallery)
+            .with_reset(reset_app)
+            .with_run_all(),
+    );
+    let entry = app.world().resource::<Gallery>().get(0).expect("listed");
+    assert!(entry.is_unloaded());
+    assert_eq!(update_until_exit(&mut app), Some(AppExit::error()));
+    let report = app.world().resource::<GalleryRunReport>();
+    let failures: Vec<_> = report.outcomes.iter().map(|o| o.failures.clone()).collect();
+    assert_eq!(
+        failures,
+        [["does not load: the gallery's prepare closure panicked: the prepare closure blew up"]]
     );
 }

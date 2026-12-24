@@ -9,14 +9,15 @@ use bevy::{
         touch::Touches,
     },
     prelude::*,
-    ui::ScrollPosition,
+    ui::{Pressed, ScrollPosition},
+    ui_widgets::Button,
     window::WindowResolution,
 };
 use bevy_stagecraft::gallery::GalleryPhase;
 use bevy_stagecraft::{
     Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Modifiers, RECORDING_WINDOW_SIZE,
-    Registry, Scenario, Script, SessionHooks, SessionRecorder, Step, Target, WidgetRole,
-    overlay::OverlayCheckpointFlash, script::Setup, session,
+    Registry, Scenario, Script, SessionHooks, SessionRecorder, Step, SyntheticInput, Target,
+    WidgetRole, overlay::OverlayCheckpointFlash, script::Setup, session,
 };
 
 fn count_suggestion(state: &GalleryState) -> Option<usize> {
@@ -917,6 +918,142 @@ fn only_a_recording_that_starts_releases_what_the_script_holds() {
         steps.iter().all(|step| matches!(step, Step::Wait(_))),
         "{steps:?}"
     );
+}
+
+#[test]
+fn a_recording_started_while_the_script_holds_a_widget_replays() {
+    let finger = Step::touch_down(Target::text("Add"));
+    for (name, holds) in [
+        ("button", vec![Step::press()]),
+        ("finger", vec![finger.clone()]),
+        ("both", vec![Step::press(), finger]),
+    ] {
+        let mut steps = vec![Step::move_to(Target::text("Add"))];
+        steps.extend(holds);
+        steps.push(Step::wait(100));
+        let held = Scenario::new("held")
+            .setup(spawn_app)
+            .window_size(640, 480)
+            .steps(steps);
+        let dir = dir(&format!("gallery-record-held-{name}"));
+        let mut app = app_with(
+            GalleryPlugin::new(Gallery::new().group("Held", [held]))
+                .with_reset(reset_app)
+                .with_export_dir(&dir),
+        );
+        ask(&mut app, GalleryAction::Select(0));
+        run_until(&mut app, 100, |world| frames(world) >= 8);
+
+        ask(&mut app, GalleryAction::Record);
+        app.update();
+        app.update();
+        assert_eq!(count(app.world()), 0, "{name}: nothing was clicked");
+        ask(&mut app, GalleryAction::StopRecording);
+
+        let text = std::fs::read_to_string(dir.join("recording.ron")).expect("written");
+        let replay = Scenario::from_ron(&text).expect("it loads again");
+        let report = replay.run_in(&mut replay.headless_app());
+        assert!(report.passed(), "{name}: {report:?}\n{text}");
+    }
+}
+
+#[derive(Resource, Default)]
+struct Ended {
+    clicks: u32,
+    drags: u32,
+    cancels: u32,
+}
+
+#[test]
+fn starting_a_recording_cancels_what_the_mouse_holds() {
+    for action in [GalleryAction::Record, GalleryAction::NewEmpty] {
+        for drag in [false, true] {
+            let case = format!("{action:?} drag={drag}");
+            let mut app = recording_app(&dir(&format!("gallery-record-cancels-{drag}")));
+            app.init_resource::<Ended>();
+            ask(&mut app, GalleryAction::Select(1));
+            run_until(&mut app, 200, finished);
+            // Outside `AppRoot`, so it survives the reset.
+            let widget = app
+                .world_mut()
+                .spawn((
+                    Button,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(400),
+                        top: px(300),
+                        width: px(100),
+                        height: px(100),
+                        ..Node::default()
+                    },
+                ))
+                .observe(|_: On<PointerClick>, mut ended: ResMut<Ended>| ended.clicks += 1)
+                .observe(|_: On<PointerDragEnd>, mut ended: ResMut<Ended>| ended.drags += 1)
+                .observe(|_: On<PointerCancel>, mut ended: ResMut<Ended>| ended.cancels += 1)
+                .id();
+            ask(&mut app, GalleryAction::TakeOver);
+            app.update();
+            let move_to = |app: &mut App, at| {
+                app.world_mut()
+                    .resource_mut::<SyntheticInput>()
+                    .move_cursor(at);
+                app.update();
+                app.update();
+            };
+            move_to(&mut app, Vec2::new(450.0, 350.0));
+            app.world_mut()
+                .resource_mut::<SyntheticInput>()
+                .press_button(MouseButton::Left);
+            app.update();
+            if drag {
+                move_to(&mut app, Vec2::new(600.0, 350.0));
+            }
+            assert!(app.world().get::<Pressed>(widget).is_some(), "{case}");
+
+            ask(&mut app, action.clone());
+            app.update();
+            app.update();
+            let ended = app.world().resource::<Ended>();
+            assert_eq!(
+                (ended.clicks, ended.drags, ended.cancels),
+                (0, 0, 1),
+                "{case}"
+            );
+            assert!(app.world().get::<Pressed>(widget).is_none(), "{case}");
+            assert!(
+                !app.world()
+                    .resource::<ButtonInput<MouseButton>>()
+                    .pressed(MouseButton::Left),
+                "{case}"
+            );
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+struct Outs(u32);
+
+#[test]
+fn starting_a_recording_leaves_the_hover_of_a_pointer_that_presses_nothing() {
+    let over = Scenario::new("over")
+        .setup(spawn_app)
+        .window_size(640, 480)
+        .steps([Step::move_to(Target::text("Add")), Step::wait(100)]);
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().group("Held", [over]))
+            .with_reset(reset_app)
+            .with_export_dir(dir("gallery-record-hover")),
+    );
+    app.init_resource::<Outs>()
+        .add_observer(|_: On<PointerOut>, mut outs: ResMut<Outs>| outs.0 += 1);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 8);
+    let before = app.world().resource::<Outs>().0;
+
+    ask(&mut app, GalleryAction::Record);
+    app.update();
+    app.update();
+    assert_eq!(app.world().resource::<Outs>().0, before);
 }
 
 #[test]
