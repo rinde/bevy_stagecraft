@@ -54,10 +54,13 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   side, each linking to the full-size file, with how many pixels differ and the
   tolerance. If the sizes differ there is no picture of what differs, and the
   two sizes are given instead. A new baseline is shown alone.
-- Once a check of a name has settled on a mismatch, a later check of that name
+- A difference in a check that passes, such as an unmet alternative of `Any`,
+  is not listed as a mismatch and writes no pictures. Neither is one that
+  `Within` waits out.
+- Once a check of a name has failed on a mismatch, a later check of that name
   in the same run passes or fails as usual, but the report and the pictures
   stay those of the mismatch, and the message of a later mismatch names no
-  picture file. One that `Within` waits out is not kept.
+  picture file.
 - `RIN_UPDATE_SNAPSHOTS=1` (or inserting `ScreenshotSettings { update: true }`)
   rewrites every baseline with the picture taken, and the check passes. The
   report has `Updated` for a rewritten baseline, `Created` for one that was not
