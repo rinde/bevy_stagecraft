@@ -321,6 +321,13 @@ impl Pictures {
         self.mismatched.iter().any(|kept| kept == name)
     }
 
+    #[cfg_attr(
+        not(feature = "record"),
+        expect(
+            clippy::missing_const_for_fn,
+            reason = "with `record`, a `const fn` cannot drop the old phase"
+        )
+    )]
     fn want(&mut self) {
         self.token = self.token.wrapping_add(1);
         self.waited = 0;
@@ -329,12 +336,9 @@ impl Pictures {
 
     fn advance(&mut self) -> Option<Result<Picture, String>> {
         match core::mem::take(&mut self.phase) {
-            Phase::Idle => {
-                self.want();
-                None
-            }
+            Phase::Idle => self.want(),
             #[cfg(feature = "record")]
-            Phase::Ready(picture) => Some(picture),
+            Phase::Ready(picture) => return Some(picture),
             waiting => {
                 self.waited += 1;
                 if self.waited > MAX_PICTURE_FRAMES {
@@ -344,9 +348,9 @@ impl Pictures {
                     )));
                 }
                 self.phase = waiting;
-                None
             }
         }
+        None
     }
 }
 
