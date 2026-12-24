@@ -2,8 +2,8 @@ use crate::common::*;
 use crate::support::*;
 use bevy::{input::ButtonState, prelude::*};
 use bevy_stagecraft::{
-    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, NoiseFilter, Scenario, Step,
-    Target, TraceWorld, player::ScenarioReport,
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, GalleryTab, NoiseFilter, Scenario,
+    Step, Target, TraceWorld, player::ScenarioReport,
 };
 
 fn jumped_to(app: &mut App, step: usize) {
@@ -266,6 +266,16 @@ fn a_jump_that_ends_at_a_failure_names_and_inspects_the_step_that_failed() {
             format!("Step 2 failed, so step {number} was not reached")
         );
         assert_eq!(inspected(&app), (Some(1), TraceWorld::Before));
+        ask(&mut app, GalleryAction::ShowTab(GalleryTab::Trace));
+        ask(&mut app, GalleryAction::ShowTraceWorld(TraceWorld::After));
+        app.update();
+        let shown = texts(&mut app);
+        assert!(
+            shown
+                .iter()
+                .any(|text| text.starts_with("UI after the step (")),
+            "{shown:?}"
+        );
     }
 }
 

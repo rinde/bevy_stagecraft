@@ -10,7 +10,8 @@ mod common;
 
 use bevy::prelude::*;
 use bevy_stagecraft::{
-    Check, Outcome, Scenario, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport, Step, Target,
+    Check, NoiseFilter, Outcome, Scenario, ScenarioPlayer, ScenarioPlayerPlugin, ScenarioReport,
+    Step, Target,
 };
 use common::{Activations, spawn_ui};
 
@@ -101,7 +102,10 @@ fn a_run_not_traced_leaves_no_trace_behind() {
 }
 
 fn halted_before(scenario: &Scenario, index: usize) -> App {
-    let mut app = scenario.headless_app();
+    halt_in(scenario.headless_app(), scenario, index)
+}
+
+fn halt_in(mut app: App, scenario: &Scenario, index: usize) -> App {
     Plugin::build(&ScenarioPlayerPlugin, &mut app);
     let setup = scenario.run_setup(app.world_mut());
     for _ in 0..SETTLE_FRAMES {
@@ -111,6 +115,7 @@ fn halted_before(scenario: &Scenario, index: usize) -> App {
         .world_mut()
         .get_resource_mut::<ScenarioPlayer>()
         .expect("the player");
+    player.enable_trace(NoiseFilter::default());
     player.pause_before(Some(index));
     player.start_after_setup(scenario.clone(), setup);
     for _ in 0..1000 {
@@ -153,4 +158,59 @@ fn a_checks_step_without_frames_shares_its_world_with_the_step_before() {
     let before_check = trace.before(3).expect("before the check");
     let after_wait = trace.after(2).expect("after the wait");
     assert_eq!(before_check.frame, after_wait.frame);
+}
+
+fn assert_traced_to_the_failure(mut app: App, failed: usize) {
+    for _ in 0..3 {
+        app.update();
+    }
+    let report = app.world().resource::<ScenarioReport>();
+    assert!(
+        matches!(report.steps[failed].outcome, Outcome::Fail(_)),
+        "{report:?}"
+    );
+    let trace = app
+        .world()
+        .resource::<ScenarioPlayer>()
+        .trace()
+        .expect("a trace");
+    let after = trace
+        .after(failed)
+        .expect("the world after the failed step");
+    assert!(!after.finished, "the run is halted, not over");
+    let points = trace.points().iter();
+    let at_the_halt = points.filter(|point| point.started == after.started);
+    assert_eq!(at_the_halt.count(), 1, "one point however long the halt");
+}
+
+#[test]
+fn a_run_halted_by_an_abort_has_the_world_after_the_failed_step() {
+    let scenario = Scenario::new("no such button")
+        .window_size(320, 240)
+        .setup(spawn_ui)
+        .steps([
+            Step::wait(2),
+            Step::move_to(Target::text("Missing")).with_timeout(3),
+            Step::wait(2),
+        ]);
+    assert_traced_to_the_failure(halted_before(&scenario, 2), 1);
+}
+
+fn fail_in_the_first_frame(report: Res<ScenarioReport>, mut failed: Local<bool>) -> Result {
+    if report.frames == 1 && !*failed {
+        *failed = true;
+        return Err("the app gave up".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn an_error_caught_while_a_screenshot_check_waits_leaves_a_world_after_the_step() {
+    let scenario = Scenario::new("gives up")
+        .window_size(320, 240)
+        .setup(spawn_ui)
+        .steps([Step::check(Check::screenshot("menu")), Step::wait(2)]);
+    let mut app = scenario.headless_app();
+    app.add_systems(Update, fail_in_the_first_frame);
+    assert_traced_to_the_failure(halt_in(app, &scenario, 1), 0);
 }

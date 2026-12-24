@@ -413,7 +413,6 @@ impl ScenarioPlayer {
     }
 
     /// Whether a failure cut the run short.
-    #[cfg(feature = "gallery")]
     pub(crate) fn aborted(&self) -> bool {
         self.run().is_some_and(|run| run.aborted)
     }
@@ -489,7 +488,7 @@ fn trace_point(world: &mut World) {
     let Some(mut player) = world.remove_resource::<ScenarioPlayer>() else {
         return;
     };
-    if !player.halted()
+    if (!player.halted() || player.aborted())
         && let Some(filter) = player.tracing.clone()
         && let Some(report) = world.get_resource::<ScenarioReport>()
     {
