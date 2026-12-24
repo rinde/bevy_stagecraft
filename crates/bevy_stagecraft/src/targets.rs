@@ -11,7 +11,7 @@ use core::fmt;
 use bevy::{
     camera::Camera,
     ecs::{component::Component, entity::Entity, hierarchy::ChildOf, world::World},
-    math::{Rect, Vec2, Vec3},
+    math::{Rect, UVec2, Vec2, Vec3},
     reflect::{
         GetTypeRegistration, Reflect, ReflectDeserialize, ReflectSerialize, TypePath, TypeRegistry,
     },
@@ -429,6 +429,18 @@ impl PointerSpace {
 
     pub(crate) fn layout_size(self, window: Vec2) -> Vec2 {
         window * self.scale
+    }
+
+    /// From a rectangle in physical pixels of the viewport to the part of it the viewport
+    /// shows, in physical pixels of the render target.
+    pub(crate) fn to_target(self, left_top: UVec2, size: UVec2) -> (UVec2, UVec2) {
+        let Some(viewport) = self.viewport.map(|viewport| viewport.as_urect()) else {
+            return (left_top, size);
+        };
+        let low = viewport.min.saturating_add(left_top);
+        let high = low.saturating_add(size).min(viewport.max);
+        let low = low.min(viewport.max);
+        (low, high - low)
     }
 
     /// Picking skips a pointer outside the camera's viewport.
