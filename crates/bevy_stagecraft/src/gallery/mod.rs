@@ -7,10 +7,13 @@ use alloc::sync::Arc;
 use std::path::PathBuf;
 
 use bevy::{
-    app::{App, First, Last, OnAppExitSystems, Plugin, PostUpdate, PreUpdate, Startup, Update},
+    app::{
+        App, First, Last, MainScheduleOrder, OnAppExitSystems, Plugin, PostUpdate, PreUpdate,
+        Startup, Update,
+    },
     ecs::{
         message::MessageUpdateSystems,
-        schedule::{IntoScheduleConfigs, SystemSet},
+        schedule::{IntoScheduleConfigs, ScheduleLabel, SystemSet},
         system::Res,
         world::World,
     },
@@ -58,6 +61,9 @@ pub(crate) enum Reload {
 }
 
 pub const DEFAULT_LOOP_PAUSE: u16 = 60;
+
+#[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+struct AfterLast;
 
 type ResetFn = dyn Fn(&mut World) + Send + Sync;
 
@@ -332,7 +338,6 @@ fn add_window_exit_systems(app: &mut App) {
                 input::exit_with_either_window
                     .run_if(|state: Res<GalleryState>| state.is_running_all()),
                 input::ignore_app_exit,
-                control::cut_run_short,
             )
                 .chain()
                 .after(close_when_requested)
@@ -340,6 +345,12 @@ fn add_window_exit_systems(app: &mut App) {
                 // Winit drops every window there on an exit.
                 .before(OnAppExitSystems),
         );
+    // An app system in `Last` may write `AppExit` after the systems above have run.
+    app.init_schedule(AfterLast)
+        .add_systems(AfterLast, control::cut_run_short);
+    if let Some(mut order) = app.world_mut().get_resource_mut::<MainScheduleOrder>() {
+        order.insert_after(Last, AfterLast);
+    }
 }
 
 fn add_end_systems(app: &mut App) {
