@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize, de::DeserializeSeed};
 use super::{Check, Comparison, NO_STATE_PROBE, TextMatch, Tolerance, Unit, Value};
 use crate::{
     extension::{AppCheckValue, NO_CUSTOM_TARGET},
+    ron_text::{explain, ron_options},
     targets::Target,
 };
 
@@ -100,28 +101,35 @@ fn parse(text: &str) -> Result<Check, String> {
         }
     }
 
-    let options = crate::ron_text::ron_options();
+    let options = ron_options();
     if let Ok(name) = options.from_str::<String>(text) {
         return Err(format!("`\"{name}\"`: {BY_NAME}"));
     }
-    options.from_str_seed(text, SpelledSeed).map_err(|error| {
-        let message = error.code.to_string();
-        if message.contains(FORMS)
-            || message.contains(BY_NAME)
-            || message.contains(NO_CUSTOM_TARGET)
-        {
-            message
-        } else if ["Named", "Custom"]
-            .iter()
-            .any(|old| message.contains(&format!("variant named `{old}` in enum `Check`")))
-        {
-            format!("{message}: {BY_NAME}")
-        } else if message.contains("variant named `State` in enum `Check`") {
-            format!("{message}: {NO_STATE_PROBE}")
-        } else {
-            format!("{message} ({FORMS})")
+    options
+        .from_str_seed(text, SpelledSeed)
+        .map_err(|error| explain_check(&error.code))
+}
+
+fn explain_check(code: &ron::Error) -> String {
+    if let ron::Error::NoSuchEnumVariant {
+        found,
+        outer: Some(outer),
+        ..
+    } = code
+        && outer == "Check"
+    {
+        match found.as_str() {
+            "Named" | "Custom" => return format!("{code}: {BY_NAME}"),
+            "State" => return format!("{code}: {NO_STATE_PROBE}"),
+            _ => {}
         }
-    })
+    }
+    let message = explain(code);
+    if message.contains(FORMS) || message.contains(BY_NAME) || message.contains(NO_CUSTOM_TARGET) {
+        message
+    } else {
+        format!("{message} ({FORMS})")
+    }
 }
 
 #[cfg(test)]
