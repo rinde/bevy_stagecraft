@@ -246,7 +246,7 @@ mod tests {
                 "fixme"
             ]
         );
-        let step = json!({"number": 2, "group": ["menu"], "words": "Wait 1 frames"});
+        let step = json!({"number": 2, "group": ["menu"], "words": "Wait 1 frame"});
         assert_eq!(
             column("failed_step"),
             [
@@ -263,7 +263,7 @@ mod tests {
         let messages = column("messages");
         assert_eq!(
             messages.get(1),
-            Some(&json!(["menu > step 2 (Wait 1 frames): boom"]))
+            Some(&json!(["menu > step 2 (Wait 1 frame): boom"]))
         );
         assert_eq!(messages.get(4), Some(&json!(["the app never settled"])));
         assert_eq!(messages.get(6), Some(&json!(["skip: later"])));

@@ -489,6 +489,11 @@ fn list(checks: &[Check]) -> String {
         .join("; ")
 }
 
+pub(crate) fn frame_count(frames: u16) -> String {
+    let plural = if frames == 1 { "" } else { "s" };
+    format!("{frames} frame{plural}")
+}
+
 impl fmt::Display for Check {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -524,7 +529,9 @@ impl fmt::Display for Check {
             Self::Not(inner) => write!(f, "not: {inner}"),
             Self::All(checks) => write!(f, "all of [{}]", list(checks)),
             Self::Any(checks) => write!(f, "any of [{}]", list(checks)),
-            Self::Within(frames, inner) => write!(f, "within {frames} frames: {inner}"),
+            Self::Within(frames, inner) => {
+                write!(f, "within {}: {inner}", frame_count(*frames))
+            }
         }
     }
 }
