@@ -76,6 +76,8 @@ pub struct SyntheticInput {
     target: Option<NormalizedRenderTarget>,
     cursor: Option<Vec2>,
     cursor_forgotten: bool,
+    /// A release queued before the forget must not be held.
+    forgot_this_update: bool,
     /// As of the last event queued, which is ahead of `ButtonInput`.
     shift_left_held: bool,
 }
@@ -201,6 +203,7 @@ impl SyntheticInput {
             self.cursor = None;
             // A move sent just before put the pointer back on a widget.
             self.cursor_forgotten = true;
+            self.forgot_this_update = true;
         }
         None
     }
@@ -555,6 +558,7 @@ fn forget_mouse_pointer(
     mut pointers: Query<(&PointerId, &mut PointerLocation)>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
+    input.forgot_this_update = false;
     if !input.cursor_forgotten {
         return;
     }
@@ -626,6 +630,7 @@ impl LeftPresses<'_> {
         let event = input.next_event()?;
         if let SyntheticEvent::Button(button, ButtonState::Released) = event
             && pointer_button(button).is_some()
+            && input.forgot_this_update
             && input.cursor.is_none()
             && self.forgotten.0.is_some()
             && self
@@ -635,6 +640,8 @@ impl LeftPresses<'_> {
                 .is_some_and(|hovered| !hovered.is_empty())
         {
             input.queue.push_front(Some(event));
+            // The next update must see the release as behind a forget too.
+            input.queue.push_front(None);
             return None;
         }
         Some(event)

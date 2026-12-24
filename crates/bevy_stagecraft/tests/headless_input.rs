@@ -6,6 +6,7 @@
 )]
 
 use bevy::{
+    camera::NormalizedRenderTarget,
     input::{
         ButtonInput,
         keyboard::{Key, KeyCode, KeyboardInput},
@@ -13,12 +14,12 @@ use bevy::{
     },
     picking::{
         hover::{HoverMap, PointerCaptureMap},
-        pointer::{PointerId, PointerInput, PointerLocation},
+        pointer::{Location, PointerAction, PointerId, PointerInput, PointerLocation},
     },
     prelude::*,
     ui::{Pressed, ScrollPosition, px},
     ui_widgets::{Activate, Button, ScrollArea},
-    window::PrimaryWindow,
+    window::{PrimaryWindow, WindowRef},
 };
 use bevy_stagecraft::{HeadlessPlugins, SyntheticInput, SyntheticInputSystems};
 
@@ -387,6 +388,67 @@ fn a_release_queued_after_a_move_that_was_forgotten_clicks_nothing() {
         .add_observer(|_: On<PointerRelease>, mut releases: ResMut<Releases>| releases.0 += 1);
     settle(&mut app);
     assert_eq!(app.world().resource::<Releases>().0, 0);
+    assert!(app.world().resource::<SyntheticInput>().is_empty());
+}
+
+fn place_mouse_pointer(app: &mut App, position: Vec2) {
+    let mut windows = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>();
+    let window = windows.iter(app.world()).next();
+    let target = WindowRef::Primary
+        .normalize(window)
+        .map(NormalizedRenderTarget::Window)
+        .expect("there is a primary window");
+    app.world_mut().write_message(PointerInput::new(
+        PointerId::Mouse,
+        Location { target, position },
+        PointerAction::Move { delta: position },
+    ));
+}
+
+#[test]
+fn a_release_queued_before_forgetting_a_cursor_it_did_not_move_still_clicks() {
+    let mut app = ui_app();
+    app.init_resource::<Cancels>();
+    let pressed = button(&mut app);
+    app.world_mut()
+        .entity_mut(pressed)
+        .observe(|_: On<PointerCancel>, mut cancels: ResMut<Cancels>| cancels.0 += 1);
+    place_mouse_pointer(&mut app, BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    assert!(app.world().get::<Pressed>(pressed).is_some());
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.release_button(MouseButton::Left);
+    input.forget_cursor();
+    app.update();
+    assert_eq!(app.world().resource::<Activations>().0, 1);
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Cancels>().0, 0);
+}
+
+#[test]
+fn a_release_queued_after_other_input_after_forgetting_the_cursor_clicks_nothing() {
+    let mut app = ui_app();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.forget_cursor();
+    input.tap_key(KeyCode::KeyA);
+    input.release_button(MouseButton::Left);
+    input.forget_cursor();
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Activations>().0, 0);
     assert!(app.world().resource::<SyntheticInput>().is_empty());
 }
 
