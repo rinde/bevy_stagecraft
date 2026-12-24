@@ -235,6 +235,7 @@ fn steps() -> Vec<Step> {
         Step::KeyUp { .. } => Step::KeyUp { key, modifiers: Modifiers::NONE },
         Step::Tap { .. } => Step::tap(key),
         Step::Type { .. } => Step::type_text("Beta 2!\n\t\""),
+        Step::Fill { .. } => Step::fill("New\n\"text\"", to()),
         Step::Wait(_) => Step::wait(u16::MAX),
         Step::Check(_) => Step::check(Check::shows("Pause")),
         Step::Capture { .. } => Step::capture("ghosts", Measure::count_of(["Ghost"])),

@@ -1,9 +1,12 @@
 use crate::common::*;
 use crate::support::*;
-use bevy::prelude::*;
+use bevy::{
+    input_focus::tab_navigation::TabIndex, prelude::*, text::EditableText, ui::px,
+    ui_widgets::TextInput,
+};
 use bevy_stagecraft::{
     Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, GalleryTab, Measure, NoiseFilter,
-    NoisePreset, Outcome, Scenario, ScenarioPlayer, SessionHooks, Step, TraceWorld,
+    NoisePreset, Outcome, Scenario, ScenarioPlayer, SessionHooks, Step, Target, TraceWorld,
     player::ScenarioReport,
 };
 
@@ -388,5 +391,51 @@ fn the_trace_tab_shows_the_ui_tree_after_a_failed_last_check() {
     assert!(
         all.contains(&format!("UI after the step (frame {frame})")),
         "{all:?}"
+    );
+}
+
+fn spawn_named_field(world: &mut World) {
+    world.spawn((
+        AppRoot,
+        Name::new("Field"),
+        TextInput,
+        TabIndex(0),
+        EditableText::new("old"),
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(20),
+            top: px(200),
+            width: px(300),
+            height: px(40),
+            ..Node::default()
+        },
+    ));
+}
+
+#[test]
+fn the_gallery_plays_a_fill_and_names_it_on_the_trace_tab() {
+    let filling = Scenario::new("filling")
+        .setup(spawn_named_field)
+        .steps([Step::fill("ab", Target::name("Field")), Step::wait(2)]);
+    let mut app =
+        app_with(GalleryPlugin::new(Gallery::new().group("All", [filling])).with_reset(reset_app));
+    on_the_trace_tab(&mut app);
+    ask(&mut app, GalleryAction::ToggleLoop);
+    run_until(&mut app, 400, finished);
+    app.update();
+    let report = app.world().resource::<ScenarioReport>();
+    assert!(report.passed(), "{:?}", report.failures());
+    let value = app
+        .world_mut()
+        .query::<&EditableText>()
+        .single(app.world())
+        .map(|field| field.value().to_string());
+    assert_eq!(value.ok().as_deref(), Some("ab"));
+    let lines = texts(&mut app);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("Fill Field with \"ab\"")),
+        "{lines:?}"
     );
 }

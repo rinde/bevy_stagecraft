@@ -59,6 +59,7 @@ is also a newer one.
         ]),
         Tap(key: KeyP, modifiers: [Ctrl, Shift]),
         Type(text: "Alpha", into: Name("Station name")), // click, then type
+        Fill(text: "Beta", into: Name("Station name")), // replace the text
         Check(App(ActivatedOnce)),               // the app's own checks
         Check(App(Activated(1))),
         Check(Resource(path: "Activations.0", is: Eq(1))),

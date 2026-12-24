@@ -99,6 +99,10 @@ enum Op {
         check: Check,
         waited: u32,
     },
+    SelectAll {
+        step: usize,
+        field: Entity,
+    },
     Caption(String),
     App {
         step: usize,
@@ -779,6 +783,7 @@ impl ScenarioPlayer {
                         return;
                     }
                 }
+                Op::SelectAll { step, field } => run.select_all(world, report, step, field),
                 Op::Caption(text) => report.caption = Some(text),
                 Op::App { step, action } => {
                     if let Err(message) = action.apply(world) {

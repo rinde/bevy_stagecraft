@@ -12,7 +12,7 @@ camera's viewport is not actionable.
 
 ## Mouse motion
 
-Each scripted pointer move (`MoveTo`, `Glide`, `Drag`, a `Type` with `into`
+Each scripted pointer move (`MoveTo`, `Glide`, `Drag`, a `Type` with `into`, a `Fill`
 and every position of a `MoveBurst`) also writes one `MouseMotion` with the
 delta of its `CursorMoved`, so an app that reads `AccumulatedMouseMotion`, say
 to orbit a camera while a button is held, sees the pointer move. The delta is in
@@ -63,7 +63,7 @@ they follow real time. How is in [determinism.md](../determinism.md#click-times)
 whatever has keyboard focus, like Playwright's `pressSequentially`, so a Bevy
 text field (`TextInput`) ends up holding exactly that text.
 `Step::type_into("Alpha", Target::text("Name"))`
-(`Type(text: "Alpha", into: Text("Name"))`, Playwright's `fill`) first moves
+(`Type(text: "Alpha", into: Text("Name"))`) first moves
 to the target and clicks it, which focuses a text field (Bevy focuses a
 clicked field only if it has a `TabIndex`). How a character becomes key events
 is on `Step::Type` in [`scenario.rs`](../../crates/bevy_stagecraft/src/scenario.rs).
@@ -80,6 +80,29 @@ The file syntax is the struct form `Type(text: "..")`; a bare `Type("..")` is
 not read. Enter, Tab and Backspace are not text: use `Tap`. Typing with no
 focused widget does nothing and does not fail. `Type` only adds a form to
 format version 3, so every older file still loads.
+
+## Replacing a field's text
+
+`Type` adds to what a field holds; `Step::fill("Alpha", Target::name("Name"))`
+(`Fill(text: "Alpha", into: Name("Name"))`, Playwright's `fill`) replaces it.
+It clicks the field as `Type` with `into` does, selects all of it with Bevy's
+`TextEdit::SelectAll`, which needs no platform's shortcut, and types over the
+selection, one character a frame. The app sees the input and the
+`TextEditChange` events that typing gives. An empty text presses Backspace
+instead, which clears the field. It takes two frames and one per character, at
+least three.
+
+```ron
+steps: [
+    Fill(text: "Alpha", into: Name("Name")),   // replace what the field holds
+    Fill(text: "", into: Name("Name")),        // clear it
+],
+```
+
+The target must be the text field itself (`EditableText`); any other widget fails
+the step before it is clicked, and a position (`Screen`, `World`) is refused
+when the scenario loads. A read-only field keeps its text. It only adds a form
+to format version 3, so every older file still loads.
 
 ## Tapping keys
 
