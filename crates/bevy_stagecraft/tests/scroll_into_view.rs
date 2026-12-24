@@ -471,3 +471,94 @@ fn items_of_a_strip_wider_than_the_page_around_it_are_scrolled_to() {
         assert!(report.passed(), "{item}: {:?}", report.failures());
     }
 }
+
+fn set_offset<Area: Component>(world: &mut World, y: f32) {
+    let mut query = world.query_filtered::<&mut ScrollPosition, With<Area>>();
+    query.single_mut(world).expect("the area").y = y;
+}
+
+fn force_scroll_and_click(setup: fn(&mut World), row: &str) -> Scenario {
+    Scenario::new("forced").setup(setup).steps([
+        Step::scroll_into_view(Target::text(row)).forced(),
+        Step::move_to(Target::text(row)),
+        Step::click(),
+        Step::wait(2),
+    ])
+}
+
+#[test]
+fn a_forced_scroll_starts_from_what_shows_not_from_past_an_end() {
+    let cases: [(fn(&mut World), &str, f32); 2] = [
+        (
+            |world| {
+                a_list(world);
+                set_offset::<List>(world, 9999.0);
+            },
+            "Row 3",
+            90.0,
+        ),
+        (
+            |world| {
+                a_list(world);
+                set_offset::<List>(world, -9999.0);
+            },
+            "Row 40",
+            1030.0,
+        ),
+    ];
+    for (setup, row, expected) in cases {
+        let (report, mut app) = run(&force_scroll_and_click(setup, row));
+        assert!(report.passed(), "{row}: {:?}", report.failures());
+        assert_eq!(clicked(&app), [row]);
+        assert!((offset::<List>(&mut app) - expected).abs() < 0.5, "{row}");
+    }
+}
+
+#[test]
+fn a_forced_scroll_past_the_end_of_both_areas_reaches_the_row() {
+    let setup = |world: &mut World| {
+        a_list_in_a_page(world);
+        set_offset::<List>(world, 9999.0);
+        set_offset::<Page>(world, 9999.0);
+    };
+    let (report, app) = run(&force_scroll_and_click(setup, "Row 3"));
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(clicked(&app), ["Row 3"]);
+}
+
+/// The border and the scrollbar gutter both move the far end of the list.
+fn a_bordered_list_with_a_gutter_past_its_end(world: &mut World) {
+    a_list(world);
+    let mut query = world.query_filtered::<&mut Node, With<List>>();
+    let mut node = query.single_mut(world).expect("the list");
+    node.border = px(10).all();
+    node.scrollbar_width = 20.0;
+    node.overflow = Overflow::scroll();
+    set_offset::<List>(world, 9999.0);
+}
+
+#[test]
+fn a_forced_scroll_finds_the_end_past_a_border_and_a_gutter() {
+    let (report, mut app) = run(&force_scroll_and_click(
+        a_bordered_list_with_a_gutter_past_its_end,
+        "Row 3",
+    ));
+    assert!(report.passed(), "{:?}", report.failures());
+    let offset = offset::<List>(&mut app);
+    assert!((offset - 100.0).abs() < 0.5, "{offset}");
+}
+
+#[test]
+fn a_forced_scroll_keeps_the_position_of_a_list_that_is_not_displayed() {
+    let scenario = Scenario::new("hidden")
+        .setup(|world: &mut World| {
+            a_list(world);
+            set_offset::<List>(world, 600.0);
+            let mut query = world.query_filtered::<&mut Node, With<List>>();
+            query.single_mut(world).expect("the list").display = Display::None;
+        })
+        .step(Step::scroll_into_view(Target::text("Row 3")).forced());
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert!((offset::<List>(&mut app) - 600.0).abs() < 0.5);
+}
