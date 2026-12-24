@@ -9,7 +9,7 @@ use bevy::{
 };
 
 use crate::{
-    check::TextMatch,
+    check::{TextMatch, frame_count},
     outcome::Outcome,
     report::ScenarioReport,
     scenario::{Modifiers, Step, flatten, with_group_path},
@@ -132,11 +132,6 @@ fn finger_suffix(finger: u8) -> String {
     } else {
         format!(" (finger {finger})")
     }
-}
-
-fn frame_count(frames: u16) -> String {
-    let plural = if frames == 1 { "" } else { "s" };
-    format!("{frames} frame{plural}")
 }
 
 /// Where the steps, oldest first, left the pointer.
@@ -303,6 +298,7 @@ mod tests {
     use bevy::math::Vec2;
 
     use super::*;
+    use crate::check::Check;
 
     fn words(step: &Step) -> String {
         describe_step(step, None, &TargetDescriptions::default())
@@ -326,6 +322,13 @@ mod tests {
         assert_eq!(
             words(&Step::Timeout(1, Box::new(Step::Wait(2)))),
             "Wait 2 frames (waits up to 1 frame)"
+        );
+        assert_eq!(
+            words(&Step::Check(Check::within(
+                1,
+                Check::within(2, Check::shows("Saved"))
+            ))),
+            "Check: within 1 frame: within 2 frames: \"Saved\" is shown"
         );
     }
 
