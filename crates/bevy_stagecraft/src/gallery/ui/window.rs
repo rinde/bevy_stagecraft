@@ -130,13 +130,18 @@ pub(in crate::gallery) fn spawn_window(
         ))
         .observe(input::keep_app_focus)
         .with_children(|root| {
-            label(root, "Scenarios", TEXT);
             if recording_only {
+                label(root, "Scenarios", TEXT);
                 row(root, |row| {
                     button(row, Control::Record, &state);
                     button(row, Control::RetrySave, &state);
                 });
             } else {
+                row(root, |row| {
+                    label(row, "Scenarios", TEXT);
+                    button(row, Control::RunAll, &state);
+                    button(row, Control::RunFailed, &state);
+                });
                 spawn_controls(root, &state, &gallery);
             }
             root.spawn((

@@ -113,6 +113,9 @@ pub(super) fn update_labels(
     if let Some(tag) = state.tag().filter(|tag| !gallery.has_tag(tag)) {
         line = format!("No scenario is tagged #{tag}, showing all. {line}");
     }
+    if let Some(progress) = state.listed_progress() {
+        line = format!("{progress}. {line}");
+    }
     for mut text in &mut status {
         if text.0 != line {
             text.0.clone_from(&line);

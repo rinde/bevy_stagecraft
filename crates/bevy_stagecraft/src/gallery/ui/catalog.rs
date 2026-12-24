@@ -164,14 +164,8 @@ pub(in crate::gallery) fn filter_entries(
     mut entries: Query<(&Control, &mut Node), Without<GroupHeading>>,
     mut headings: Query<(&GroupHeading, &mut Node)>,
 ) {
-    let wanted = state.tag_in_force(&gallery);
-    let matching = gallery.matching(state.filter());
-    let shown = |index: usize| {
-        gallery.get(index).is_some_and(|entry| {
-            wanted.is_none_or(|tag| entry.scenario.tag_names().iter().any(|own| own == tag))
-                && matching.contains(&index)
-        })
-    };
+    let listed = gallery.listed(state.filter(), state.tag_in_force(&gallery));
+    let shown = |index: usize| listed.contains(&index);
     let display_of = |shown: bool| {
         if shown { Display::Flex } else { Display::None }
     };

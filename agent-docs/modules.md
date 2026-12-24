@@ -73,4 +73,5 @@ the tooling modules fit together is in
 | `gallery::control::playback` | Selects, plays, steps, jumps and hands the app to the user. | `gallery/control/playback.rs` |
 | `gallery::control::recording` | Starts and stops a recording and its suggested checks. | `gallery/control/recording.rs` |
 | `gallery::control::pick` | Pick mode and placing a picked check. | `gallery/control/pick.rs` |
+| `gallery::control::listed` | **Run all** and **Run failed** in an open window. | `gallery/control/listed.rs` |
 | `gallery::control::run_all` | Plays every entry once and ends the app. | `gallery/control/run_all.rs` |

@@ -1,5 +1,5 @@
 //! Reads scenario files again when they change, never during a run of
-//! everything. A good reload of the selected entry asks for a `Restart` unless
+//! everything or of the list. A good reload of the selected entry asks for a `Restart` unless
 //! recording; a file that does not load keeps the entry and reports the reason.
 
 use bevy::ecs::system::{Local, ResMut};
@@ -20,7 +20,7 @@ pub(super) fn reload_changed_files(
     mut state: ResMut<GalleryState>,
     mut updates: Local<u32>,
 ) {
-    if !gallery.is_watching() || state.is_running_all() {
+    if !gallery.is_watching() || state.is_running_all() || state.is_running_listed() {
         return;
     }
     *updates = updates.wrapping_add(1);
