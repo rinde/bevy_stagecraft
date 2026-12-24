@@ -428,6 +428,31 @@ impl Gallery {
             .collect()
     }
 
+    /// The listed names, followed by the group title where another group lists the same one.
+    pub(super) fn run_all_names(&self) -> Vec<String> {
+        let listed = self.listed_names();
+        let titles: Vec<&str> = self
+            .groups
+            .iter()
+            .flat_map(|group| group.entries.iter().map(|_| group.name.as_str()))
+            .collect();
+        listed
+            .iter()
+            .zip(&titles)
+            .map(|(name, title)| {
+                let elsewhere = listed
+                    .iter()
+                    .zip(&titles)
+                    .any(|(other, others)| other == name && others != title);
+                if elsewhere {
+                    format!("{name} in {title:?}")
+                } else {
+                    name.clone()
+                }
+            })
+            .collect()
+    }
+
     pub(super) fn listed(&self, filter: &str, tag: Option<&str>) -> Vec<usize> {
         let mut listed = self.matching(filter);
         listed.retain(|index| {

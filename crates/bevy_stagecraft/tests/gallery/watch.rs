@@ -257,3 +257,37 @@ fn a_run_of_everything_names_files_of_one_name_by_their_path() {
         ["from a file (bank/buy.ron)", "from a file (shop/buy.ron)"]
     );
 }
+
+#[test]
+fn a_run_of_everything_adds_the_group_where_name_and_path_repeat() {
+    let dirs = ["bank", "shop"].map(|name| {
+        let dir = scenario_dir(&format!("groups-{name}"));
+        std::fs::write(dir.join("buy.ron"), scenario_file(0)).expect("written");
+        dir
+    });
+    let [bank, shop] = &dirs;
+    std::fs::write(shop.join("sell.ron"), scenario_file(0)).expect("written");
+    let gallery = Gallery::new()
+        .directory("Bank", bank, &Registry::default())
+        .directory("Shop", shop, &Registry::default())
+        .group("Code", [Scenario::new("by hand").steps([Step::wait(1)])])
+        .group("More", [Scenario::new("by hand").steps([Step::wait(1)])]);
+    let mut app = app_with(
+        GalleryPlugin::new(gallery)
+            .with_reset(reset_app)
+            .with_run_all(),
+    );
+    update_until_exit(&mut app);
+    let report = app.world().resource::<GalleryRunReport>();
+    let names: Vec<_> = report.outcomes.iter().map(|o| o.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            r#"from a file (buy.ron) in "Bank""#,
+            r#"from a file (buy.ron) in "Shop""#,
+            "from a file (sell.ron)",
+            r#"by hand in "Code""#,
+            r#"by hand in "More""#,
+        ]
+    );
+}

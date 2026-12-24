@@ -13,6 +13,8 @@ A button that is on has a light border: the selected scenario, variant, tag, tab
 ticked check, and Play, Loop, Record or another button whose mode is on.
 A name that several entries have is followed, in the catalog and in the run-all log, by
 the entry's path below its watched directory (`shop/buy.ron`), where it has a file.
+Where groups still share that, as for `buy.ron` in two watched directories, the run-all log adds
+the group title: `buy (buy.ron) in "Bank"`.
 With loop on a finished run stays for a second before it starts again (`with_loop_pause`), and with
 loop off it stays finished and Play runs it again. **Pick** pauses the script, or a jump on its way.
 A control that is refused (a file that does not load, Restart with nothing selected, Record when the setup cannot be captured) keeps the trace, the suggested checks and what the script holds.
