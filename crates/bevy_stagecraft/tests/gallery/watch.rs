@@ -1,4 +1,4 @@
-use crate::support::*;
+use crate::{common::TestDir, support::*};
 use bevy::prelude::*;
 use bevy_stagecraft::{
     Check, Gallery, GalleryAction, GalleryPlugin, GalleryRunReport, GalleryState, Registry,
@@ -121,9 +121,10 @@ fn the_catalog_entry_of_a_file_that_does_not_load_shows_why() {
 
 #[test]
 fn a_directory_that_cannot_be_read_keeps_the_entries_and_recovers_on_a_later_scan() {
-    let dir = scenario_dir("unreadable");
-    let away = dir.with_extension("away");
-    drop(std::fs::remove_dir_all(&away));
+    let root = scenario_dir("unreadable");
+    let dir = root.join("files");
+    let away = root.join("away");
+    std::fs::create_dir(&dir).expect("a folder");
     std::fs::write(dir.join("a.ron"), scenario_file(0)).expect("written");
     std::fs::write(dir.join("b.ron"), scenario_file(0)).expect("written");
     let mut app = watching_app(&dir);
@@ -221,7 +222,7 @@ fn files_the_gallery_wrote_itself_are_not_announced() {
     );
 }
 
-fn same_name_in_two_folders(name: &str) -> std::path::PathBuf {
+fn same_name_in_two_folders(name: &str) -> TestDir {
     let dir = scenario_dir(name);
     for (folder, count) in [("bank", 0), ("shop", 1)] {
         std::fs::create_dir(dir.join(folder)).expect("a folder");

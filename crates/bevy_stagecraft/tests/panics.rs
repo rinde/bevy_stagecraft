@@ -26,6 +26,7 @@ use bevy_stagecraft::{
     ReflectAppTarget, Registry, ResolvedTarget, Scenario, ScenarioPlayer, ScenarioReport,
     ScenarioStatus, Step, Target, files::run_ron_files,
 };
+use common::TestDir;
 
 fn spawn_panicking_button(world: &mut World) {
     world.spawn(Camera2d);
@@ -168,8 +169,7 @@ fn a_panicking_observer_fails_the_click_step_and_skips_the_rest() {
 
 /// Plays two files, the first with `panicking`, and returns whether each passed.
 fn play_two_files(dir_name: &str, panicking: fn() -> ScenarioReport) -> Vec<(String, bool)> {
-    let dir = std::env::temp_dir().join(format!("{dir_name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("the temporary directory should be writable");
+    let dir = TestDir::new(dir_name);
     // Named so that the panicking file is played first.
     for name in ["a_boom", "b_calm"] {
         std::fs::write(
@@ -187,7 +187,6 @@ fn play_two_files(dir_name: &str, panicking: fn() -> ScenarioReport) -> Vec<(Str
         }
     })
     .expect("the directory should be readable");
-    std::fs::remove_dir_all(&dir).expect("the temporary directory should be removable");
 
     results
         .iter()
@@ -579,8 +578,7 @@ fn a_panicking_view_is_returned_as_an_error() {
 
 #[test]
 fn a_file_whose_setup_panics_fails_alone() {
-    let dir = std::env::temp_dir().join(format!("stagecraft-setup-panics-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("the temporary directory should be writable");
+    let dir = TestDir::new("setup-panics");
     for (name, setup) in [("a_boom", "Panics"), ("b_calm", "PlainUi")] {
         std::fs::write(
             dir.join(format!("{name}.ron")),
@@ -591,7 +589,6 @@ fn a_file_whose_setup_panics_fails_alone() {
 
     let results = run_ron_files(&dir, &Registry::default(), "", Scenario::run_headless)
         .expect("the directory should be readable");
-    std::fs::remove_dir_all(&dir).expect("the temporary directory should be removable");
 
     let passed: Vec<_> = results
         .iter()
