@@ -137,7 +137,8 @@ fn what_a_finished_run_holds_stays_down_until_the_next_one() {
 fn run_in_releases_what_an_earlier_run_held() {
     let mut app = ready_app();
     hold_everything(&mut app);
-    let report = Scenario::new("next").setup(spawn_ui).run_in(&mut app);
+    let next = Scenario::new("next").setup(spawn_ui).step(Step::wait(1));
+    let report = next.run_in(&mut app);
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(anything_down(&app), [false; 3]);
 }

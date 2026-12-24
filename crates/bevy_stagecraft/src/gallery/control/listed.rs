@@ -22,6 +22,10 @@ fn queue(gallery: &Gallery, state: &GalleryState, kind: ListedKind) -> Vec<(usiz
 }
 
 pub(super) fn start(world: &mut World, state: &mut GalleryState, kind: ListedKind) -> Verdict {
+    if let Some(why) = world.get_resource::<Gallery>().and_then(Gallery::refusal) {
+        state.status = why;
+        return Verdict::Refused;
+    }
     let queue = world
         .get_resource::<Gallery>()
         .map_or_default(|gallery| queue(gallery, state, kind));

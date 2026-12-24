@@ -19,6 +19,7 @@ use crate::{
     capture::{CaptureError, Frame},
     player::{ScenarioReport, ScenarioStatus},
     trace::ScenarioTrace,
+    variant::repeated_name_text,
     window_change::UNRECORDABLE,
 };
 
@@ -40,6 +41,8 @@ pub struct Capture {
 pub enum RecordError {
     Io(PathBuf, io::Error),
     Capture(CaptureError),
+    /// The name that two of the recorder's variants share.
+    RepeatedVariant(String),
 }
 
 impl fmt::Display for RecordError {
@@ -47,6 +50,7 @@ impl fmt::Display for RecordError {
         match self {
             Self::Io(path, error) => write!(f, "{}: {error}", path.display()),
             Self::Capture(error) => write!(f, "{error}"),
+            Self::RepeatedVariant(name) => f.write_str(&repeated_name_text(name)),
         }
     }
 }

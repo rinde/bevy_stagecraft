@@ -22,12 +22,17 @@ const FONT_SIZE: f32 = 15.0;
 pub(super) const PADDING: f32 = 6.0;
 pub(super) const GAP: f32 = 6.0;
 
-pub(super) const BUTTON: Color = Color::srgb(0.2, 0.22, 0.28);
-pub(super) const BUTTON_ON: Color = Color::srgb(0.2, 0.4, 0.65);
+pub(super) const BACKGROUND: Color = Color::srgb(0.1, 0.11, 0.14);
+pub(super) const PANEL: Color = Color::srgb(0.07, 0.08, 0.1);
+pub(super) const BUTTON: Color = Color::srgb(0.17, 0.19, 0.24);
+pub(super) const BUTTON_ON: Color = Color::srgb(0.08, 0.16, 0.45);
+pub(super) const BUTTON_OFF: Color = Color::srgb(0.14, 0.15, 0.19);
 
 pub(super) const TEXT: Color = Color::srgb(0.9, 0.9, 0.92);
 
 pub(super) const DIM: Color = Color::srgb(0.6, 0.62, 0.68);
+
+pub(super) const ERROR: Color = Color::srgb(1.0, 0.4, 0.4);
 
 pub(super) fn font() -> TextFont {
     TextFont {
@@ -142,4 +147,48 @@ pub(super) fn panel_button(
         })
         .id();
     (button, line)
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::color::{Color, Luminance};
+
+    use super::{BACKGROUND, BUTTON, BUTTON_OFF, BUTTON_ON, DIM, ERROR, PANEL, TEXT};
+    use crate::overlay::OverlayTheme;
+
+    /// WCAG AA, small text.
+    const LEAST_CONTRAST: f32 = 4.5;
+
+    fn contrast(one: Color, other: Color) -> f32 {
+        let (one, other) = (one.luminance(), other.luminance());
+        (one.max(other) + 0.05) / (one.min(other) + 0.05)
+    }
+
+    #[test]
+    fn every_text_color_is_easy_to_read_on_every_background() {
+        let theme = OverlayTheme::default();
+        let texts = [
+            ("TEXT", TEXT),
+            ("DIM", DIM),
+            ("ERROR", ERROR),
+            ("pass_text", theme.pass_text),
+            ("fail_text", theme.fail_text),
+        ];
+        let backgrounds = [
+            ("BACKGROUND", BACKGROUND),
+            ("PANEL", PANEL),
+            ("BUTTON", BUTTON),
+            ("BUTTON_ON", BUTTON_ON),
+            ("BUTTON_OFF", BUTTON_OFF),
+        ];
+        let hard: Vec<String> = texts
+            .iter()
+            .flat_map(|text| backgrounds.iter().map(move |background| (text, background)))
+            .filter_map(|((text, color), (background, under))| {
+                let ratio = contrast(*color, *under);
+                (ratio < LEAST_CONTRAST).then(|| format!("{text} on {background}: {ratio:.2}"))
+            })
+            .collect();
+        assert_eq!(hard, Vec::<String>::new());
+    }
 }

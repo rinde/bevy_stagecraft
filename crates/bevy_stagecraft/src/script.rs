@@ -27,7 +27,7 @@ use bevy::{
         state::{State, States},
     },
 };
-use ron::{extensions::Extensions, ser::PrettyConfig};
+use ron::{error::SpannedError, extensions::Extensions, ser::PrettyConfig};
 use serde::{Deserialize, Serialize};
 
 pub use crate::extension::{Setup, View};
@@ -35,7 +35,7 @@ use crate::{
     check::{Check, NO_STATE_PROBE},
     extension::{AppType, Extension, SeveralAppTypes, app_type},
     problem::{Problem, bad_app_value, did_you_mean, no_app_type, several_message},
-    ron_text::ron_options,
+    ron_text::{explain, ron_options},
     scenario::{Scenario, Step, with_group_path},
     targets::Target,
 };
@@ -122,16 +122,9 @@ impl Script {
         let options = ron_options();
         let version: Version = options
             .from_str(text)
-            .map_err(|error| LoadError::Syntax(error.to_string()))?;
+            .map_err(|error| syntax_error(&error))?;
         check_version(version.format_version)?;
-        options.from_str(text).map_err(|error| {
-            let message = error.to_string();
-            if message.contains("`expect_state`") {
-                LoadError::Syntax(format!("{message}: {NO_STATE_PROBE}"))
-            } else {
-                LoadError::Syntax(message)
-            }
-        })
+        options.from_str(text).map_err(|error| syntax_error(&error))
     }
 
     /// # Errors
@@ -140,6 +133,20 @@ impl Script {
     pub fn to_ron(&self) -> Result<String, ExportError> {
         export_ron(self)
     }
+}
+
+fn syntax_error(error: &SpannedError) -> LoadError {
+    let message = match &error.code {
+        ron::Error::MissingStructField {
+            field: "format_version",
+            ..
+        } => format!("the file needs `format_version: {FORMAT_VERSION}`"),
+        ron::Error::NoSuchStructField { found, .. } if found == "expect_state" => {
+            format!("{}: {NO_STATE_PROBE}", error.code)
+        }
+        code => explain(code),
+    };
+    LoadError::Syntax(format!("{}: {message}", error.span))
 }
 
 #[cfg(test)]

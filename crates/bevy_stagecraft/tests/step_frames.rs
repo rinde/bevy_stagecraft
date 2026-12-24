@@ -106,7 +106,7 @@ fn every_kind_of_step() -> Vec<Step> {
 fn every_step_takes_the_frames_it_says_it_takes() {
     let steps = every_kind_of_step();
     let said: u32 = steps.iter().map(Step::frames).sum();
-    let empty = play(Vec::new()).frames;
+    let empty = play(vec![Step::wait(0)]).frames;
     let report = play(steps);
     for pair in report.steps.windows(2) {
         assert_eq!(

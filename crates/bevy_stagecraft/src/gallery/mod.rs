@@ -7,10 +7,13 @@ use alloc::sync::Arc;
 use std::path::PathBuf;
 
 use bevy::{
-    app::{App, First, Last, OnAppExitSystems, Plugin, PostUpdate, PreUpdate, Startup, Update},
+    app::{
+        App, First, Last, MainScheduleOrder, OnAppExitSystems, Plugin, PostUpdate, PreUpdate,
+        Startup, Update,
+    },
     ecs::{
         message::MessageUpdateSystems,
-        schedule::{IntoScheduleConfigs, SystemSet},
+        schedule::{IntoScheduleConfigs, ScheduleLabel, SystemSet},
         system::Res,
         world::World,
     },
@@ -43,6 +46,7 @@ pub use ui::{
 };
 
 use crate::{
+    check::suggest::NoiseFilter,
     headless::{ExternallyDriven, add_click_timing},
     input::{SyntheticInputPlugin, SyntheticInputSystems},
     overlay::CursorOverlayPlugin,
@@ -57,6 +61,9 @@ pub(crate) enum Reload {
 }
 
 pub const DEFAULT_LOOP_PAUSE: u16 = 60;
+
+#[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+struct AfterLast;
 
 type ResetFn = dyn Fn(&mut World) + Send + Sync;
 
@@ -185,6 +192,23 @@ impl GalleryPlugin {
     }
 }
 
+impl GalleryPlugin {
+    fn initial_state(&self, noise: NoiseFilter) -> GalleryState {
+        let mut state = GalleryState::new(self.export_dir.clone(), self.loop_pause, noise);
+        state.tag.clone_from(&self.tag);
+        if let Some(filter) = &self.filter {
+            seed_filter(&mut state, &self.gallery, filter, self.run_all);
+        }
+        if self.run_all {
+            state.begin_run_all();
+        }
+        if let Some(why) = self.gallery.refusal() {
+            state.status = why;
+        }
+        state
+    }
+}
+
 impl Plugin for GalleryPlugin {
     fn build(&self, app: &mut App) {
         disable_window_tabbing();
@@ -206,14 +230,7 @@ impl Plugin for GalleryPlugin {
             || self.session_hooks.noise().clone(),
             |config| config.hooks.noise().clone(),
         );
-        let mut state = GalleryState::new(self.export_dir.clone(), self.loop_pause, noise);
-        state.tag.clone_from(&self.tag);
-        if let Some(filter) = &self.filter {
-            seed_filter(&mut state, &self.gallery, filter, self.run_all);
-        }
-        if self.run_all {
-            state.begin_run_all();
-        }
+        let state = self.initial_state(noise);
         app.init_resource::<PointerInputSettings>()
             .init_resource::<input::ScenariosScroll>()
             .init_resource::<input::RealCursor>()
@@ -292,6 +309,7 @@ impl Plugin for GalleryPlugin {
 
     fn finish(&self, _app: &mut App) {
         self.gallery.log_first_scan_errors();
+        self.gallery.log_refusal();
     }
 }
 
@@ -320,7 +338,6 @@ fn add_window_exit_systems(app: &mut App) {
                 input::exit_with_either_window
                     .run_if(|state: Res<GalleryState>| state.is_running_all()),
                 input::ignore_app_exit,
-                control::cut_run_short,
             )
                 .chain()
                 .after(close_when_requested)
@@ -328,6 +345,12 @@ fn add_window_exit_systems(app: &mut App) {
                 // Winit drops every window there on an exit.
                 .before(OnAppExitSystems),
         );
+    // An app system in `Last` may write `AppExit` after the systems above have run.
+    app.init_schedule(AfterLast)
+        .add_systems(AfterLast, control::cut_run_short);
+    if let Some(mut order) = app.world_mut().get_resource_mut::<MainScheduleOrder>() {
+        order.insert_after(Last, AfterLast);
+    }
 }
 
 fn add_end_systems(app: &mut App) {

@@ -1,7 +1,7 @@
 use crate::common::*;
 use crate::support::*;
 use bevy::{
-    app::AppExit,
+    app::{AppExit, OnAppExitSystems},
     prelude::*,
     window::{ExitSystems, exit_on_all_closed},
 };
@@ -75,6 +75,22 @@ fn running_everything_goes_on_after_a_failure_and_reports_every_one() {
     assert!(
         summary.ends_with("2 failed:\n  never satisfied\n  never satisfied"),
         "{summary}"
+    );
+}
+
+#[test]
+fn running_everything_plays_an_empty_scenario_and_counts_it_as_a_failure() {
+    let empty = Scenario::new("empty")
+        .setup(spawn_app)
+        .window_size(640, 480);
+    let (app, exit) = run_all([empty, adds(2)]);
+    assert_eq!(exit, AppExit::error());
+    assert_eq!(app.world().resource::<Resets>().0, 2, "both were played");
+    let report = app.world().resource::<GalleryRunReport>();
+    let failures: Vec<_> = report.failed().flat_map(|o| &o.failures).collect();
+    assert_eq!(
+        failures,
+        ["it has no steps and no checks, so it tests nothing"]
     );
 }
 
@@ -312,4 +328,59 @@ fn a_run_the_app_ends_with_an_error_lists_what_was_not_played() {
     assert!(summary.contains("not played"), "{summary}");
     assert_eq!(report.failed().count(), 2, "{summary}");
     assert_eq!(report.outcomes.len(), 3, "{summary}");
+}
+
+#[test]
+fn a_run_the_app_ends_after_the_gallery_looked_fails_with_a_summary() {
+    let gallery = Gallery::new().group("All", [adds(1), adds(2)]);
+    let mut app = app_with(
+        GalleryPlugin::new(gallery)
+            .with_reset(reset_app)
+            .with_run_all(),
+    );
+    app.add_systems(
+        Last,
+        (|count: Option<Res<Count>>, mut exits: MessageWriter<AppExit>| {
+            if count.is_some_and(|count| count.0 > 0) {
+                exits.write(AppExit::Success);
+            }
+        })
+        .after(OnAppExitSystems),
+    );
+    update_until_exit(&mut app).expect("the run ends");
+    assert_eq!(app.should_exit(), Some(AppExit::error()));
+    let summary = app.world().resource::<GalleryRunReport>().summary();
+    assert!(summary.contains("FAIL add 1"), "{summary}");
+    assert!(summary.contains("not finished"), "{summary}");
+    assert!(summary.contains("FAIL add 2"), "{summary}");
+    assert!(summary.contains("not played"), "{summary}");
+}
+
+#[test]
+fn a_run_goes_on_when_the_app_quits_in_last_before_exit_systems() {
+    // Where an unordered system lands moves with the length of the chain before it.
+    for links in 0..=16 {
+        let gallery = Gallery::new().group("All", [adds(1), adds(2)]);
+        let mut app = app_with(
+            GalleryPlugin::new(gallery)
+                .with_reset(reset_app)
+                .with_run_all(),
+        );
+        let mut quit = (|mut exits: MessageWriter<AppExit>| {
+            exits.write(AppExit::Success);
+        })
+        .into_configs();
+        for _ in 0..links {
+            quit = (|_: &mut World| {}, quit).chain().into_configs();
+        }
+        app.add_systems(Last, quit.before(ExitSystems));
+        for _ in 0..4_000 {
+            if app.world().contains_resource::<GalleryRunReport>() {
+                break;
+            }
+            app.update();
+        }
+        let report = app.world().resource::<GalleryRunReport>();
+        assert!(report.passed(), "links {links}: {}", report.summary());
+    }
 }

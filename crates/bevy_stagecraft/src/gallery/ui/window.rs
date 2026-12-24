@@ -2,7 +2,6 @@
 
 use bevy::{
     camera::{Camera2d, RenderTarget},
-    color::Color,
     ecs::{
         component::Component,
         query::{With, Without},
@@ -20,7 +19,7 @@ use super::{
     StatusLine,
     controls::{Control, button, spawn_controls},
     layout::spawn_panels,
-    widgets::{DIM, GAP, PADDING, TEXT, font, label, row},
+    widgets::{BACKGROUND, DIM, GAP, PADDING, TEXT, font, label, row},
 };
 use crate::{
     gallery::{Gallery, GalleryState, input},
@@ -37,8 +36,6 @@ pub const RECORDING_WINDOW_SIZE: (u32, u32) = (360, 240);
 /// Marks a gallery that shows only the recording button and the status line.
 #[derive(bevy::ecs::resource::Resource, Debug, Clone, Copy)]
 pub(in crate::gallery) struct RecordingOnly;
-
-const BACKGROUND: Color = Color::srgb(0.1, 0.11, 0.14);
 
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct ScenariosWindow;

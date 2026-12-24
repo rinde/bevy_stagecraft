@@ -22,7 +22,7 @@ the tooling modules fit together is in
 | `tooling` | What marks the tooling's own entities (`NotUnderTest`). | `tooling.rs` |
 | `type_lookup` | Finds a type by name in Bevy's type registry, with hints for a wrong one. | `type_lookup.rs` |
 | `problem` | Why a script does not load (`Problem`) and the `Extension` kinds. | `problem.rs` |
-| `ron_text` | The RON options every script text is read and written with. | `ron_text.rs` |
+| `ron_text` | The RON options every script text is read and written with, and the hints for RON's errors. | `ron_text.rs` |
 | `annotation` | Tags, skip, fixme and should-fail for scenarios, and the tag filter. | `annotation.rs` |
 | `extension` | The app's extension points as reflected enums (setup, view, target, check, action). | `extension/` |
 | `extension::action` | `AppAction`, the trait and type data of the app's own actions. | `extension/action.rs` |
