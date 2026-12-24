@@ -61,7 +61,9 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   rewrites every baseline with the picture taken, and the check passes.
 - A `Screenshot` anywhere inside `Not` never writes a baseline: it is compared
   with the file on disk, also when updating, and fails if there is none. An
-  update run does not list that comparison in the report.
+  update run does not list that comparison in the report. A difference under
+  one `Not` (or any odd number) is what the check asks for: it is not listed as
+  a mismatch and writes no pictures.
 - The overlay (cursor, caption, pick outlines) is hidden from the picture.
 
 Pixels need the renderer, so only the recorder (feature `record`: the

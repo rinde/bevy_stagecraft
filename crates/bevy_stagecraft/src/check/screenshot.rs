@@ -408,16 +408,16 @@ pub(crate) enum Readiness {
     Ready(Vec<bool>),
 }
 
-/// Each screenshot in `check`, and whether it is inside a [`Check::Not`].
-fn screenshots(check: &Check) -> Vec<(&Check, bool)> {
+/// Each screenshot in `check`, and how many [`Check::Not`] it is inside.
+fn screenshots(check: &Check) -> Vec<(&Check, usize)> {
     let mut found = Vec::new();
-    let mut stack = vec![(check, false)];
-    while let Some((check, negated)) = stack.pop() {
+    let mut stack = vec![(check, 0)];
+    while let Some((check, nots)) = stack.pop() {
         if matches!(check, Check::Screenshot { .. }) {
-            found.push((check, negated));
+            found.push((check, nots));
         }
-        let negated = negated || matches!(check, Check::Not(_));
-        stack.extend(check.children().iter().rev().map(|inner| (inner, negated)));
+        let nots = nots + usize::from(matches!(check, Check::Not(_)));
+        stack.extend(check.children().iter().rev().map(|inner| (inner, nots)));
     }
     found
 }
@@ -484,7 +484,7 @@ pub(crate) fn prepare(
     let mut found = Vec::new();
     let asked = checks.iter().zip(&held).enumerate();
     let asked = asked.filter(|(_, (_, held))| !**held);
-    for (index, (part, negated)) in asked
+    for (index, (part, nots)) in asked
         .flat_map(|(index, (check, _))| screenshots(check).into_iter().map(move |s| (index, s)))
     {
         let Check::Screenshot {
@@ -495,6 +495,7 @@ pub(crate) fn prepare(
         else {
             continue;
         };
+        let negated = nots > 0;
         let judgement = match &picture {
             Ok(_) if claim.is_err() => Judgement::Broken(claim.clone().err().unwrap_or_default()),
             // Comparing with the file this run wrote would pass and drop `Created`.
@@ -515,6 +516,15 @@ pub(crate) fn prepare(
                 match finding {
                     // Or its expected mismatch would hide that the baseline was updated.
                     Some(_) if update && negated => {}
+                    // The difference an odd number of `Not` asks for is no mismatch to keep.
+                    Some(Finding {
+                        record:
+                            ScreenshotRecord {
+                                result: ScreenshotResult::Mismatch { .. },
+                                ..
+                            },
+                        ..
+                    }) if !nots.is_multiple_of(2) => {}
                     // At once, for `is_created` to see it.
                     Some(Finding { record, .. }) if record.result == ScreenshotResult::Created => {
                         put(records, record);
@@ -1611,6 +1621,75 @@ mod flow {
     }
 
     #[test]
+    fn a_difference_that_not_asks_for_is_not_kept_as_a_mismatch() {
+        let home = || Check::screenshot("home");
+        let wrapped = [
+            ("not", !home()),
+            ("all", !Check::all([home()])),
+            ("thrice", !!!home()),
+            ("within", Check::within(WAIT, !home())),
+        ];
+        for (test, check) in wrapped {
+            let dir = directory(&format!("not-differs-{test}"));
+            run(&dir, &home(), SETTLED, false);
+            let report = run(&dir, &check, UNSETTLED, false);
+            assert!(report.passed(), "{test}: {:?}", report.failures());
+            assert!(report.screenshots.is_empty(), "{:?}", report.screenshots);
+            assert!(!dir.join("home-screen/.diagnostics").exists(), "{test}");
+        }
+    }
+
+    #[test]
+    fn a_passing_not_keeps_an_earlier_match_of_the_same_name() {
+        let home = || Check::screenshot("home");
+        let dir = directory("not-after-match");
+        run(&dir, &home(), UNSETTLED, false);
+        let scenario = home_screen(&dir)
+            .step(Step::check(home()))
+            .step(Step::wait(WAIT))
+            .step(Step::check(!home()));
+        let report = run_scenario(&scenario, UNSETTLED, Some(SETTLED), false);
+        assert!(report.passed(), "{:?}", report.failures());
+        assert_eq!(
+            report
+                .screenshots
+                .iter()
+                .map(|record| &record.result)
+                .collect::<Vec<_>>(),
+            vec![&ScreenshotResult::Matched]
+        );
+    }
+
+    #[test]
+    fn a_failing_screenshot_after_a_passing_not_keeps_its_pictures() {
+        let home = || Check::screenshot("home");
+        let dir = directory("not-before-mismatch");
+        run(&dir, &home(), [1, 2, 3, 255], false);
+        let scenario = home_screen(&dir)
+            .step(Step::check(!home()))
+            .step(Step::wait(WAIT))
+            .step(Step::check(home()));
+        let report = run_scenario(&scenario, UNSETTLED, Some(SETTLED), false);
+        assert_mismatch_is_kept(&dir, &report, "not first");
+        assert_eq!(
+            first_pixel(&dir.join("home-screen/.diagnostics/home.actual.png")),
+            Some(SETTLED)
+        );
+        let failures = format!("{:?}", report.failures());
+        assert!(!failures.contains("first mismatch"), "{failures}");
+    }
+
+    #[test]
+    fn a_difference_under_two_nots_is_kept_as_a_mismatch() {
+        let home = || Check::screenshot("home");
+        let dir = directory("not-twice-differs");
+        run(&dir, &home(), SETTLED, false);
+        let report = run(&dir, &!!home(), UNSETTLED, false);
+        assert!(!report.passed());
+        assert_mismatch_is_kept(&dir, &report, "twice");
+    }
+
+    #[test]
     fn a_later_mismatch_leaves_the_pictures_of_the_first() {
         let dir = directory("kept-first");
         let home = || Check::screenshot("home");
@@ -1684,8 +1763,15 @@ mod flow {
         let check = Check::screenshot("home");
         run(&dir, &check, [10, 20, 30, 255], false);
         fs::write(dir.join("home-screen/.diagnostics"), b"in the way").unwrap_or_default();
-        let report = run(&dir, &!check, [10, 20, 90, 255], false);
-        assert!(!report.passed());
+        let report = run(&dir, &check, [10, 20, 90, 255], false);
+        assert!(
+            matches!(
+                report.checks.first().map(|check| &check.outcome),
+                Some(Outcome::Fail(message)) if message.contains("cannot be made")
+            ),
+            "{:?}",
+            report.checks
+        );
         assert!(report.screenshots.is_empty(), "{:?}", report.screenshots);
     }
 
