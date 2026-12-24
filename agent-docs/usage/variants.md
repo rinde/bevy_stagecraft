@@ -43,7 +43,14 @@ let variants = [
 
 The list is exactly what runs: a runner given variants plays only those, so put
 `Variant::default()` in the list to play the scenario as written too (its name
-has no brackets). A variant replaces the scenario's own window size, scale
+has no brackets). Every variant in the list needs its own name; the unnamed
+one is called `default`. With a repeated name nothing plays:
+`run_ron_variants` returns a `LoadError` (`run_ron_tests_with_variants` prints it
+and fails), `Recorder::record` and `check` return
+`RecordError::RepeatedVariant`, and the gallery logs it, shows it in the status
+line and fails a run-all.
+
+A variant replaces the scenario's own window size, scale
 factor, app setup or app view where it sets one; a scenario's setup and view
 closures still run afterwards.
 

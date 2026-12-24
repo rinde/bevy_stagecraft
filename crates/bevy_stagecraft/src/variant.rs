@@ -40,8 +40,8 @@ pub struct Variant {
 }
 
 impl Variant {
-    /// Give every variant in a list its own name: nothing checks, and equal names make tests,
-    /// titles and gallery rows indistinguishable.
+    /// Every variant in a runner's list needs its own name, or the runner refuses the list. An
+    /// unnamed one is called [`DEFAULT_VARIANT_NAME`].
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -229,6 +229,20 @@ impl fmt::Display for Variant {
             f.write_str(&self.name)
         }
     }
+}
+
+/// Why a runner refuses `variants`: two share a name.
+pub(crate) fn repeated_name(variants: &[Variant]) -> Option<String> {
+    let mut seen = Vec::new();
+    variants.iter().map(ToString::to_string).find(|name| {
+        let repeated = seen.contains(name);
+        seen.push(name.clone());
+        repeated
+    })
+}
+
+pub(crate) fn repeated_name_text(name: &str) -> String {
+    format!("two variants are named `{name}`; give each variant in the list its own name")
 }
 
 fn screen_steps(steps: &[Step]) -> Vec<(usize, Vec<String>)> {

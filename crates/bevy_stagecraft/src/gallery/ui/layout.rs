@@ -1,7 +1,6 @@
 //! The catalog and details panels: how they share the window and scroll.
 
 use bevy::{
-    color::Color,
     ecs::{
         component::Component,
         entity::Entity,
@@ -21,13 +20,13 @@ use super::{
     catalog::{Catalogue, spawn_catalogue},
     controls::{Control, button},
     details::Details,
-    widgets::{GAP, PADDING, row_with},
+    widgets::{GAP, PADDING, PANEL, row_with},
 };
 use crate::{
     gallery::{
         Gallery, GalleryState,
         input::{ScenariosScroll, scenarios_pointer},
-        state::GalleryTab,
+        state::{GalleryTab, StepList},
     },
     targets::NotUnderTest,
 };
@@ -95,7 +94,7 @@ pub(super) fn spawn_panels(
                 row_gap: px(2),
                 ..Node::default()
             },
-            BackgroundColor(Color::srgb(0.07, 0.08, 0.1)),
+            BackgroundColor(PANEL),
         ));
     });
 }
@@ -155,6 +154,7 @@ pub(in crate::gallery) fn split_panels(
 
 pub(in crate::gallery) fn scroll_catalogue(
     mut scroll: ResMut<ScenariosScroll>,
+    mut state: ResMut<GalleryState>,
     hovers: Option<Res<HoverMap>>,
     parents: Query<&ChildOf>,
     details: Query<Entity, With<Details>>,
@@ -178,6 +178,9 @@ pub(in crate::gallery) fn scroll_catalogue(
                     .any(|entity| details.contains(entity))
             })
     });
+    if over_details && state.shows_steps() {
+        state.step_list = StepList::Left;
+    }
     for (node, mut position, is_details) in &mut lists {
         if is_details == over_details {
             let end = scroll_end(node);
@@ -190,7 +193,7 @@ pub(in crate::gallery) fn scroll_catalogue(
 }
 
 /// How far down layout lets a list scroll, in logical pixels.
-fn scroll_end(node: &ComputedNode) -> f32 {
+pub(super) fn scroll_end(node: &ComputedNode) -> f32 {
     let border = node.border().min_inset.y + node.border().max_inset.y;
     let size = node.size().y;
     let end = node.content_size().y + node.scrollbar_size.y.min(size) - size + border;

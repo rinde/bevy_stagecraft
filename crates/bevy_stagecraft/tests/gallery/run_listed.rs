@@ -2,7 +2,7 @@ use crate::common::*;
 use crate::support::*;
 use bevy::{app::AppExit, prelude::*};
 use bevy_stagecraft::{
-    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Scenario, ScenarioResult,
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Scenario, ScenarioResult, Step,
 };
 
 /// Fails for as long as the app has [`Broken`].
@@ -251,7 +251,10 @@ fn run_failed_plays_a_file_that_did_not_load_once_it_is_fixed() {
         "Run all done: 1 of 1, 1 failed"
     ));
 
-    let fixed = Scenario::new("a").to_ron().expect("a scenario exports");
+    let fixed = Scenario::new("a")
+        .step(Step::wait(1))
+        .to_ron()
+        .expect("a scenario exports");
     std::fs::write(&file, fixed).expect("written");
     let_the_gallery_look(&mut app);
     assert_eq!(app.world().resource::<GalleryState>().result(0), None);

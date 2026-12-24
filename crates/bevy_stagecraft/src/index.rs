@@ -11,6 +11,7 @@ use crate::{
         Capture, PictureFiles, RecordError, RecordingOutcome, ScenarioRecording, create_dir,
         write_file,
     },
+    report::TESTS_NOTHING,
     trace::{ScenarioTrace, StepView, TracePoint, step_title},
 };
 
@@ -416,6 +417,7 @@ fn card(out: &mut String, scenario: &ScenarioRecording, keep_only_failed: bool) 
         let note = match scenario.status() {
             ScenarioStatus::FailedAsExpected => "failed as expected",
             ScenarioStatus::PassedUnexpectedly => "passed, so the bug is fixed: remove should_fail",
+            ScenarioStatus::Failed if report.tests_nothing() => "not tested: it tests nothing",
             ScenarioStatus::Passed | ScenarioStatus::Failed => {
                 "not tested: the setup or the run failed"
             }
@@ -532,6 +534,9 @@ pub fn trace_html(recording: &ScenarioRecording, trace: &ScenarioTrace, frames: 
             "<p class=\"fail\">The run failed: {}</p>",
             escape(error)
         );
+    }
+    if report.tests_nothing() {
+        let _ = write!(out, "<p class=\"fail\">{TESTS_NOTHING}</p>");
     }
     let steps = &report.steps;
     let descriptions = trace.descriptions();
@@ -983,13 +988,16 @@ mod tests {
             finished: true,
             ..ScenarioReport::default()
         };
-        if !passed {
-            report.checks.push(crate::player::CheckRecord {
-                name: "broken <check>".into(),
-                kind: CheckKind::Expect,
-                outcome: Outcome::Fail("no".into()),
-            });
-        }
+        let (check, outcome) = if passed {
+            ("fine", Outcome::Pass)
+        } else {
+            ("broken <check>", Outcome::Fail("no".into()))
+        };
+        report.checks.push(crate::player::CheckRecord {
+            name: check.into(),
+            kind: CheckKind::Expect,
+            outcome,
+        });
         ScenarioRecording {
             outcome: RecordingOutcome::Played {
                 report: Box::new(report),

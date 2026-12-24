@@ -43,6 +43,7 @@ pub use ui::{
 };
 
 use crate::{
+    check::suggest::NoiseFilter,
     headless::{ExternallyDriven, add_click_timing},
     input::{SyntheticInputPlugin, SyntheticInputSystems},
     overlay::CursorOverlayPlugin,
@@ -185,6 +186,23 @@ impl GalleryPlugin {
     }
 }
 
+impl GalleryPlugin {
+    fn initial_state(&self, noise: NoiseFilter) -> GalleryState {
+        let mut state = GalleryState::new(self.export_dir.clone(), self.loop_pause, noise);
+        state.tag.clone_from(&self.tag);
+        if let Some(filter) = &self.filter {
+            seed_filter(&mut state, &self.gallery, filter, self.run_all);
+        }
+        if self.run_all {
+            state.begin_run_all();
+        }
+        if let Some(why) = self.gallery.refusal() {
+            state.status = why;
+        }
+        state
+    }
+}
+
 impl Plugin for GalleryPlugin {
     fn build(&self, app: &mut App) {
         disable_window_tabbing();
@@ -206,14 +224,7 @@ impl Plugin for GalleryPlugin {
             || self.session_hooks.noise().clone(),
             |config| config.hooks.noise().clone(),
         );
-        let mut state = GalleryState::new(self.export_dir.clone(), self.loop_pause, noise);
-        state.tag.clone_from(&self.tag);
-        if let Some(filter) = &self.filter {
-            seed_filter(&mut state, &self.gallery, filter, self.run_all);
-        }
-        if self.run_all {
-            state.begin_run_all();
-        }
+        let state = self.initial_state(noise);
         app.init_resource::<PointerInputSettings>()
             .init_resource::<input::ScenariosScroll>()
             .init_resource::<input::RealCursor>()
@@ -276,7 +287,7 @@ impl Plugin for GalleryPlugin {
                 watch::reload_changed_files,
                 ui::rebuild_catalogue.after(watch::reload_changed_files),
                 ui::place_scenarios_window,
-                ui::scroll_catalogue,
+                (ui::scroll_catalogue, ui::follow_steps, ui::reveal_selected).chain(),
                 ui::split_panels,
                 ui::style_controls,
                 ui::filter_entries,
@@ -292,6 +303,7 @@ impl Plugin for GalleryPlugin {
 
     fn finish(&self, _app: &mut App) {
         self.gallery.log_first_scan_errors();
+        self.gallery.log_refusal();
     }
 }
 

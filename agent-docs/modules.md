@@ -22,7 +22,7 @@ the tooling modules fit together is in
 | `tooling` | What marks the tooling's own entities (`NotUnderTest`). | `tooling.rs` |
 | `type_lookup` | Finds a type by name in Bevy's type registry, with hints for a wrong one. | `type_lookup.rs` |
 | `problem` | Why a script does not load (`Problem`) and the `Extension` kinds. | `problem.rs` |
-| `ron_text` | The RON options every script text is read and written with. | `ron_text.rs` |
+| `ron_text` | The RON options every script text is read and written with, and the hints for RON's errors. | `ron_text.rs` |
 | `annotation` | Tags, skip, fixme and should-fail for scenarios, and the tag filter. | `annotation.rs` |
 | `extension` | The app's extension points as reflected enums (setup, view, target, check, action). | `extension/` |
 | `extension::action` | `AppAction`, the trait and type data of the app's own actions. | `extension/action.rs` |
@@ -68,6 +68,7 @@ the tooling modules fit together is in
 | `gallery::ui::controls` | The buttons: their words, actions and shades. | `gallery/ui/controls.rs` |
 | `gallery::ui::catalog` | The scenario list and which entries show. | `gallery/ui/catalog.rs` |
 | `gallery::ui::layout` | The catalog and details panels: room and scrolling. | `gallery/ui/layout.rs` |
+| `gallery::ui::follow` | Keeps the playing step and the selected scenario in view. | `gallery/ui/follow.rs` |
 | `gallery::ui::details` | The details panel: the Scenario tab and the checklist. | `gallery/ui/details.rs` |
 | `gallery::ui::trace` | The Trace tab. | `gallery/ui/trace.rs` |
 | `gallery::ui::pick` | The pick panel. | `gallery/ui/pick.rs` |

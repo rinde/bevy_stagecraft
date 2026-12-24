@@ -854,8 +854,8 @@ impl Scenario {
         self
     }
 
-    /// Passes only if a finished run has a failed step or check, or a run error; a run that passes
-    /// is reported as a failure, so a fixed bug is noticed.
+    /// Passes only if a finished run has a failed step or check, or a run error, never with no steps
+    /// and no checks; a run that passes is reported as a failure, so a fixed bug is noticed.
     #[must_use]
     pub fn should_fail(mut self, reason: impl Into<String>) -> Self {
         self.should_fail = Some(reason.into());

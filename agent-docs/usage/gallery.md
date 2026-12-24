@@ -42,6 +42,11 @@ to sit beside the app while recording.
 
 The window's height is shared between the catalogue and the details panel: half each, unless one needs less than that, when the other gets the rest, and neither gets under a fifth.
 
+The list of steps scrolls along with the step that plays. Once you turn the wheel over it, it stays
+where you put it until the scenario starts again (a restart, a jump, the next loop); it also holds
+still while you press a mouse button in the window. The list of scenarios scrolls just far enough to
+show a newly selected one, so **Run all** stays in view. The Trace tab has **Follow** instead.
+
 ```rust,ignore
 App::new()
     .add_plugins(DefaultPlugins)
