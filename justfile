@@ -12,8 +12,8 @@ build:
 check:
     cargo check --workspace --all-targets --all-features
 
-# Type-check macOS and Windows with every feature, from any host.
 # The CARGO_FEATURE_* variables keep blake3 from wanting a C compiler for the target.
+# Type-check macOS and Windows with every feature, from any host.
 check-targets:
     rustup target add aarch64-apple-darwin x86_64-pc-windows-msvc
     CARGO_FEATURE_PURE=1 CARGO_FEATURE_NO_NEON=1 cargo check --workspace --all-targets --all-features --locked --target aarch64-apple-darwin --target x86_64-pc-windows-msvc
