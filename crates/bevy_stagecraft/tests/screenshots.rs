@@ -108,7 +108,7 @@ fn gpu_a_screenshot_check_compares_with_its_baseline_and_writes_a_diff_on_a_chan
 
 #[test]
 #[ignore = "needs a GPU: run by `just test-gpu`"]
-fn gpu_the_index_links_the_pictures_of_a_screenshot_mismatch() {
+fn gpu_the_index_shows_the_pictures_of_a_screenshot_mismatch() {
     let dir = dir("recorder-screenshot-index");
     let baselines = dir.join("baselines");
     let blue = Color::srgb_u8(30, 60, 220);
@@ -120,7 +120,11 @@ fn gpu_the_index_links_the_pictures_of_a_screenshot_mismatch() {
         .expect("recording works");
     let index = fs::read_to_string(out.join("index.html")).expect("the index");
     assert!(
-        index.contains("solid-colors/snapshots/home.diff.png"),
+        index.contains("<img src=\"solid-colors/snapshots/home.diff.png\""),
+        "{index}"
+    );
+    assert!(
+        index.contains("5000 of 76800 pixels differ (tolerance: color 2, 0% of pixels)"),
         "{index}"
     );
     assert!(out.join("solid-colors/snapshots/home.diff.png").exists());
