@@ -607,6 +607,33 @@ fn recording_can_be_started_and_stopped_without_the_buttons_and_reports_where_it
 }
 
 #[test]
+fn stopping_a_recording_keeps_a_scenario_exported_to_its_name_while_it_ran() {
+    let dir = dir("gallery-record-export");
+    let recording = Scenario::new("Recording")
+        .setup(spawn_app)
+        .window_size(640, 480);
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().group("All", [recording]))
+            .with_reset(reset_app)
+            .with_export_dir(&dir),
+    );
+    ask(&mut app, GalleryAction::Select(0));
+    ask(&mut app, GalleryAction::Record);
+    ask(&mut app, GalleryAction::Export);
+    let path = dir.join("recording.ron");
+    let exported = std::fs::read_to_string(&path).expect("exported");
+
+    ask(&mut app, GalleryAction::StopRecording);
+    assert_eq!(std::fs::read_to_string(&path).expect("kept"), exported);
+    assert!(status(&app).contains("recording-2.ron"), "{}", status(&app));
+    let session = std::fs::read_to_string(dir.join("recording-2.ron")).expect("saved");
+    assert!(
+        session.starts_with("// Recorded from a session"),
+        "{session}"
+    );
+}
+
+#[test]
 fn a_recording_that_cannot_be_written_is_saved_by_retry_save() {
     let dir = dir("gallery-record-retry");
     let mut app = recording_app(&dir);

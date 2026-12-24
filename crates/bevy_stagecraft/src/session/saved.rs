@@ -2,13 +2,14 @@
 
 use std::{
     fs,
-    io::ErrorKind,
+    io::{ErrorKind, Write as _},
     path::{Path, PathBuf},
 };
 
-use super::{SessionError, setup_files::SetupFiles};
+use super::{SessionError, recorder::stem_of, setup_files::SetupFiles};
 use crate::{
     check::Check,
+    save::free_session_stem,
     scenario::{Step, flatten},
     script::Script,
 };
@@ -36,15 +37,55 @@ pub struct SavedSession {
 impl SavedSession {
     /// Writes the script to `path`, creating its directory, after the files the setup captured:
     /// those gone from the recording's directory are written again, and a `path` in another
-    /// directory gets copies next to it.
+    /// directory gets copies next to it. A file at `path` is replaced.
     /// # Errors
     ///
     /// [`SessionError`] when the script or a file cannot be written, or `path`'s directory holds
     /// a different file of a captured file's name.
     pub fn save(&self) -> Result<(), SessionError> {
+        self.restore_setup_files()?;
+        write_text(&self.path, &file_text(&self.script)?)
+    }
+
+    /// The first write: moves `path` to a free name, none of `held`, rather than replace a file.
+    pub(super) fn save_new(&mut self, held: &[String]) -> Result<(), SessionError> {
+        let dir = self.restore_setup_files()?.to_path_buf();
+        let text = file_text(&self.script)?;
+        fs::create_dir_all(&dir).map_err(|error| cannot_write(&self.path, &error))?;
+        let mut held = held.to_vec();
+        loop {
+            match fs::File::create_new(&self.path) {
+                Ok(mut file) => {
+                    return file.write_all(text.as_bytes()).map_err(|error| {
+                        drop(file);
+                        // A partial file would send the retry to another name.
+                        drop(fs::remove_file(&self.path));
+                        cannot_write(&self.path, &error)
+                    });
+                }
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                    if fs::read(&self.path).is_ok_and(|found| found == text.as_bytes()) {
+                        return Ok(());
+                    }
+                    // A file system that ignores case can hide the file from the listing.
+                    held.extend(
+                        self.path
+                            .file_stem()
+                            .map(|stem| stem.to_string_lossy().into_owned()),
+                    );
+                    let stem = free_session_stem(&dir, &stem_of(&self.script.name), &held)
+                        .map_err(|error| SessionError::new(error.to_string()))?;
+                    self.path = dir.join(format!("{stem}.ron"));
+                }
+                Err(error) => return Err(cannot_write(&self.path, &error)),
+            }
+        }
+    }
+
+    fn restore_setup_files(&self) -> Result<&Path, SessionError> {
         let dir = self.path.parent().unwrap_or_else(|| Path::new(""));
         self.setup_files.restore(dir).map_err(SessionError::new)?;
-        write_text(&self.path, &file_text(&self.script)?)
+        Ok(dir)
     }
 
     /// The checkpoints' checks stay as they are. A file that was edited is left as it is.
@@ -148,7 +189,11 @@ fn write_text(path: &Path, text: &str) -> Result<(), SessionError> {
     path.parent()
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|()| fs::write(path, text))
-        .map_err(|error| SessionError::new(format!("cannot write {}: {error}", path.display())))
+        .map_err(|error| cannot_write(path, &error))
+}
+
+fn cannot_write(path: &Path, error: &std::io::Error) -> SessionError {
+    SessionError::new(format!("cannot write {}: {error}", path.display()))
 }
 
 impl SavedSession {
