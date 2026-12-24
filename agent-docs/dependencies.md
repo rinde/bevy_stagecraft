@@ -19,11 +19,15 @@ Once a month, Dependabot ([`.github/dependabot.yml`](../.github/dependabot.yml))
 opens one pull request for the Cargo dependencies, the rest of the lockfile
 included, and one for the GitHub Actions. To handle one:
 
-1. Merge it once CI is green and no date in `deny.toml` is in the past.
+1. Merge it once CI is green and no date in `deny.toml` is in the past. For a
+   past date, revisit the ignore: remove it, or give it a new date and a reason.
 2. If CI fails, fix it on the pull request's branch. If one update needs more
-   work than that, file an issue for it, add an `ignore` entry naming the issue,
-   and let Dependabot redo the pull request (comment `@dependabot recreate`).
-3. In the same pull request, remove `advisories.ignore` and `bans.skip` entries
+   work than that, file an issue for it and add an `ignore` entry naming the
+   issue to `.github/dependabot.yml`, in a separate pull request to `main`:
+   Dependabot reads the file from `main` only. Once that is merged, comment
+   `@dependabot recreate` on Dependabot's pull request. This discards the commits
+   pushed to its branch.
+3. In Dependabot's pull request, remove `advisories.ignore` and `bans.skip` entries
    in `deny.toml` that no longer match anything.
 
 It leaves out two things, which are upgraded by hand:
