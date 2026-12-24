@@ -19,7 +19,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.0
         with:
           components: rustfmt, clippy
@@ -27,7 +27,7 @@ jobs:
         with:
           prefix-key: v1-rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: extractions/setup-just@v2
+      - uses: extractions/setup-just@v4
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libx11-dev libxkbcommon-dev
       - run: just lint
@@ -35,12 +35,12 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.0
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: extractions/setup-just@v2
+      - uses: extractions/setup-just@v4
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libx11-dev libxkbcommon-dev
       - run: just test
@@ -48,14 +48,14 @@ jobs:
   features:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.0
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: extractions/setup-just@v2
+      - uses: extractions/setup-just@v4
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libx11-dev libxkbcommon-dev
       - run: just features
@@ -63,12 +63,12 @@ jobs:
   unused-deps:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.0
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: extractions/setup-just@v2
+      - uses: extractions/setup-just@v4
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-machete
@@ -77,9 +77,9 @@ jobs:
   deny:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.0
-      - uses: extractions/setup-just@v2
+      - uses: extractions/setup-just@v4
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
@@ -93,7 +93,7 @@ jobs:
       matrix:
         os: [windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.0
       - uses: Swatinem/rust-cache@v2
         with:
@@ -103,23 +103,23 @@ jobs:
   check-targets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.0
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: extractions/setup-just@v2
+      - uses: extractions/setup-just@v4
       - run: just check-targets
 
   gpu:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.0
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: extractions/setup-just@v2
+      - uses: extractions/setup-just@v4
       - name: Install system libraries, software Vulkan (lavapipe) and a virtual display
         run: >-
           sudo apt-get update && sudo apt-get install -y libwayland-dev libx11-dev libxkbcommon-dev
