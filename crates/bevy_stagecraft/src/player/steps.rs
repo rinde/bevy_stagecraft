@@ -155,6 +155,7 @@ impl Running {
         self.ops.clear();
         self.next_step = self.plan.len();
         self.aborted = true;
+        self.picture_frame = PictureFrame::NotPlaying;
     }
 
     pub(super) fn abort_on_error(
