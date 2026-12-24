@@ -7,7 +7,7 @@ asserted like any other code.
 The same scenarios can be recorded offscreen for review and played back in a
 gallery.
 
-## Depending on it from a private git repository
+## Depending on it
 
 In the Bevy app's `Cargo.toml`, as a dev-dependency, pinned to a revision (the
 Bevy version must match the one the crate uses, `=0.20.1`):
@@ -16,11 +16,6 @@ Bevy version must match the one the crate uses, `=0.20.1`):
 [dev-dependencies]
 bevy_stagecraft = { git = "https://github.com/rinde/bevy_stagecraft", rev = "<commit>" }
 ```
-
-Cargo needs credentials for the private repository: in CI, a token with read
-access configured for git; locally, your usual git credentials (set
-`CARGO_NET_GIT_FETCH_WITH_CLI=true` to make Cargo use the `git` binary and so
-your credential helper or SSH agent).
 
 ## The three runners
 
