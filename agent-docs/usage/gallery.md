@@ -15,7 +15,8 @@ With loop off a finished run stays finished, and Play runs it again. **Pick** pa
 A control that is refused (a file that does not load, Restart with nothing selected, Record when the setup cannot be captured) keeps the trace, the suggested checks and what the script holds.
 
 `Scenario::run_in` does not play on an app with `GalleryPlugin`, which advances the player itself:
-it runs nothing and reports a failed setup that says so.
+it runs nothing and reports a failed setup that says so. A [`Recorder`](recording.md) refuses
+such an app too.
 
 The **Filter** field limits the catalog to the entries whose name, description, group title or path below the watched directory contains
 every word typed, ignoring case.
