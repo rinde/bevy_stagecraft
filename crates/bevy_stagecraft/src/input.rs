@@ -178,6 +178,19 @@ impl SyntheticInput {
         }
     }
 
+    /// What [`Self::cursor`] will be once the queued events are sent.
+    #[cfg(feature = "gallery")]
+    pub(crate) fn queued_cursor(&self) -> Option<Vec2> {
+        if self.queue.contains(&None) {
+            return None;
+        }
+        let moved = self.queue.iter().rev().find_map(|queued| match queued {
+            Some(SyntheticEvent::MoveCursor(position)) => Some(*position),
+            _ => None,
+        });
+        moved.or(self.cursor)
+    }
+
     /// The next update clears the window's cursor position and takes the mouse
     /// pointer off whatever it was over. With events already queued, they still
     /// happen at the old position and only the update after clears the window's

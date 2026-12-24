@@ -27,7 +27,8 @@ use bevy::{
 };
 
 use super::{
-    OVERLAY_Z_INDEX, OverlayAim, OverlayRoot, OverlaySpace, OverlayTheme, place, round_marker,
+    EffectFrames, OVERLAY_Z_INDEX, OverlayAim, OverlayRoot, OverlaySpace, OverlayTheme, place,
+    round_marker,
 };
 use crate::targets::NotUnderTest;
 
@@ -233,15 +234,16 @@ pub(super) fn spawn_rings(
     ));
 }
 
-/// Counts frames, not seconds, so every runner draws the same thing.
+/// Counts [`EffectFrames`], never a clock: runners whose updates are script frames must agree.
 pub(super) fn animate_rings(
     mut commands: Commands,
+    frames: Res<EffectFrames>,
     theme: Res<OverlayTheme>,
     space: OverlaySpace,
     mut rings: Query<(Entity, &mut OverlayRing, &mut Node, &mut BorderColor)>,
 ) {
     for (entity, mut ring, mut node, mut border) in &mut rings {
-        ring.age += 1;
+        ring.age = ring.age.saturating_add(frames.pointer.into());
         if ring.age >= RING_FRAMES {
             commands.entity(entity).despawn();
             continue;
@@ -261,7 +263,29 @@ pub(super) fn animate_rings(
     }
 }
 
+/// Adds where the pointer is, or ages the trail by `frames` while it rests.
+fn sample_trail(
+    history: &mut TrailHistory,
+    last: &mut Option<Vec2>,
+    position: Option<Vec2>,
+    frames: u8,
+) {
+    match position {
+        Some(position) if *last != Some(position) => {
+            history.0.push_front(position);
+            history.0.truncate(usize::from(TRAIL_LENGTH) + 1);
+        }
+        _ => {
+            for _ in 0..frames {
+                history.0.pop_back();
+            }
+        }
+    }
+    *last = position;
+}
+
 pub(super) fn update_trail(
+    frames: Res<EffectFrames>,
     windows: Query<&Window, With<PrimaryWindow>>,
     theme: Res<OverlayTheme>,
     space: OverlaySpace,
@@ -270,16 +294,12 @@ pub(super) fn update_trail(
     mut last: Local<Option<Vec2>>,
 ) {
     let position = pointer_position(&windows);
-    match position {
-        Some(position) if *last != Some(position) => {
-            history.0.push_front(position);
-            history.0.truncate(usize::from(TRAIL_LENGTH) + 1);
-        }
-        _ => {
-            history.0.pop_back();
-        }
+    let mut left = frames.pointer;
+    if let Some(between) = frames.between {
+        sample_trail(&mut history, &mut last, Some(between), 1);
+        left = left.saturating_sub(1);
     }
-    *last = position;
+    sample_trail(&mut history, &mut last, position, left);
     for (dot, mut node, mut color) in &mut dots {
         // Index 0 is where the arrow is now, so the dots start behind it.
         let Some(at) = history.0.get(usize::from(dot.0) + 1) else {

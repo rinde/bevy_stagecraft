@@ -11,7 +11,8 @@ the selected scenario's checks, and its steps (see below). Space plays and pause
 step and Left restarts, read from the Scenarios window only.
 A name that several entries have is followed, in the catalog and in the run-all log, by
 the entry's path below its watched directory (`shop/buy.ron`), where it has a file.
-With loop off a finished run stays finished, and Play runs it again. **Pick** pauses the script, or a jump on its way.
+With loop on a finished run stays for a second before it starts again (`with_loop_pause`), and with
+loop off it stays finished and Play runs it again. **Pick** pauses the script, or a jump on its way.
 A control that is refused (a file that does not load, Restart with nothing selected, Record when the setup cannot be captured) keeps the trace, the suggested checks and what the script holds.
 
 `Scenario::run_in` does not play on an app with `GalleryPlugin`, which advances the player itself:
@@ -128,6 +129,11 @@ never plays more than one frame, or two at 2x, so a slow machine plays slowly
 rather than skipping, and time lost in a pause or a long update is not caught up.
 The pace comes from the wall clock, whatever the app's `TimeUpdateStrategy` says.
 Stepping and jumping do not depend on time.
+
+The overlay's press rings, touch marks and trail age with the script frames, so they look as in a
+recording at any speed, and stand still while the script is paused. Where no script moves (a
+finished run, **Take over**, recording), they go by real time, as the loop pause and the
+checkpoint flash and caption always do.
 
 At 2x an update plays two frames only where both are known before it starts and
 only wait or move the mouse: two of one step, or the last of a step and that of a

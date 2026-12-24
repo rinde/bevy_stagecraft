@@ -13,6 +13,7 @@ use bevy::{
 use super::state::{GalleryState, Speed};
 use crate::{
     headless::{FRAME_STEP, age_clicks},
+    overlay::EffectFrames,
     player::ScenarioPlayer,
 };
 
@@ -26,7 +27,10 @@ pub(super) struct DrivenFrames(Option<u8>);
 #[derive(Resource, Debug, Clone, Copy)]
 pub struct PacedUpdate(pub Duration);
 
-/// Real time that playing has not yet turned into script frames.
+/// Bounds what one stalled update takes off a pause or an effect.
+const MOST_REAL_FRAMES: u8 = 6;
+
+/// Real time not yet turned into frames of 1/60 s.
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct Pace {
     /// Real time times quarters of the speed, so that 1/4x loses no nanosecond.
@@ -37,11 +41,19 @@ pub(super) struct Pace {
 impl Pace {
     #[must_use]
     pub(super) fn after(self, update: Duration, speed: Speed, sure: u8) -> Self {
-        let frame = FRAME_STEP.saturating_mul(4);
-        let mut owed = self
-            .owed
-            .saturating_add(update.saturating_mul(speed.quarters()));
         let most = speed.frames_per_update().min(sure);
+        self.taking(update, speed.quarters(), most)
+    }
+
+    /// Real time itself, whatever the speed and the script.
+    #[must_use]
+    pub(super) fn in_real_time(self, update: Duration) -> Self {
+        self.taking(update, Speed::Normal.quarters(), MOST_REAL_FRAMES)
+    }
+
+    fn taking(self, update: Duration, quarters: u32, most: u8) -> Self {
+        let frame = FRAME_STEP.saturating_mul(4);
+        let mut owed = self.owed.saturating_add(update.saturating_mul(quarters));
         let mut due = 0;
         while due < most && owed >= frame {
             owed = owed.saturating_sub(frame);
@@ -66,6 +78,7 @@ pub(super) fn follow_script(
     strategy: Option<ResMut<TimeUpdateStrategy>>,
     clock: Option<ResMut<Time<Real>>>,
     mut driven: ResMut<DrivenFrames>,
+    mut effects: ResMut<EffectFrames>,
     mut own: Local<Option<TimeUpdateStrategy>>,
     mut last_update: Local<Option<Instant>>,
 ) {
@@ -75,6 +88,13 @@ pub(super) fn follow_script(
     // Never the app's `TimeUpdateStrategy` or `Time<Real>`: neither says how often it updates.
     state.pace_script(paced.map_or(real, |paced| paced.0), player.as_deref());
     driven.0 = state.clock_frames(player.as_deref());
+    let notice = state.real_pace.due();
+    *effects = EffectFrames {
+        // With no script frames to follow, the pointer is the person's or nobody's.
+        pointer: driven.0.unwrap_or(notice),
+        notice,
+        between: None,
+    };
     let Some(mut strategy) = strategy else {
         return;
     };

@@ -45,6 +45,8 @@ use super::{
 use crate::{
     check::suggest::NoiseFilter,
     extension::Setup,
+    input::SyntheticInput,
+    overlay::EffectFrames,
     player::{
         Outcome, ScenarioPlayer, ScenarioReport, advance_world, sync_error_handler, with_panics,
     },
@@ -485,7 +487,8 @@ fn drive_state(world: &mut World, state: &mut GalleryState) {
             if wait == 0 {
                 select(world, state, entry);
             } else {
-                set_phase(state, RunPhase::Finished(wait - 1));
+                let passed = state.real_pace.due().into();
+                set_phase(state, RunPhase::Finished(wait.saturating_sub(passed)));
             }
         }
     }
@@ -529,6 +532,9 @@ fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
     for index in 0..frames {
         // Only the first frame of an update sees fresh layout and picking.
         advance_world(world, index == 0);
+        if index + 1 < frames {
+            note_pointer_between(world);
+        }
     }
     let halted = world
         .get_resource::<ScenarioPlayer>()
@@ -564,6 +570,15 @@ fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
     }
     if !active {
         finish(world, state, entry);
+    }
+}
+
+fn note_pointer_between(world: &mut World) {
+    let between = world
+        .get_resource::<SyntheticInput>()
+        .and_then(SyntheticInput::queued_cursor);
+    if let Some(mut effects) = world.get_resource_mut::<EffectFrames>() {
+        effects.between = between;
     }
 }
 

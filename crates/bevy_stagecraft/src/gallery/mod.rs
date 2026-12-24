@@ -60,6 +60,7 @@ pub(crate) enum Reload {
     Added(usize),
 }
 
+/// One second: see [`GalleryPlugin::with_loop_pause`].
 pub const DEFAULT_LOOP_PAUSE: u16 = 60;
 
 #[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
@@ -199,9 +200,11 @@ impl GalleryPlugin {
         self
     }
 
+    /// How long a finished run stays before it loops, in sixtieths of a second of real
+    /// time, whatever the speed and the update rate.
     #[must_use]
-    pub const fn with_loop_pause(mut self, updates: u16) -> Self {
-        self.loop_pause = updates;
+    pub const fn with_loop_pause(mut self, sixtieths: u16) -> Self {
+        self.loop_pause = sixtieths;
         self
     }
 }
