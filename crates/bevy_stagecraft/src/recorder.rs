@@ -8,7 +8,8 @@ use std::{path, path::Path, path::PathBuf};
 
 use bevy::{
     app::{
-        App, First, Last, Plugin, PluginGroup, PluginGroupBuilder, PostUpdate, PreUpdate, Startup,
+        App, First, Last, Plugin, PluginGroup, PluginGroupBuilder, PostUpdate, PreUpdate,
+        PropagateSet, Startup,
     },
     asset::{Assets, Handle, RenderAssetUsages},
     camera::{
@@ -38,7 +39,10 @@ use bevy::{
     },
     sprite_render::SpriteRenderPlugin,
     time::{TimeSystems, TimeUpdateStrategy},
-    ui::{DefaultUiCamera, IsDefaultUiCamera, UiPlugin, UiSystems},
+    ui::{
+        ComputedUiRenderTargetInfo, ComputedUiTargetCamera, DefaultUiCamera, IsDefaultUiCamera,
+        UiPlugin, UiSystems,
+    },
     ui_render::UiRenderPlugin,
     window::{PrimaryWindow, Window, WindowRef},
 };
@@ -225,6 +229,13 @@ impl Plugin for RecorderSupport {
             })
             .add_observer(store_capture)
             .add_observer(store_check_picture)
+            // Bevy leaves these unordered, and their commands set the order UI entities are
+            // queried in, so also where glyphs land in the font atlas: that can change a pixel.
+            .configure_sets(
+                PostUpdate,
+                PropagateSet::<ComputedUiTargetCamera>::default()
+                    .before(PropagateSet::<ComputedUiRenderTargetInfo>::default()),
+            )
             .add_systems(First, show_overlay_again)
             .add_systems(
                 First,
@@ -252,8 +263,7 @@ impl Plugin for RecorderSupport {
             )
             .add_systems(
                 PostUpdate,
-                // Follows again, so this frame's picture shows a change the app made itself. Piped:
-                // one more system here reorders Bevy's own, which changes pixels.
+                // Follows again, so this frame's picture shows a change the app made itself.
                 follow_window
                     .pipe(retarget_cameras)
                     .in_set(RecorderSystems::Retarget)
@@ -1107,7 +1117,11 @@ fn unique_slug(name: &str, used: &mut Vec<String>) -> String {
 mod tests {
     #![allow(clippy::panic, reason = "tests may panic")]
 
-    use bevy::{camera::Viewport, ecs::system::RunSystemOnce};
+    use bevy::{
+        app::HierarchyPropagatePlugin,
+        camera::Viewport,
+        ecs::{schedule::ScheduleBuildSettings, system::RunSystemOnce},
+    };
 
     use super::*;
     use crate::test_dir::TestDir;
@@ -1288,5 +1302,41 @@ mod tests {
             setup_failure: Some("no save".into()),
             ..ScenarioReport::default()
         }));
+    }
+
+    #[test]
+    fn ui_camera_propagates_before_target_info_however_the_rest_is_shuffled() {
+        for seed in 0..32 {
+            let mut app = App::new();
+            app.add_plugins((
+                RecorderSupport,
+                HierarchyPropagatePlugin::<ComputedUiTargetCamera>::new(PostUpdate),
+                HierarchyPropagatePlugin::<ComputedUiRenderTargetInfo>::new(PostUpdate),
+            ));
+            app.edit_schedule(PostUpdate, |schedule| {
+                schedule.set_build_settings(ScheduleBuildSettings {
+                    shuffle_seed: Some(seed),
+                    ..ScheduleBuildSettings::default()
+                });
+            });
+            let propagations: Vec<bool> = app
+                .world_mut()
+                .try_schedule_scope(PostUpdate, |world, schedule| {
+                    assert!(schedule.initialize(world).is_ok(), "the schedule builds");
+                    let systems = schedule.systems().expect("a built schedule");
+                    systems
+                        .map(|(_, system)| system.name().to_string())
+                        .filter(|name| name.contains("propagate::"))
+                        .map(|name| name.contains("ComputedUiTargetCamera"))
+                        .collect()
+                })
+                .expect("PostUpdate");
+            let cameras = propagations.iter().filter(|camera| **camera).count();
+            assert!(cameras > 0 && cameras * 2 == propagations.len());
+            assert!(
+                propagations.iter().take(cameras).all(|camera| *camera),
+                "shuffled by seed {seed}: {propagations:?}"
+            );
+        }
     }
 }
