@@ -2,6 +2,10 @@
 
 use super::state::{GalleryPhase, PendingStep};
 
+/// Updates before the script starts, so layout and picking have seen the new
+/// UI. Matches the headless runner.
+pub(super) const SETTLE_UPDATES: u8 = 2;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Run {
     None,
@@ -18,6 +22,8 @@ pub(super) enum Run {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RunPhase {
+    /// Updates the app has left to act on a release, before the reset and setup.
+    Releasing(u8),
     Settling(u8),
     Running,
     Finished(u16),
@@ -51,6 +57,9 @@ impl Run {
         match self {
             Self::None | Self::Skipped { .. } => GalleryPhase::Idle,
             Self::Active { phase, .. } => match phase {
+                RunPhase::Releasing(left) => {
+                    GalleryPhase::Settling(left.saturating_add(SETTLE_UPDATES))
+                }
                 RunPhase::Settling(left) => GalleryPhase::Settling(left),
                 RunPhase::Running => GalleryPhase::Running,
                 RunPhase::Finished(wait) => GalleryPhase::Finished(wait),
@@ -63,6 +72,16 @@ impl Run {
             Self::None | Self::Skipped { .. } => None,
             Self::Active { drive, .. } => Some(drive),
         }
+    }
+
+    pub(super) const fn is_releasing(self) -> bool {
+        matches!(
+            self,
+            Self::Active {
+                phase: RunPhase::Releasing(_),
+                ..
+            }
+        )
     }
 
     pub(super) const fn is_taken_over(self) -> bool {

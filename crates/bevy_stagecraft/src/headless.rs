@@ -12,14 +12,15 @@ use bevy::{
     math::{UVec2, Vec2},
     mesh::MeshPlugin,
     picking::{
-        DefaultPickingPlugins, PickingSystems,
+        DefaultPickingPlugins, PickingSettings, PickingSystems,
         events::{PointerState, pointer_events},
         hover::{update_is_directly_hovered, update_is_hovered},
+        pointer::{PointerButton, PointerId},
     },
-    platform::time::Instant,
+    platform::{collections::HashMap, time::Instant},
     prelude::{
-        App, IntoScheduleConfigs, Local, MinimalPlugins, Plugin, PreUpdate, Res, ResMut, Resource,
-        Window, WindowPlugin, not, resource_exists,
+        App, Entity, IntoScheduleConfigs, Local, MinimalPlugins, Plugin, PreUpdate, Res, ResMut,
+        Resource, Window, WindowPlugin, not, resource_exists,
     },
     render::texture::ManualTextureViews,
     text::TextPlugin,
@@ -39,7 +40,8 @@ pub const DEFAULT_SCALE_FACTOR: f32 = 1.0;
 
 pub const FRAME_STEP: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
-/// Real time that may pass before picking reads its clock; must stay under half a `FRAME_STEP`.
+/// Taken off each age for the real time until picking reads its clock; keep it under half a
+/// `FRAME_STEP`.
 const CLICK_MARGIN: Duration = Duration::from_millis(8);
 
 /// Runs a real Bevy app, UI included, with no GPU and no display. Register
@@ -170,7 +172,7 @@ impl Plugin for FixedTimePlugin {
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ClickTimingSystems;
 
-/// As late as possible: a stall before `pointer_events` counts as time held.
+/// As late as possible: a stall before `pointer_events` counts as time a button is held.
 pub(crate) fn add_click_timing<M>(
     app: &mut App,
     system: impl IntoScheduleConfigs<ScheduleSystem, M>,
@@ -189,52 +191,86 @@ pub(crate) fn add_click_timing<M>(
 /// Bevy times presses and clicks with `Instant::now()`, whatever the app's clock says.
 fn time_clicks_in_script_frames(
     state: Option<ResMut<PointerState>>,
+    settings: Option<Res<PickingSettings>>,
     pictures: Option<Res<Pictures>>,
-    mut last_update: Local<Option<Instant>>,
+    mut clock: Local<ClickClock>,
 ) {
     let frames = u8::from(!pictures.is_some_and(|pictures| pictures.clock_stopped()));
-    age_clicks(state, &mut last_update, Some(frames));
+    age_clicks(state, settings, &mut clock, Some(frames));
+}
+
+#[derive(Default)]
+pub(crate) struct ClickClock {
+    last_update: Option<Instant>,
+    /// Clicks stamped with the present, by the stamp written and the age it stands for.
+    recent: HashMap<(PointerId, PointerButton, Entity), (Instant, Duration)>,
 }
 
 /// Ages every press and click by `frames` script frames since the last update; `None` leaves
-/// them on real time. Call in every update, so that `last_update` never lags.
+/// them on real time. Call in every update, so that `clock` never lags.
 pub(crate) fn age_clicks(
     state: Option<ResMut<PointerState>>,
-    last_update: &mut Option<Instant>,
+    settings: Option<Res<PickingSettings>>,
+    clock: &mut ClickClock,
     frames: Option<u8>,
 ) {
     let now = Instant::now();
-    let Some(last) = last_update.replace(now) else {
+    let recent = core::mem::take(&mut clock.recent);
+    let Some(last) = clock.last_update.replace(now) else {
         return;
     };
-    let (Some(mut state), Some(frames)) = (state, frames) else {
+    let Some(mut state) = state else {
         return;
     };
-    for button in state.pointer_buttons.values_mut() {
-        for (_, pressed_at, _) in button.pressing.values_mut() {
-            *pressed_at = frames_older(*pressed_at, last, now, frames);
+    let interval = settings.map_or_else(
+        || PickingSettings::default().multi_click_interval,
+        |settings| settings.multi_click_interval,
+    );
+    for (&(pointer, button), buttons) in &mut state.pointer_buttons {
+        if let Some(frames) = frames {
+            for (_, pressed_at, _) in buttons.pressing.values_mut() {
+                let age = older(last.saturating_duration_since(*pressed_at), frames);
+                *pressed_at = now.checked_sub(age).unwrap_or(*pressed_at);
+            }
         }
-        for (clicked_at, _) in button.clicking.values_mut() {
-            *clicked_at = frames_older(*clicked_at, last, now, frames);
+        for (&entity, (clicked_at, _)) in &mut buttons.clicking {
+            let key = (pointer, button, entity);
+            let kept = recent
+                .get(&key)
+                .filter(|(stamp, _)| stamp == clicked_at)
+                .map(|&(_, age)| age);
+            let Some(frames) = frames else {
+                if let Some(age) = kept {
+                    *clicked_at = last.checked_sub(age).unwrap_or(*clicked_at);
+                }
+                continue;
+            };
+            let age = older(
+                kept.unwrap_or_else(|| last.saturating_duration_since(*clicked_at)),
+                frames,
+            );
+            // Picking compares with a later `now`: stamped by its age, a stall splits the click.
+            if age <= interval {
+                *clicked_at = now;
+                clock.recent.insert(key, (now, age));
+            } else {
+                *clicked_at = now.checked_sub(age).unwrap_or(*clicked_at);
+            }
         }
     }
 }
 
 /// Rounds the age to whole frames, so that no jitter adds up from update to update.
-fn frames_older(instant: Instant, last_update: Instant, now: Instant, more: u8) -> Instant {
-    let age_at_last_update = last_update
-        .saturating_duration_since(instant)
-        .saturating_add(CLICK_MARGIN);
-    let frames =
-        age_at_last_update.saturating_add(FRAME_STEP / 2).as_nanos() / FRAME_STEP.as_nanos();
-    let age = FRAME_STEP
+fn older(age: Duration, more: u8) -> Duration {
+    let age = age.saturating_add(CLICK_MARGIN);
+    let frames = age.saturating_add(FRAME_STEP / 2).as_nanos() / FRAME_STEP.as_nanos();
+    FRAME_STEP
         .saturating_mul(
             u32::try_from(frames)
                 .unwrap_or(u32::MAX)
                 .saturating_add(more.into()),
         )
-        .saturating_sub(CLICK_MARGIN);
-    now.checked_sub(age).unwrap_or(instant)
+        .saturating_sub(CLICK_MARGIN)
 }
 
 #[cfg(test)]
@@ -265,7 +301,7 @@ mod tests {
 
     #[test]
     fn a_stall_before_picking_does_not_split_a_double_click_of_exactly_the_interval() {
-        const STALL: Duration = Duration::from_millis(5);
+        const STALL: Duration = Duration::from_millis(20);
         let scenario = Scenario::new("stalled").setup(spawn_pad).steps([
             Step::move_to(Target::screen(Vec2::splat(50.0))),
             Step::click(),
@@ -288,5 +324,47 @@ mod tests {
             .get_resource::<Counts>()
             .map(|counts| &*counts.0);
         assert_eq!(counts, Some([1, 2].as_slice()));
+    }
+
+    #[derive(Resource, Default)]
+    struct Driven(Option<u8>);
+
+    #[test]
+    fn a_click_handed_back_to_real_time_keeps_its_age() {
+        const FRAMES: u8 = 20;
+        let mut app = App::new();
+        app.init_resource::<PointerState>()
+            .init_resource::<Driven>()
+            .add_systems(
+                PreUpdate,
+                |driven: Res<Driven>, state: ResMut<PointerState>, mut clock: Local<ClickClock>| {
+                    age_clicks(Some(state), None, &mut clock, driven.0);
+                },
+            );
+        app.update();
+        let entity = app.world_mut().spawn_empty().id();
+        let age_after = |app: &mut App, frames| {
+            app.insert_resource(Driven(frames));
+            app.update();
+            let now = Instant::now();
+            app.world()
+                .get_resource::<PointerState>()
+                .and_then(|state| state.get(PointerId::Mouse, PointerButton::Primary))
+                .and_then(|button| button.clicking.get(&entity))
+                .map(|(clicked_at, _)| now.saturating_duration_since(*clicked_at))
+        };
+        if let Some(mut state) = app.world_mut().get_resource_mut::<PointerState>() {
+            state
+                .get_mut(PointerId::Mouse, PointerButton::Primary)
+                .clicking
+                .insert(entity, (Instant::now(), 1));
+        }
+
+        let scripted = age_after(&mut app, Some(FRAMES));
+        let real = age_after(&mut app, None);
+
+        let aged = (FRAME_STEP * u32::from(FRAMES)).saturating_sub(CLICK_MARGIN);
+        assert!(scripted.is_some_and(|age| age < aged), "{scripted:?}");
+        assert!(real.is_some_and(|age| age >= aged), "{real:?}");
     }
 }

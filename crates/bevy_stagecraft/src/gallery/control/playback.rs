@@ -20,20 +20,19 @@ use crate::{
     gallery::{
         GalleryReset,
         catalog::Gallery,
-        run::{Drive, Run, RunPhase},
+        run::{Drive, Run, RunPhase, SETTLE_UPDATES},
         state::{GalleryState, PendingStep, ScenarioResult},
     },
     input::SyntheticInput,
-    player::{ScenarioPlayer, ScenarioReport},
+    player::{ScenarioPlayer, ScenarioReport, sync_error_handler},
     scenario::Scenario,
     script::check_scale_factor,
     variant::Variant,
     window_change::set_window,
 };
 
-/// Updates before the script starts, so layout and picking have seen the new
-/// UI. Matches the headless runner.
-const SETTLE_UPDATES: u8 = 2;
+/// A state or message set on a release takes effect only in the next update.
+const RELEASE_UPDATES: u8 = 2;
 
 /// Every change of drive goes through here, so a jump left behind never halts the player.
 pub(super) fn set_drive(world: &mut World, state: &mut GalleryState, to: Drive) {
@@ -65,7 +64,8 @@ fn give_to_script(world: &mut World, state: &mut GalleryState) {
     set_drive(world, state, Drive::Playing);
 }
 
-pub(super) fn release_held(world: &mut World) {
+/// Returns whether anything was held.
+pub(super) fn release_held(world: &mut World) -> bool {
     let buttons: Vec<MouseButton> = world
         .get_resource::<ButtonInput<MouseButton>>()
         .map_or_default(|input| input.get_pressed().copied().collect());
@@ -78,6 +78,7 @@ pub(super) fn release_held(world: &mut World) {
             .map(|touch| (touch.id(), touch.position()))
             .collect()
     });
+    let held = !(buttons.is_empty() && keys.is_empty() && fingers.is_empty());
     if let Some(mut input) = world.get_resource_mut::<SyntheticInput>() {
         for (finger, position) in fingers {
             input.touch_cancel(finger, position);
@@ -92,6 +93,7 @@ pub(super) fn release_held(world: &mut World) {
     if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
         player.forget_pressed();
     }
+    held
 }
 
 /// Ends the mouse's presses and drags, so that the release that follows clicks and drops nothing.
@@ -229,32 +231,94 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
         state.status = format!("{name} does not load: {first}");
         return Verdict::Refused;
     }
+    let releasing = if let Run::Active {
+        phase: RunPhase::Releasing(left),
+        ..
+    } = state.run
+    {
+        Some(left)
+    } else {
+        let held = release_held(world);
+        if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
+            player.stop();
+            drop(player.take_trace());
+        }
+        held.then_some(RELEASE_UPDATES)
+    };
+    state.begin_run(index);
+    state.clock_ahead = false;
+    state.status.clear();
+    state.setup = Ok(());
+    let Some(left) = releasing else {
+        set_up(world, state, index, Drive::Playing);
+        return Verdict::Accepted;
+    };
+    // What the app panics with on the release fails the setup.
+    if !chosen_variant(world, state).skips(&entry.scenario) && entry.scenario.disabled().is_none() {
+        hold_panics(world);
+    }
+    world.insert_resource(ScenarioReport {
+        name: entry.scenario.name().into(),
+        ..ScenarioReport::default()
+    });
+    state.run = Run::Active {
+        entry: index,
+        phase: RunPhase::Releasing(left),
+        drive: Drive::Playing,
+    };
+    Verdict::Accepted
+}
+
+/// Where no script starts, nothing else would hand the app its error handler back.
+fn drop_held_panics(world: &mut World) {
+    if let Some(mut player) = world.remove_resource::<ScenarioPlayer>() {
+        if player.holds_panics() {
+            for panic in player.release_panics(world) {
+                warn!("{panic}");
+            }
+        }
+        world.insert_resource(player);
+    }
+    sync_error_handler(world);
+}
+
+fn hold_panics(world: &mut World) {
+    if let Some(mut player) = world.remove_resource::<ScenarioPlayer>() {
+        player.hold_panics(world);
+        world.insert_resource(player);
+    }
+}
+
+/// Resets the app and sets up the entry, which [`select`] has made the selected one.
+pub(super) fn set_up(world: &mut World, state: &mut GalleryState, index: usize, drive: Drive) {
+    let Some(entry) = world
+        .get_resource::<Gallery>()
+        .and_then(|gallery| gallery.get(index))
+        .cloned()
+    else {
+        state.run = Run::None;
+        return;
+    };
     let variant = chosen_variant(world, state);
     let refused = variant.problem(&entry.scenario);
     let scenario = variant.varied(&entry.scenario);
-    release_held(world);
-    if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
-        player.stop();
-        drop(player.take_trace());
-    }
     let reset = reset_app(world);
     if let Some(mut input) = world.get_resource_mut::<SyntheticInput>() {
         input.forget_cursor();
     }
     fit_window(world, state, &scenario);
     let disabled = entry.scenario.disabled();
-    state.begin_run(index);
     if variant.skips(&entry.scenario) || disabled.is_some() {
+        drop_held_panics(world);
         world.insert_resource(ScenarioReport {
             name: scenario.name().into(),
             ..ScenarioReport::default()
         });
         state.run = Run::Skipped {
             entry: index,
-            taken_over: false,
+            taken_over: drive == Drive::TakenOver,
         };
         state.record_result((index, state.variant), ScenarioResult::Skipped);
-        state.setup = Ok(());
         let name = distinct_name(world, index);
         state.status = disabled.map_or_else(
             || format!("Skipped: {name} does not run in this variant"),
@@ -263,12 +327,9 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
         if let Err(error) = reset {
             state.status = format!("Reset failed: {error}");
         }
-        return Verdict::Accepted;
+        return;
     }
-    if let Some(mut player) = world.remove_resource::<ScenarioPlayer>() {
-        player.hold_panics(world);
-        world.insert_resource(player);
-    }
+    hold_panics(world);
     // A half-reset world is not one to set up.
     let mut setup = reset.and_then(|()| {
         refused.map_or_else(
@@ -290,16 +351,14 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
     state.run = Run::Active {
         entry: index,
         phase: RunPhase::Settling(SETTLE_UPDATES),
-        drive: Drive::Playing,
+        drive,
     };
-    state.clock_ahead = false;
-    state.status = match (&setup, view) {
-        (Err(error), _) => format!("Setup failed: {error}"),
-        (Ok(()), Err(error)) => format!("View failed: {error}"),
-        (Ok(()), Ok(())) => String::new(),
-    };
+    match (&setup, view) {
+        (Err(error), _) => state.status = format!("Setup failed: {error}"),
+        (Ok(()), Err(error)) => state.status = format!("View failed: {error}"),
+        (Ok(()), Ok(())) => {}
+    }
     state.setup = setup;
-    Verdict::Accepted
 }
 
 pub(super) fn select_variant(

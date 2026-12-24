@@ -20,6 +20,11 @@ use crate::{
 };
 
 pub(super) fn record(world: &mut World, state: &mut GalleryState) -> Verdict {
+    // The setup still to come would reset the app in the middle of the recording.
+    if state.run.is_releasing() {
+        "Cannot record before the scenario is set up".clone_into(&mut state.status);
+        return Verdict::Refused;
+    }
     if let Err(error) = session::start(world, RECORDING_NAME) {
         state.status = format!("Cannot record: {error}");
         return Verdict::Refused;
@@ -43,7 +48,6 @@ fn let_go(world: &mut World) {
     release_held(world);
 }
 
-/// Empties the world even where the reset closure panics.
 fn clear(world: &mut World, state: &mut GalleryState) -> Result<(), String> {
     let_go(world);
     if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
@@ -60,7 +64,7 @@ fn clear(world: &mut World, state: &mut GalleryState) -> Result<(), String> {
     reset
 }
 
-/// Accepted once the world is emptied, whether or not the recording starts.
+/// Accepted even where the reset or the recording fails: the old run is dropped by then.
 pub(super) fn new_empty(world: &mut World, state: &mut GalleryState) -> Verdict {
     match clear(world, state) {
         Ok(()) => {

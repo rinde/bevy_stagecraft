@@ -102,11 +102,10 @@ steps: [
 Click counts and press times follow the script, not the machine, in all three runners. At
 Bevy's 500 ms `multi_click_interval`, a press up to 30 frames after the last
 click makes a double click, and `PointerClick::duration` counts 1/60 s per
-frame, less about 8 ms. A gap of exactly 30 frames can still come out as two
-clicks if a busy machine stalls for more than those 8 ms, so leave a frame or
-more to spare in a scenario that depends on it. In the gallery a paused script
-ages nothing, and while you have taken over, while recording and between runs
-they follow real time. How is in [determinism.md](../determinism.md#click-times).
+frame, less about 8 ms plus any stall of a busy machine before picking reads its
+clock. In the gallery a paused script ages nothing, and while you have taken
+over, while recording and between runs they follow real time. How is in
+[determinism.md](../determinism.md#click-times).
 
 ## Held input between runs
 
@@ -122,6 +121,12 @@ app does on a release (a state change it sets there, too) comes before it. After
 `stop` or `start`, the release happens at the player's next update, before the
 new run's first one. `start` comes after your own setup, so to keep the release
 out of it, call `stop`, update the app twice, then set up and `start`.
+
+In the [gallery](gallery.md), where a selection (a restart or a loop's replay
+too) finds a key, button or finger held, it is released and the reset and setup
+run two updates later, so what the app does on the release, a state change it
+sets there included, happens first. Until then the Scenario tab says "starting"
+and **Record** is refused. A panic on the release fails the setup.
 
 ## Several pointer moves in one frame
 

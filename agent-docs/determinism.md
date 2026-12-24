@@ -18,12 +18,14 @@ age to whole frames, so that jitter does not add up from update to update.
 While the gallery leaves the app its own clock, the stamps follow real time.
 
 Real time that passes between that system and `pointer_events` reading the clock
-still counts, so the system runs right before it and takes `CLICK_MARGIN`
-(8 ms) off each age. A gap of exactly the interval (30 frames at Bevy's 500 ms)
-is a double click as long as that stall stays under the margin; a longer stall,
-on a very busy machine, splits it, and no margin covers every stall.
-`tests/click_times.rs` plays at full speed and with a pause in each update, and
-`tests/gallery/clock.rs` does the same in the gallery.
+counts too, however busy the machine is. So a click that is within the interval
+by its script age is stamped with the present, and the system keeps its age: it
+takes a stall as long as the whole interval to split a double click. An older
+click is stamped by its age, which a stall only makes older. A press has no
+such slack, so the system runs right before `pointer_events` and takes
+`CLICK_MARGIN` (8 ms) off each age, which `PointerClick::duration` gets back as
+far as the stall goes. `tests/click_times.rs` plays at full speed and with a
+pause in each update, and `tests/gallery/clock.rs` does the same in the gallery.
 
 ## Waiting for a picture
 

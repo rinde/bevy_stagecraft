@@ -200,7 +200,7 @@ pub enum GalleryAction {
 #[non_exhaustive]
 pub enum GalleryPhase {
     Idle,
-    /// Updates of layout and picking left before the script starts.
+    /// Updates left before the script starts.
     Settling(u8),
     Running,
     /// Sixtieths of a second left, when looping, before it starts again.
@@ -804,7 +804,8 @@ impl GalleryState {
 
     #[must_use]
     pub const fn can_save_as_setup(&self) -> bool {
-        !self.is_script_playing()
+        // While releasing, the world is still the one before the selected scenario's setup.
+        !self.is_script_playing() && !self.run.is_releasing()
     }
 
     #[must_use]

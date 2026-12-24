@@ -27,6 +27,7 @@ A panic directly inside a setup or view, whether a closure, an `AppSetup` or an
 gallery, the app's own `Startup` systems run before any scenario is picked, so a
 panic there still ends the gallery; for one between runs there, see
 [the gallery guide](gallery.md#a-panic-between-runs).
+
 The crate calls more of the app's code, and a panic directly inside it is caught too:
 
 | Code | What a panic in it does |
