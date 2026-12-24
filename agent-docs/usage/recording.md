@@ -11,6 +11,10 @@ a finger went down and where it lifted or was canceled. Everything is UI with
 `Pickable::IGNORE`, so it never takes a picking hit. Only the gallery and the
 recorder add it; headless tests do not.
 
+The marks follow the pointer under a `UiScale` or a camera viewport too. Their
+sizes scale with `UiScale`, and they show only inside the overlay camera's
+viewport.
+
 Replace the `OverlayTheme` resource to change colors, sizes, font and marks.
 The default marks are the words `PASS` and `FAIL`, because the bundled font has
 no `\u{2714}` or `\u{2718}` (they render as empty boxes); set a font that has

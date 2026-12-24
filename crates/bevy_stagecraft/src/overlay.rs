@@ -17,12 +17,13 @@ use bevy::{
         query::With,
         resource::Resource,
         schedule::{IntoScheduleConfigs, SystemSet},
-        system::{Commands, Query, Res, ResMut},
+        system::{Commands, Query, Res, ResMut, SystemParam},
     },
     image::Image,
     math::Vec2,
     ui::{
-        BorderRadius, DefaultUiCamera, Node, PositionType, UiRect, UiTargetCamera, px, widget::Text,
+        BorderRadius, DefaultUiCamera, Node, PositionType, UiRect, UiScale, UiTargetCamera, px,
+        widget::Text,
     },
 };
 
@@ -60,7 +61,10 @@ use self::{
     },
     touch::{animate_touch_marks, show_fingers},
 };
-use crate::{player::ScenarioReport, session::CheckpointTaken, wording::TargetDescriptions};
+use crate::{
+    player::ScenarioReport, session::CheckpointTaken, targets::PointerSpace,
+    wording::TargetDescriptions,
+};
 
 pub const OVERLAY_Z_INDEX: i32 = i32::MAX - 16;
 
@@ -124,6 +128,21 @@ fn round_marker(size: f32, border: f32) -> Node {
         border: UiRect::all(px(border)),
         border_radius: BorderRadius::MAX,
         ..Node::default()
+    }
+}
+
+#[derive(SystemParam)]
+struct OverlaySpace<'w, 's> {
+    aim: Res<'w, OverlayAim>,
+    cameras: Query<'w, 's, &'static Camera>,
+    ui_scale: Res<'w, UiScale>,
+}
+
+impl OverlaySpace<'_, '_> {
+    /// Where an overlay node goes to be drawn at a pointer position.
+    fn at(&self, pointer: Vec2) -> Vec2 {
+        let camera = self.aim.0.and_then(|camera| self.cameras.get(camera).ok());
+        PointerSpace::with_fallback_scale(camera, 1.0).to_val(pointer, self.ui_scale.0)
     }
 }
 

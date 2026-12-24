@@ -390,11 +390,15 @@ pub(crate) struct PointerSpace {
 
 impl PointerSpace {
     pub(crate) fn new(camera: Option<&Camera>, node: &ComputedNode) -> Self {
+        // `inverse_scale_factor` includes `UiScale`, which pointer positions do not.
+        Self::with_fallback_scale(camera, node.inverse_scale_factor.recip())
+    }
+
+    pub(crate) fn with_fallback_scale(camera: Option<&Camera>, scale: f32) -> Self {
         Self {
-            // `inverse_scale_factor` includes `UiScale`, which pointer positions do not.
             scale: camera
                 .and_then(Camera::target_scaling_factor)
-                .unwrap_or_else(|| node.inverse_scale_factor.recip()),
+                .unwrap_or(scale),
             viewport: camera
                 .and_then(Camera::physical_viewport_rect)
                 .map(|rect| rect.as_rect()),
@@ -421,6 +425,11 @@ impl PointerSpace {
 
     pub(crate) fn to_layout(self, window: Vec2) -> Vec2 {
         window * self.scale - self.origin()
+    }
+
+    /// The `Val::Px` of a root node that draws at `window`.
+    pub(crate) fn to_val(self, window: Vec2, ui_scale: f32) -> Vec2 {
+        self.to_layout(window) / (self.scale * ui_scale)
     }
 
     pub(crate) fn window_size(self, layout: Vec2) -> Vec2 {
