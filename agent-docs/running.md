@@ -16,7 +16,7 @@
 | `just deny`        | Licenses, advisories, bans                      | `cargo deny check`                                                                |
 | `just test-gpu`    | Tests needing a GPU, on the backend wgpu picks (needs a display) | `cargo test --workspace --exclude app_features --features record gpu -- --include-ignored` |
 | `just test-gpu-headless` | The same on a software GPU (lavapipe), forcing Vulkan | `WGPU_BACKEND=vulkan cargo test --workspace --exclude app_features --features record gpu -- --include-ignored` |
-| `just gallery-test` | Play every gallery scenario in a window; non-zero on failure (needs a display, not in `ci`) | `cargo run --example gallery --features gallery -- --run-all` |
+| `just gallery-test` | Play every gallery scenario in a window; non-zero on failure (needs a display, not in `ci`) | `cargo run -p bevy_stagecraft --example gallery --features gallery -- --run-all` |
 | `just gallery-test-headless` | The same on a virtual display and lavapipe (not in `ci`) | `WGPU_BACKEND=vulkan xvfb-run -a -s "-screen 0 1700x1000x24" just gallery-test` |
 | `just docs`        | Docs size budgets and links (part of `test`)    | `cargo test -p bevy_stagecraft --test docs`                                       |
 | `just ci`          | Everything CI runs                              | all of the above except `test-gpu`, `test-gpu-headless` and the two `gallery-test` recipes |

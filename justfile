@@ -71,7 +71,7 @@ test-gpu-headless:
 # Play every gallery scenario in a real window; exits non-zero if any failed.
 # Needs a display.
 gallery-test:
-    cargo run --quiet --example gallery --features gallery -- --run-all
+    cargo run --quiet -p bevy_stagecraft --example gallery --features gallery -- --run-all
 
 # The same on a virtual display and a software GPU (lavapipe), as CI does.
 gallery-test-headless:
