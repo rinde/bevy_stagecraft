@@ -25,7 +25,7 @@ use bevy::{
         query::{Added, With},
         resource::Resource,
         schedule::{IntoScheduleConfigs, SystemSet},
-        system::{Commands, ParamSet, Query, Res, ResMut},
+        system::{Commands, IntoSystem, ParamSet, Query, Res, ResMut},
         world::World,
     },
     image::{Image, ImagePlugin},
@@ -219,16 +219,6 @@ impl Plugin for RecorderSupport {
                     .after(ScenarioSystems::Play)
                     .before(SyntheticInputSystems::Drain),
             )
-            // Again for a change the app made itself, which this frame's picture must show.
-            .add_systems(
-                PostUpdate,
-                follow_window
-                    .before(RecorderSystems::Retarget)
-                    .before(CameraUpdateSystems)
-                    .before(UiSystems::Prepare)
-                    .before(UiSystems::Propagate)
-                    .before(UiSystems::Layout),
-            )
             .add_systems(
                 PostUpdate,
                 // Name every set that reads a camera's target: Bevy chains them only weakly.
@@ -237,7 +227,10 @@ impl Plugin for RecorderSupport {
             )
             .add_systems(
                 PostUpdate,
-                retarget_cameras
+                // Follows again, so this frame's picture shows a change the app made itself. Piped:
+                // one more system here reorders Bevy's own, which changes pixels.
+                follow_window
+                    .pipe(retarget_cameras)
                     .in_set(RecorderSystems::Retarget)
                     .before(CameraUpdateSystems)
                     .before(UiSystems::Prepare)
