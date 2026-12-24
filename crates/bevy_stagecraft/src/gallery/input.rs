@@ -445,7 +445,11 @@ pub(super) fn ignore_app_exit(
         return;
     }
     exits.clear();
-    info!("ignored the app's `AppExit::Success` while a script plays");
+    if state.is_running_all() {
+        info!("ignored the app's `AppExit::Success` during a run-all");
+    } else {
+        info!("ignored the app's `AppExit::Success`, as the gallery does until Take over");
+    }
 }
 
 pub(super) fn exit_with_either_window(
