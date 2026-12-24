@@ -8,6 +8,7 @@
 
 mod app_types;
 mod common;
+mod responsive;
 
 use std::fs;
 
@@ -19,11 +20,12 @@ use bevy::{
 };
 use bevy_stagecraft::{
     CaptureMeta, Captures, Check, Frame, RecordError, Recorder, RecorderPlugins, RecordingOutcome,
-    Scenario, ScenarioError, ScenarioReport, Step, Target, Variant,
+    Scenario, ScenarioError, ScenarioReport, ScreenshotResult, Step, Target, Variant,
     overlay::{OverlayTheme, PickHighlight},
     recorder::request_capture,
 };
 use common::{Activations, SHUFFLE_SEEDS, dir, near, shuffle, shuffled_schedules, spawn_ui, srgb8};
+use responsive::{Clicked, add_responsive_app, spawn_toolbar};
 use serde_json::Value;
 
 fn click_pause(name: &str, broken: bool) -> Scenario {
@@ -53,22 +55,6 @@ fn wait_for_pictures(app: &mut App) {
         app.update();
     }
     panic!("the picture never came back from the GPU");
-}
-
-#[test]
-fn a_scenario_that_resizes_or_rescales_the_window_is_refused() {
-    let checked = Recorder::new(|_| {})
-        .scenario(Scenario::new("resize").steps([Step::resize(400, 600)]))
-        .scenario(Scenario::new("rescale").steps([Step::group("display", [Step::rescale(2.0)])]))
-        .check()
-        .expect("nothing is written");
-
-    for scenario in &checked.scenarios {
-        let failures = scenario.failures().join("\n");
-        assert!(scenario.failed(), "{failures}");
-        assert!(failures.contains("`Resize` or `Rescale`"), "{failures}");
-    }
-    assert_eq!(checked.scenarios.len(), 2);
 }
 
 #[test]
@@ -874,4 +860,108 @@ fn an_index_that_cannot_be_written_is_an_io_error_naming_it() {
         matches!(&error, RecordError::Io(path, _) if *path == index),
         "{error:?}"
     );
+}
+
+/// Two resizes and a rescale, with a screenshot check after each. The last click follows the
+/// rescale with no move, so the pointer has to have followed the window.
+fn resizing(base: &std::path::Path) -> Scenario {
+    let wide = Vec2::new(300.0, 50.0);
+    let narrow = Vec2::new(100.0, 150.0);
+    Scenario::new("resizing")
+        .with_base_dir(base)
+        .window_size(800, 600)
+        .setup(|world| {
+            world.spawn(Camera2d);
+            spawn_toolbar(world);
+        })
+        .steps([
+            Step::move_to(Target::screen(wide)),
+            Step::click(),
+            Step::check(Check::screenshot("wide")),
+            Step::resize(400, 600),
+            Step::move_to(Target::screen(narrow)),
+            Step::click(),
+            Step::check(Check::screenshot("narrow")),
+            Step::rescale(2.0),
+            Step::click(),
+            Step::check(Check::screenshot("sharp")),
+            Step::resize(600, 300),
+            Step::check(Check::screenshot("short")),
+            Step::check(Check::resource::<Clicks>(".0").eq(3_u32)),
+        ])
+}
+
+#[derive(Resource, Reflect, Default)]
+#[reflect(Resource)]
+struct Clicks(u32);
+
+fn count_clicks(clicked: Res<Clicked>, mut clicks: ResMut<Clicks>) {
+    clicks.0 = u32::try_from(clicked.0.len()).expect("few clicks");
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_scenario_that_resizes_is_recorded_with_each_picture_at_the_size_of_the_window() {
+    let base = dir("recorder-resize-baselines");
+    let output = dir("recorder-resize");
+    let recorder = Recorder::new(|app| {
+        add_responsive_app(app);
+        app.init_resource::<Clicks>()
+            .register_type::<Clicks>()
+            .add_systems(PostUpdate, count_clicks);
+    })
+    .scenario(resizing(&base));
+
+    let first = recorder.record(&output).expect("recording works");
+    let second = recorder.record(&output).expect("recording works");
+
+    // The first run fails only for want of the baselines it writes.
+    let scenario = &second.scenarios[0];
+    assert!(scenario.passed(), "{:?}", scenario.failures());
+    let results = |recording: &bevy_stagecraft::Recording| -> Vec<_> {
+        let report = recording.scenarios[0].report().expect("played");
+        report
+            .screenshots
+            .iter()
+            .map(|record| (record.name.clone(), record.result.clone()))
+            .collect()
+    };
+    let named = |result: &ScreenshotResult| {
+        ["wide", "narrow", "sharp", "short"].map(|name| (name.to_owned(), result.clone()))
+    };
+    assert_eq!(results(&first), named(&ScreenshotResult::Created));
+    assert_eq!(results(&second), named(&ScreenshotResult::Matched));
+    let sizes = [(800, 600), (400, 600), (800, 1200), (1200, 600)];
+    for (name, size) in ["wide", "narrow", "sharp", "short"].into_iter().zip(sizes) {
+        let baseline = base.join("resizing").join(format!("{name}.png"));
+        assert_eq!(png_size(&baseline), size, "{name}");
+    }
+
+    let folder = output.join("resizing");
+    let report = second.scenarios[0].report().expect("played");
+    let frame_of = |step: usize| report.steps[step].frame;
+    // The frame of each step, its picture's size and scale, and where the first row ends in
+    // logical pixels: elsewhere if the frame is stretched or laid out for the old size.
+    for (step, size, scale, edge) in [
+        (1, sizes[0], 1, 400),
+        (3, sizes[1], 1, 200),
+        (7, sizes[2], 2, 200),
+        (10, sizes[3], 2, 400),
+    ] {
+        let path = folder.join(format!("frame-{:05}.png", frame_of(step)));
+        assert_eq!(png_size(&path), size, "after step {step}");
+        let png = fs::read(&path).expect("a picture");
+        let picture = image::load_from_memory(&png).expect("a PNG").into_rgba8();
+        let white = |x: u32| picture.get_pixel(x * scale, 20 * scale).0[0] > 240;
+        assert!(
+            white(edge - 5) && !white(edge + 5),
+            "the layout after step {step}"
+        );
+    }
+    // The largest width and height, which no one picture has, at the thumbnail's and GIF's width.
+    let strip = png_size(&folder.join("filmstrip.png"));
+    assert_eq!(strip.0, 4 * (320 + 6) + 6);
+    let gif = fs::read(folder.join("scenario.gif")).expect("a GIF");
+    let screen = |at: usize| u16::from_le_bytes([gif[at], gif[at + 1]]);
+    assert_eq!((screen(6), screen(8)), (640, 640));
 }
