@@ -336,6 +336,79 @@ fn releasing_a_button_after_forgetting_the_cursor_cancels_the_press() {
     assert_eq!(app.world().resource::<Activations>().0, 0);
 }
 
+#[derive(Resource, Default)]
+struct Releases(u32);
+
+#[test]
+fn a_release_queued_right_after_forgetting_the_cursor_cancels_the_press() {
+    let mut app = ui_app();
+    app.init_resource::<Cancels>().init_resource::<Releases>();
+    let pressed = button(&mut app);
+    app.world_mut()
+        .entity_mut(pressed)
+        .observe(|_: On<PointerCancel>, mut cancels: ResMut<Cancels>| cancels.0 += 1)
+        .observe(|_: On<PointerRelease>, mut releases: ResMut<Releases>| releases.0 += 1);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.forget_cursor();
+    input.release_button(MouseButton::Left);
+    settle(&mut app);
+    assert!(app.world().get::<Pressed>(pressed).is_none());
+    assert_eq!(app.world().resource::<Cancels>().0, 1);
+    assert_eq!(app.world().resource::<Releases>().0, 0);
+    assert_eq!(app.world().resource::<Activations>().0, 0);
+    assert!(app.world().resource::<SyntheticInput>().is_empty());
+}
+
+#[test]
+fn a_release_queued_after_a_move_that_was_forgotten_clicks_nothing() {
+    let mut app = ui_app();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(SCROLL_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.move_cursor(BUTTON_CENTER);
+    input.forget_cursor();
+    input.release_button(MouseButton::Left);
+    app.init_resource::<Releases>()
+        .world_mut()
+        .add_observer(|_: On<PointerRelease>, mut releases: ResMut<Releases>| releases.0 += 1);
+    settle(&mut app);
+    assert_eq!(app.world().resource::<Releases>().0, 0);
+    assert!(app.world().resource::<SyntheticInput>().is_empty());
+}
+
+#[test]
+fn a_release_queued_after_a_move_back_clicks_in_the_same_update() {
+    let mut app = ui_app();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.forget_cursor();
+    input.move_cursor(BUTTON_CENTER);
+    input.release_button(MouseButton::Left);
+    app.update();
+    assert_eq!(app.world().resource::<Activations>().0, 1);
+}
+
 #[test]
 fn moving_back_after_forgetting_the_cursor_still_clicks_on_release() {
     let mut app = ui_app();
