@@ -82,6 +82,20 @@ pub enum GallerySystems {
     Input,
     Requests,
     Drive,
+    /// Spawns the Scenarios window, its camera and its pointer, in `Startup`.
+    Setup,
+    /// Puts the script's cursor on the primary window, in `PreUpdate`.
+    AssertCursor,
+    /// Puts the real cursor back on the primary window, in `PostUpdate`.
+    RestoreCursor,
+    /// Reads changed scenario files again, in `Update`.
+    Reload,
+    /// Updates the Scenarios window, in `Update`.
+    Ui,
+    /// Takes keys and requests and sets the clock, in `First` before `TimeSystems`.
+    Clock,
+    /// Handles closed windows and the app's `AppExit`, in `Update` and `Last`.
+    Exit,
 }
 
 /// Plays a catalog of scenarios in a second window, in a loop.
@@ -267,7 +281,10 @@ impl Plugin for GalleryPlugin {
                 SessionSystems::Checkpoint.after(GallerySystems::Input),
             ),
         )
-        .add_systems(Startup, (ui::spawn_window, input::spawn_scenarios_pointer))
+        .add_systems(
+            Startup,
+            (ui::spawn_window, input::spawn_scenarios_pointer).in_set(GallerySystems::Setup),
+        )
         .add_systems(
             PreUpdate,
             (
@@ -281,28 +298,20 @@ impl Plugin for GalleryPlugin {
                     .in_set(GallerySystems::Input),
                 pick::update.in_set(GallerySystems::Requests),
                 control::drive.in_set(GallerySystems::Drive),
-                input::assert_script_cursor.after(SyntheticInputSystems::Drain),
+                input::assert_script_cursor
+                    .in_set(GallerySystems::AssertCursor)
+                    .after(SyntheticInputSystems::Drain),
                 input::save_focus_ring
                     .after(PickingSystems::PostInput)
                     .before(pointer_events),
             ),
         )
         .add_systems(
-            Update,
-            (
-                watch::reload_changed_files,
-                ui::rebuild_catalog.after(watch::reload_changed_files),
-                ui::place_scenarios_window,
-                (ui::scroll_catalog, ui::follow_steps, ui::reveal_selected).chain(),
-                ui::split_panels,
-                ui::style_controls,
-                ui::filter_entries,
-                ui::update_labels,
-                ui::update_details,
-            ),
+            PostUpdate,
+            input::restore_real_cursor.in_set(GallerySystems::RestoreCursor),
         )
-        .add_systems(PostUpdate, input::restore_real_cursor)
         .add_systems(Last, control::keep_trace.after(ScenarioSystems::Trace));
+        add_update_systems(app);
         add_clock_systems(app);
         add_end_systems(app);
     }
@@ -311,6 +320,26 @@ impl Plugin for GalleryPlugin {
         self.gallery.log_first_scan_errors();
         self.gallery.log_refusal();
     }
+}
+
+fn add_update_systems(app: &mut App) {
+    app.add_systems(
+        Update,
+        (
+            watch::reload_changed_files.in_set(GallerySystems::Reload),
+            (
+                ui::rebuild_catalog.after(watch::reload_changed_files),
+                ui::place_scenarios_window,
+                (ui::scroll_catalog, ui::follow_steps, ui::reveal_selected).chain(),
+                ui::split_panels,
+                ui::style_controls,
+                ui::filter_entries,
+                ui::update_labels,
+                ui::update_details,
+            )
+                .in_set(GallerySystems::Ui),
+        ),
+    );
 }
 
 /// What the clock follows must be settled before it moves.
@@ -324,27 +353,32 @@ fn add_clock_systems(app: &mut App) {
             clock::follow_script,
         )
             .chain()
+            .in_set(GallerySystems::Clock)
             .after(MessageUpdateSystems)
             .before(TimeSystems),
     );
 }
 
 fn add_window_exit_systems(app: &mut App) {
-    app.add_systems(Update, input::exit_with_either_window)
-        .add_systems(
-            Last,
-            (
-                // Bevy can close a window and exit with success in one `Last`, before `Update` sees it.
-                input::exit_with_either_window
-                    .run_if(|state: Res<GalleryState>| state.is_running_all()),
-                input::ignore_app_exit,
-            )
-                .chain()
-                .after(close_when_requested)
-                .after(ExitSystems)
-                // Winit drops every window there on an exit.
-                .before(OnAppExitSystems),
-        );
+    app.add_systems(
+        Update,
+        input::exit_with_either_window.in_set(GallerySystems::Exit),
+    )
+    .add_systems(
+        Last,
+        (
+            // Bevy can close a window and exit with success in one `Last`, before `Update` sees it.
+            input::exit_with_either_window
+                .run_if(|state: Res<GalleryState>| state.is_running_all()),
+            input::ignore_app_exit,
+        )
+            .chain()
+            .in_set(GallerySystems::Exit)
+            .after(close_when_requested)
+            .after(ExitSystems)
+            // Winit drops every window there on an exit.
+            .before(OnAppExitSystems),
+    );
     // An app system in `Last` may write `AppExit` after the systems above have run.
     app.init_schedule(AfterLast)
         .add_systems(AfterLast, control::cut_run_short);

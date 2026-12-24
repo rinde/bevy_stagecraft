@@ -36,6 +36,8 @@ pub mod scenario;
 mod scene_file;
 pub mod script;
 pub mod session;
+#[cfg(test)]
+mod system_sets;
 pub mod targets;
 #[cfg(test)]
 mod test_dir;
@@ -75,7 +77,9 @@ pub use gallery::{
     GalleryState, GallerySystems, GalleryTab, NoisePreset, RECORDING_WINDOW_SIZE, ScenarioOutcome,
     ScenarioResult, ScenariosCamera, ScenariosWindow, Speed, Suggestions, TraceWorld,
 };
-pub use headless::{DEFAULT_SCALE_FACTOR, DEFAULT_WINDOW_SIZE, FRAME_STEP, HeadlessPlugins};
+pub use headless::{
+    ClickTimingSystems, DEFAULT_SCALE_FACTOR, DEFAULT_WINDOW_SIZE, FRAME_STEP, HeadlessPlugins,
+};
 pub use input::{
     Keystroke, SyntheticEvent, SyntheticInput, SyntheticInputPlugin, SyntheticInputSystems,
     keystroke,

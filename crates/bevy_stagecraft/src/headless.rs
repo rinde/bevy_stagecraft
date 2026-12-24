@@ -4,7 +4,7 @@ use bevy::{
     app::{PluginGroup, PluginGroupBuilder},
     asset::AssetPlugin,
     camera::CameraPlugin,
-    ecs::system::ScheduleSystem,
+    ecs::{schedule::SystemSet, system::ScheduleSystem},
     gizmos::GizmoPlugin,
     image::{ImagePlugin, TextureAtlasPlugin},
     input::InputPlugin,
@@ -161,6 +161,10 @@ impl Plugin for FixedTimePlugin {
     }
 }
 
+/// Where presses and clicks are timed in script frames, in `PreUpdate` before `pointer_events`.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ClickTimingSystems;
+
 /// As late as possible: a stall before `pointer_events` counts as time held.
 pub(crate) fn add_click_timing<M>(
     app: &mut App,
@@ -169,6 +173,7 @@ pub(crate) fn add_click_timing<M>(
     app.add_systems(
         PreUpdate,
         system
+            .in_set(ClickTimingSystems)
             .after(PickingSystems::Backend)
             .after(update_is_hovered)
             .after(update_is_directly_hovered)
