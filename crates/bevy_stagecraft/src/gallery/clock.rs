@@ -13,7 +13,7 @@ use bevy::{
 use super::state::{GalleryState, Speed};
 use crate::{
     headless::{ClickClock, FRAME_STEP, age_clicks},
-    overlay::EffectFrames,
+    overlay::{EffectFrames, Pace, PacedUpdate},
     player::ScenarioPlayer,
 };
 
@@ -21,53 +21,11 @@ use crate::{
 #[derive(Resource, Debug, Default, Clone, Copy)]
 pub(super) struct DrivenFrames(Option<u8>);
 
-/// Stands in for the wall clock in the gallery's pacing, so that a test can say how long an update
-/// takes.
-#[doc(hidden)]
-#[derive(Resource, Debug, Clone, Copy)]
-pub struct PacedUpdate(pub Duration);
-
-/// Bounds what one stalled update takes off a pause or an effect.
-const MOST_REAL_FRAMES: u8 = 6;
-
-/// Real time not yet turned into frames of 1/60 s.
-#[derive(Debug, Default, Clone, Copy)]
-pub(super) struct Pace {
-    /// Real time times quarters of the speed, so that 1/4x loses no nanosecond.
-    owed: Duration,
-    due: u8,
-}
-
 impl Pace {
     #[must_use]
     pub(super) fn after(self, update: Duration, speed: Speed, sure: u8) -> Self {
         let most = speed.frames_per_update().min(sure);
         self.taking(update, speed.quarters(), most)
-    }
-
-    /// Real time itself, whatever the speed and the script.
-    #[must_use]
-    pub(super) fn in_real_time(self, update: Duration) -> Self {
-        self.taking(update, Speed::Normal.quarters(), MOST_REAL_FRAMES)
-    }
-
-    fn taking(self, update: Duration, quarters: u32, most: u8) -> Self {
-        let frame = FRAME_STEP.saturating_mul(4);
-        let mut owed = self.owed.saturating_add(update.saturating_mul(quarters));
-        let mut due = 0;
-        while due < most && owed >= frame {
-            owed = owed.saturating_sub(frame);
-            due += 1;
-        }
-        // Drop what is too much to catch up on, keeping half a frame against jitter.
-        if owed >= frame {
-            owed = frame / 2;
-        }
-        Self { owed, due }
-    }
-
-    pub(super) const fn due(self) -> u8 {
-        self.due
     }
 }
 
@@ -141,8 +99,8 @@ mod tests {
         time::{Real, Time},
     };
 
-    use super::{Pace, Speed, set_last_update};
-    use crate::headless::FRAME_STEP;
+    use super::{Speed, set_last_update};
+    use crate::{headless::FRAME_STEP, overlay::Pace};
 
     fn frames(mut pace: Pace, speed: Speed, updates: &[Duration]) -> (Pace, u32) {
         let mut frames = 0;

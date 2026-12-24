@@ -1,10 +1,13 @@
 //! Screen-space UI with [`Pickable::IGNORE`](bevy::picking::Pickable::IGNORE), so it never takes a picking hit.
 
 mod caption;
+mod pace;
 mod pick;
 mod pointer;
 mod theme;
 mod touch;
+
+use core::time::Duration;
 
 use bevy::{
     app::{App, Plugin, Update},
@@ -16,7 +19,10 @@ use bevy::{
         entity::Entity,
         query::With,
         resource::Resource,
-        schedule::{IntoScheduleConfigs, SystemSet},
+        schedule::{
+            IntoScheduleConfigs, SystemSet,
+            common_conditions::{not, resource_exists},
+        },
         system::{Commands, Query, Res, ResMut, SystemParam},
     },
     image::Image,
@@ -55,6 +61,7 @@ use self::{
         CheckpointNotice, show_checkpoint, spawn_caption_strip, spawn_checkpoint_flash,
         update_caption,
     },
+    pace::follow_a_person,
     pick::{show_pick_outlines, spawn_pick_outlines},
     pointer::{
         TrailHistory, animate_rings, move_cursor, spawn_pointer_marks, spawn_rings, update_trail,
@@ -62,7 +69,10 @@ use self::{
     touch::{animate_touch_marks, show_fingers},
 };
 use crate::{
-    player::ScenarioReport, session::CheckpointTaken, targets::PointerSpace,
+    headless::{ExternallyDriven, FRAME_STEP, ScriptFrameUpdates},
+    player::ScenarioReport,
+    session::{CheckpointTaken, SessionConfig},
+    targets::PointerSpace,
     wording::TargetDescriptions,
 };
 
@@ -79,7 +89,8 @@ pub enum OverlaySystems {
 pub struct OverlayCamera(pub Option<Entity>);
 
 /// The frames of 1/60 s by which this update ages the effects. The default is for a runner
-/// whose updates are script frames.
+/// whose updates are script frames. The gallery sets it, and `pace` does where a person drives
+/// the app.
 #[derive(Resource, Debug, Clone, Copy)]
 pub(crate) struct EffectFrames {
     /// Ages what shows the script's input.
@@ -97,6 +108,50 @@ impl Default for EffectFrames {
             notice: 1,
             between: None,
         }
+    }
+}
+
+/// Stands in for the wall clock in the pacing, so that a test can say how long an update takes.
+#[doc(hidden)]
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct PacedUpdate(pub Duration);
+
+/// Bounds what one stalled update takes off a pause or an effect.
+const MOST_REAL_FRAMES: u8 = 6;
+
+/// Real time not yet turned into frames of 1/60 s.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Pace {
+    /// Real time times quarters of the speed, so that 1/4x loses no nanosecond.
+    owed: Duration,
+    due: u8,
+}
+
+impl Pace {
+    /// Real time itself, whatever the speed and the script.
+    #[must_use]
+    pub(crate) fn in_real_time(self, update: Duration) -> Self {
+        self.taking(update, 4, MOST_REAL_FRAMES)
+    }
+
+    /// `quarters` is the speed in quarters of real time.
+    pub(crate) fn taking(self, update: Duration, quarters: u32, most: u8) -> Self {
+        let frame = FRAME_STEP.saturating_mul(4);
+        let mut owed = self.owed.saturating_add(update.saturating_mul(quarters));
+        let mut due = 0;
+        while due < most && owed >= frame {
+            owed = owed.saturating_sub(frame);
+            due += 1;
+        }
+        // Drop what is too much to catch up on, keeping half a frame against jitter.
+        if owed >= frame {
+            owed = frame / 2;
+        }
+        Self { owed, due }
+    }
+
+    pub(crate) const fn due(self) -> u8 {
+        self.due
     }
 }
 
@@ -139,6 +194,14 @@ impl Plugin for CursorOverlayPlugin {
                 )
                     .chain()
                     .in_set(OverlaySystems::Update),
+            )
+            .add_systems(
+                Update,
+                follow_a_person
+                    .run_if(resource_exists::<SessionConfig>)
+                    .run_if(not(resource_exists::<ScriptFrameUpdates>))
+                    .run_if(not(resource_exists::<ExternallyDriven>))
+                    .before(OverlaySystems::Update),
             );
     }
 }

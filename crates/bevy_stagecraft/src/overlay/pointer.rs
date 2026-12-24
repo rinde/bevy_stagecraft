@@ -293,13 +293,15 @@ pub(super) fn update_trail(
     mut dots: Query<(&OverlayTrailDot, &mut Node, &mut BackgroundColor)>,
     mut last: Local<Option<Vec2>>,
 ) {
-    let position = pointer_position(&windows);
-    let mut left = frames.pointer;
-    if let Some(between) = frames.between {
-        sample_trail(&mut history, &mut last, Some(between), 1);
-        left = left.saturating_sub(1);
+    // An update that plays no frame adds no dot, or the trail is shorter at a higher rate.
+    if frames.pointer > 0 {
+        let mut left = frames.pointer;
+        if let Some(between) = frames.between {
+            sample_trail(&mut history, &mut last, Some(between), 1);
+            left = left.saturating_sub(1);
+        }
+        sample_trail(&mut history, &mut last, pointer_position(&windows), left);
     }
-    sample_trail(&mut history, &mut last, position, left);
     for (dot, mut node, mut color) in &mut dots {
         // Index 0 is where the arrow is now, so the dots start behind it.
         let Some(at) = history.0.get(usize::from(dot.0) + 1) else {
