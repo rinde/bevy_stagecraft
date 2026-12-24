@@ -141,7 +141,7 @@ pub(super) fn show_fingers(
     }
 }
 
-/// Counts frames, not seconds, so every runner draws the same thing.
+/// Counts [`EffectFrames`], never a clock: runners whose updates are script frames must agree.
 pub(super) fn animate_touch_marks(
     mut commands: Commands,
     frames: Res<EffectFrames>,

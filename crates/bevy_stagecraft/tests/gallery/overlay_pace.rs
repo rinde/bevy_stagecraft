@@ -3,8 +3,8 @@ use core::time::Duration;
 use crate::support::*;
 use bevy::prelude::*;
 use bevy_stagecraft::{
-    Gallery, GalleryAction, GalleryPlugin, GalleryState, Scenario, Speed, Step, Target,
-    gallery::{GalleryPhase, PacedUpdate},
+    FRAME_STEP, Gallery, GalleryAction, GalleryPlugin, GalleryState, Scenario, Speed, Step, Target,
+    gallery::{DEFAULT_LOOP_PAUSE, GalleryPhase, PacedUpdate},
     overlay::{
         CHECKPOINT_CAPTION_FRAMES, CHECKPOINT_FLASH_FRAMES, OverlayCheckpointFlash,
         OverlayCheckpointText, OverlayRing, OverlayTouchMark, OverlayTrailDot, RING_FRAMES,
@@ -115,6 +115,47 @@ fn updates_that_play_no_frame_leave_the_trail() {
         .filter(|color| color.0.alpha() > 0.0)
         .count();
     assert_eq!(dots, usize::from(TRAIL_LENGTH));
+}
+
+/// Where the visible dots are after at least `after` script frames, and how many those were.
+fn trail_at(speed: Speed, after: u32) -> (u32, Vec<Val>) {
+    let steps = vec![
+        Step::move_to(Target::screen(Vec2::splat(100.0))),
+        Step::glide(Target::screen(Vec2::new(700.0, 100.0)), 60),
+    ];
+    let mut app = paced_app(steps, FRAME_STEP);
+    ask(&mut app, GalleryAction::SetSpeed(speed));
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 200, |world| frames(world) >= after);
+    let mut dots: Vec<(u16, Val)> = app
+        .world_mut()
+        .query::<(&OverlayTrailDot, &Node, &BackgroundColor)>()
+        .iter(app.world())
+        .filter(|(_, _, color)| color.0.alpha() > 0.0)
+        .map(|(dot, node, _)| (dot.0, node.left))
+        .collect();
+    dots.sort_by_key(|(index, _)| *index);
+    let lefts = dots.into_iter().map(|(_, left)| left).collect();
+    (frames(app.world()), lefts)
+}
+
+#[test]
+fn at_double_speed_the_trail_has_a_dot_for_every_script_frame() {
+    let (played, double) = trail_at(Speed::Double, 40);
+    assert_eq!(trail_at(Speed::Normal, played), (played, double));
+}
+
+#[test]
+fn one_long_update_does_not_swallow_the_loop_pause() {
+    let mut app = paced_app(vec![Step::wait(5)], FRAME_STEP);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 200, finished);
+    app.insert_resource(PacedUpdate(Duration::from_secs(10)));
+    app.update();
+    assert_eq!(
+        app.world().resource::<GalleryState>().phase(),
+        GalleryPhase::Finished(DEFAULT_LOOP_PAUSE - 6)
+    );
 }
 
 #[test]

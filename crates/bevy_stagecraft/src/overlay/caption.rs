@@ -180,7 +180,7 @@ pub(super) fn spawn_checkpoint_flash(
     ));
 }
 
-/// Counts frames, not seconds, so every runner draws the same thing.
+/// Counts [`EffectFrames`], never a clock: runners whose updates are script frames must agree.
 pub(super) fn show_checkpoint(
     frames: Res<EffectFrames>,
     mut taken: MessageReader<CheckpointTaken>,

@@ -86,6 +86,8 @@ pub(crate) struct EffectFrames {
     pub(crate) pointer: u8,
     /// Ages what tells a person something.
     pub(crate) notice: u8,
+    /// Where the script's pointer was after the first of two frames, which no update shows.
+    pub(crate) between: Option<Vec2>,
 }
 
 impl Default for EffectFrames {
@@ -93,6 +95,7 @@ impl Default for EffectFrames {
         Self {
             pointer: 1,
             notice: 1,
+            between: None,
         }
     }
 }

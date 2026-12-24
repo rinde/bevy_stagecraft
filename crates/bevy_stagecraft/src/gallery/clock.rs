@@ -93,6 +93,7 @@ pub(super) fn follow_script(
         // With no script frames to follow, the pointer is the person's or nobody's.
         pointer: driven.0.unwrap_or(notice),
         notice,
+        between: None,
     };
     let Some(mut strategy) = strategy else {
         return;
