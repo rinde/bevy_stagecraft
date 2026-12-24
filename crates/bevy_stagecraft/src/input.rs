@@ -166,11 +166,11 @@ impl SyntheticInput {
         }
     }
 
-    /// Events already queued still happen at the old position. The next update
-    /// also clears the window's cursor position and takes the mouse pointer off
-    /// whatever it was over. A button released later, with no move in between,
-    /// sends `PointerCancel` to what it pressed, unless that was dragged or is
-    /// under the pointer again.
+    /// The next update clears the window's cursor position and takes the mouse
+    /// pointer off whatever it was over. With events already queued, they still
+    /// happen at the old position and the update after does this instead. A
+    /// button released later, with no move in between, sends `PointerCancel` to
+    /// what it pressed, unless that was dragged or is under the pointer again.
     pub fn forget_cursor(&mut self) {
         self.queue.push_back(None);
         self.cursor_forgotten = true;
