@@ -89,6 +89,13 @@ and through `SessionHooks`:
 )
 ```
 
+## The file's name
+
+A recording takes a free name when it starts, `recording.ron` in the gallery.
+Should a file of that name appear before the stop (**Export RON** can write
+one), it is left as it is and the session goes to the next free name, which the
+status line and `SavedSession::path` give.
+
 ## Naming a recording
 
 The gallery's **Stop recording** saves the file and then asks for a name, with
@@ -110,8 +117,9 @@ lost: `session::stop` returns `SessionError::Unsaved` with the finished
 `SavedSession`, and `SessionRecorder::last` holds the same error after
 `request_stop`. The recorder also keeps every such session in
 `SessionRecorder::unsaved`, whatever happens later. Once the cause is fixed,
-`save_unsaved` writes them; to write elsewhere, `take_unsaved`, set `path` and
-call `SavedSession::save`. A new session does not take their file names.
+`save_unsaved` writes them, to another name if a file has appeared at `path`; to
+write elsewhere, `take_unsaved`, set `path` and call `SavedSession::save`, which
+replaces a file there. A new session does not take their file names.
 
 In the gallery, **Retry save** appears until all are written and then lists the
 suggested checks of the newest one. Pressed while another recording is on, it

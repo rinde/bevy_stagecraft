@@ -679,6 +679,35 @@ fn every_unwritten_session_is_kept_until_it_is_written() {
 }
 
 #[test]
+fn a_retry_does_not_replace_a_file_that_appeared_nor_take_the_running_recordings_name() {
+    let dir = dir("session-retry-taken");
+    let mut app = app(&dir);
+    stop_with_nowhere_to_write(&mut app, &dir, "taken");
+    fs::remove_file(&dir).expect("out of the way");
+    session::start(app.world_mut(), "taken").expect("starts");
+    fs::write(dir.join("taken.ron"), "mine").expect("written");
+
+    let (written, result) = app
+        .world_mut()
+        .resource_mut::<SessionRecorder>()
+        .save_unsaved();
+    result.expect("written");
+    let next = session::stop(app.world_mut()).expect("saved");
+
+    let names: Vec<_> = written
+        .iter()
+        .chain([&next])
+        .map(|session| session.path.clone())
+        .collect();
+    assert_eq!(names, [dir.join("taken-3.ron"), dir.join("taken-2.ron")]);
+    assert!(names.iter().all(|path| path.exists()));
+    assert_eq!(
+        fs::read_to_string(dir.join("taken.ron")).expect("kept"),
+        "mine"
+    );
+}
+
+#[test]
 fn what_is_still_held_at_stop_is_released_in_the_script() {
     let dir = dir("session-held");
     let mut app = app(&dir);

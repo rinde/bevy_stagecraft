@@ -176,19 +176,23 @@ impl SessionRecorder {
         core::mem::take(&mut self.unsaved)
     }
 
-    /// Writes each of [`Self::unsaved`] and returns those written, which leave the list.
+    /// Writes each of [`Self::unsaved`] and returns those written, which leave the list. A file
+    /// created at a session's `path` meanwhile is not replaced: its `path` changes.
     /// # Errors
     ///
     /// The last failure, when any session stays unwritten; the others are still written.
     pub fn save_unsaved(&mut self) -> (Vec<SavedSession>, Result<(), SessionError>) {
         let mut written = Vec::new();
         let mut result = Ok(());
-        for session in self.take_unsaved() {
-            match session.save() {
+        // The recording that is on has not written its file yet.
+        let mut held = self.unsaved_stems.clone();
+        held.extend(self.active.as_ref().map(|active| active.stem.clone()));
+        for mut session in self.take_unsaved() {
+            match session.save_new(&held) {
                 Ok(()) => written.push(session),
                 Err(error) => {
                     result = Err(error);
-                    self.unsaved.push(session);
+                    self.keep_unsaved(session);
                 }
             }
         }
@@ -400,6 +404,16 @@ impl Active {
 }
 
 impl SessionRecorder {
+    fn keep_unsaved(&mut self, session: SavedSession) {
+        self.unsaved_stems.extend(
+            session
+                .path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned()),
+        );
+        self.unsaved.push(session);
+    }
+
     fn close_title_on_press(&mut self, buttons: &[MouseButtonInput], touches: &[TouchInput]) {
         let pressed = buttons
             .iter()
@@ -692,7 +706,7 @@ impl SessionRecorder {
         };
         let path = config.dir.join(format!("{}.ron", active.stem));
         let written = file_text(&script).ok();
-        let saved = SavedSession {
+        let mut saved = SavedSession {
             path,
             written,
             script,
@@ -701,11 +715,12 @@ impl SessionRecorder {
             recorded: logged.steps,
             setup_files: active.setup_files,
         };
-        let result = match saved.save() {
+        let result = match saved.save_new(&self.unsaved_stems) {
             Ok(()) => Ok(saved),
             Err(error) => {
+                // Its setup's files keep the first name, whatever `path` became.
                 self.unsaved_stems.push(active.stem);
-                self.unsaved.push(saved.clone());
+                self.keep_unsaved(saved.clone());
                 Err(SessionError::Unsaved {
                     reason: error.to_string(),
                     session: Box::new(saved),
@@ -719,6 +734,10 @@ impl SessionRecorder {
 
 /// No file in `dir` starts with `"{stem}."`, so an orphaned saved world or capture file is safe too.
 fn free_stem(dir: &Path, name: &str, held: &[String]) -> Result<String, crate::save::SaveError> {
+    crate::save::free_session_stem(dir, &stem_of(name), held)
+}
+
+pub(super) fn stem_of(name: &str) -> String {
     let stem: String = name
         .chars()
         .map(|c| {
@@ -729,10 +748,9 @@ fn free_stem(dir: &Path, name: &str, held: &[String]) -> Result<String, crate::s
             }
         })
         .collect();
-    let stem = if stem.is_empty() {
+    if stem.is_empty() {
         "session".to_owned()
     } else {
         stem
-    };
-    crate::save::free_session_stem(dir, &stem, held)
+    }
 }
