@@ -100,7 +100,8 @@ fn mixed_input() -> Scenario {
     ])
 }
 
-fn seen_at(speed: Speed) -> Vec<String> {
+/// What the app saw, and the failures the scenario reported.
+fn seen_at(speed: Speed) -> (Vec<String>, Vec<String>) {
     let mut app = app_with(
         GalleryPlugin::new(Gallery::new().group("All", [mixed_input()])).with_reset(reset_app),
     );
@@ -108,20 +109,20 @@ fn seen_at(speed: Speed) -> Vec<String> {
     ask(&mut app, GalleryAction::SetSpeed(speed));
     ask(&mut app, GalleryAction::Select(0));
     run_until(&mut app, 1000, finished);
-    let mut seen = app.world().resource::<Seen>().0.clone();
+    let seen = app.world().resource::<Seen>().0.clone();
     let report = app.world().resource::<ScenarioReport>();
-    seen.extend(
-        report
-            .failures()
-            .iter()
-            .map(|failure| format!("{failure:?}")),
-    );
-    seen
+    let failures = report
+        .failures()
+        .iter()
+        .map(|failure| format!("{failure:?}"))
+        .collect();
+    (seen, failures)
 }
 
 #[test]
 fn every_speed_gives_the_app_the_same_clicks_drag_touches_shortcut_and_text() {
-    let normal = seen_at(Speed::Normal);
+    let (normal, failures) = seen_at(Speed::Normal);
+    assert!(failures.is_empty(), "at 1x: {failures:?}");
     let times = |wanted| normal.iter().filter(|seen| *seen == wanted).count();
     for (wanted, count) in [
         ("activated", 4),
@@ -133,6 +134,8 @@ fn every_speed_gives_the_app_the_same_clicks_drag_touches_shortcut_and_text() {
         assert_eq!(times(wanted), count, "{wanted}: {normal:?}");
     }
     for speed in Speed::ALL {
-        assert_eq!(seen_at(speed), normal, "at {}", speed.label());
+        let (seen, failures) = seen_at(speed);
+        assert_eq!(seen, normal, "at {}", speed.label());
+        assert!(failures.is_empty(), "at {}: {failures:?}", speed.label());
     }
 }
