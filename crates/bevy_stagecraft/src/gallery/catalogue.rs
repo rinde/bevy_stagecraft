@@ -21,9 +21,9 @@ use crate::{
 
 pub const WATCH_INTERVAL: u32 = 30;
 
-type FileStamp = (Option<SystemTime>, u64);
+pub(super) type FileStamp = (Option<SystemTime>, u64);
 
-fn stamp_of(path: &Path) -> Option<FileStamp> {
+pub(super) fn stamp_of(path: &Path) -> Option<FileStamp> {
     let meta = fs::metadata(path).ok()?;
     Some((meta.modified().ok(), meta.len()))
 }

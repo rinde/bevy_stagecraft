@@ -54,7 +54,8 @@ pub(super) fn update(world: &mut World, mut tagged: Local<Option<(Entity, String
             .map_or_else(SessionHooks::default, |config| config.hooks.clone());
         let picked = Picked::new(world, node, hooks.noise(), Some(position));
         if let Some(mut state) = world.get_resource_mut::<GalleryState>() {
-            state.status = picked_status(&picked, state.is_recording());
+            let status = picked_status(&picked, state.is_recording());
+            state.set_playback_status(status);
             state.picking = Picking::On {
                 picked: Some(picked),
             };

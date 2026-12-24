@@ -114,7 +114,7 @@ const fn shortcut(key: KeyCode) -> Option<GalleryAction> {
 fn press_key(state: &mut GalleryState, key: &KeyboardInput, scenarios: Option<Entity>) {
     if Some(key.window) == scenarios && state.is_filter_focused() {
         type_into_filter(state, key);
-    } else if let Some(action) = key_action(key, scenarios) {
+    } else if let Some(action) = key_action(key, scenarios, state.is_picking()) {
         state.request(action);
     }
 }
@@ -149,14 +149,21 @@ fn location(window: Entity, position: Vec2) -> Option<Location> {
         })
 }
 
-fn key_action(key: &KeyboardInput, scenarios: Option<Entity>) -> Option<GalleryAction> {
+fn key_action(
+    key: &KeyboardInput,
+    scenarios: Option<Entity>,
+    picking: bool,
+) -> Option<GalleryAction> {
     if key.state != ButtonState::Pressed || key.repeat {
         return None;
     }
-    if Some(key.window) == scenarios {
+    if key.key_code == KeyCode::Escape {
+        // It only ends pick mode, whichever window has it.
+        picking.then_some(GalleryAction::TogglePick)
+    } else if Some(key.window) == scenarios {
         shortcut(key.key_code)
     } else {
-        (key.key_code == KeyCode::Escape).then_some(GalleryAction::TogglePick)
+        None
     }
 }
 

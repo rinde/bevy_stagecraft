@@ -3,12 +3,16 @@
 
 use alloc::collections::BTreeMap;
 use core::time::Duration;
-use std::path::PathBuf;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use bevy::{ecs::resource::Resource, text::RemSize};
 
 use super::{
     Gallery,
+    catalogue::{FileStamp, stamp_of},
     clock::Pace,
     run::{Drive, Run},
 };
@@ -483,6 +487,10 @@ pub struct GalleryState {
     pub(crate) results: BTreeMap<(usize, usize), ScenarioResult>,
     pub(crate) export_dir: PathBuf,
     pub(crate) status: String,
+    /// The last status that stops being true when playback goes on.
+    playback_status: String,
+    /// The files the gallery wrote, as it left them: the watcher says nothing of those.
+    written: BTreeMap<PathBuf, FileStamp>,
     pub(crate) recording: Recording,
     pub(crate) suggestions: Option<Suggestions>,
     pub(crate) picking: Picking,
@@ -528,6 +536,8 @@ impl GalleryState {
             results: BTreeMap::new(),
             export_dir,
             status: String::new(),
+            playback_status: String::new(),
+            written: BTreeMap::new(),
             recording: Recording::Off,
             suggestions: None,
             picking: Picking::Off,
@@ -675,6 +685,32 @@ impl GalleryState {
     #[must_use]
     pub fn status(&self) -> &str {
         &self.status
+    }
+
+    pub(super) fn set_playback_status(&mut self, status: impl Into<String>) {
+        self.status = status.into();
+        self.playback_status.clone_from(&self.status);
+    }
+
+    pub(super) fn drop_playback_status(&mut self) {
+        if self.status == self.playback_status {
+            self.status.clear();
+        }
+        self.playback_status.clear();
+    }
+
+    pub(super) fn note_written(&mut self, path: &Path) {
+        if let (Ok(path), Some(stamp)) = (fs::canonicalize(path), stamp_of(path)) {
+            self.written.insert(path, stamp);
+        }
+    }
+
+    /// Whether the file is still as the gallery wrote it.
+    pub(super) fn wrote(&self, path: &Path) -> bool {
+        fs::canonicalize(path)
+            .ok()
+            .and_then(|path| self.written.get(&path).copied())
+            .is_some_and(|stamp| stamp_of(path) == Some(stamp))
     }
 
     #[must_use]

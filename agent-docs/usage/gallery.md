@@ -50,7 +50,8 @@ stored, and pauses, so the live app can be inspected (use **Take over**, or
 play on). It plays one script frame per update however the speed is set, and
 lands on the same frame and world as a straight run reaches before that step,
 which is the point `ScenarioTrace::before` reports. A jump is refused while
-recording.
+recording. The status line names the step that failed when one did on the way,
+and drops what it said about the jump once playback goes on.
 
 The details panel has two tabs, **Scenario** and **Trace**. The Scenario tab
 lists the selected scenario's checks and steps, and marks them as the run goes;
@@ -158,7 +159,8 @@ in is as for [`run_ron_tests`](ron-format.md)) and watches them, as
 Playwright's UI mode does. When a file is saved the gallery reads it again,
 replaces its entry, and restarts the scenario if it is the selected one, so an
 edited check shows its new result without restarting the app. A new file is
-added to the group, also one in a new subfolder. A file that fails to load (a
+added to the group, also one in a new subfolder, and announced in the status
+line unless the gallery wrote it itself. A file that fails to load (a
 syntax error, an unknown type) shows its `LoadError` under its catalogue entry
 and in the status line, and the last version that loaded keeps working; a file
 that never loaded has an entry, named by its path below the directory, that

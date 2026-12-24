@@ -36,7 +36,9 @@ use super::{
 use crate::{
     check::suggest::NoiseFilter,
     extension::Setup,
-    player::{ScenarioPlayer, ScenarioReport, advance_world, sync_error_handler, with_panics},
+    player::{
+        Outcome, ScenarioPlayer, ScenarioReport, advance_world, sync_error_handler, with_panics,
+    },
     save,
     session::{SessionConfig, SessionRecorder},
 };
@@ -165,7 +167,10 @@ fn export(world: &World, state: &mut GalleryState) {
     };
     let stem = file_stem(entry.scenario.name());
     state.status = match write_without_replacing(&state.export_dir, &stem, &ron) {
-        Ok(Exported::Written(path)) => format!("Exported {}", path.display()),
+        Ok(Exported::Written(path)) => {
+            state.note_written(&path);
+            format!("Exported {}", path.display())
+        }
         Ok(Exported::AlreadyThere(path)) => {
             format!("Nothing to export: {} holds this scenario", path.display())
         }
@@ -212,7 +217,7 @@ fn write_without_replacing(dir: &Path, stem: &str, ron: &str) -> io::Result<Expo
 /// Does nothing but say so while a script plays: the world differs every frame.
 fn save_as_setup(world: &mut World, state: &mut GalleryState) {
     if !state.can_save_as_setup() {
-        "Pause the script to save it as a setup".clone_into(&mut state.status);
+        state.set_playback_status("Pause the script to save it as a setup");
         return;
     }
     let stem = state
@@ -508,5 +513,34 @@ fn arrive(world: &mut World, state: &mut GalleryState) {
     set_drive(world, state, Drive::Paused);
     state.trace_step = Some(step);
     state.trace_world = TraceWorld::Before;
-    state.status = format!("Paused before step {}", step + 1);
+    state.set_playback_status(arrival(world.get_resource::<ScenarioReport>(), step));
+}
+
+/// A failed step aborts the run, which then halts with the steps in between unplayed.
+fn arrival(report: Option<&ScenarioReport>, step: usize) -> String {
+    let before = report.map_or(&[][..], |report| {
+        report.steps.get(..step).unwrap_or(&report.steps)
+    });
+    let Some(failed) = before
+        .iter()
+        .rposition(|record| matches!(record.outcome, Outcome::Fail(_)))
+    else {
+        return format!("Paused before step {}", step + 1);
+    };
+    let unreached = before
+        .last()
+        .is_some_and(|record| record.outcome == Outcome::Skipped);
+    if unreached {
+        format!(
+            "Step {} failed, so step {} was not reached",
+            failed + 1,
+            step + 1
+        )
+    } else {
+        format!(
+            "Paused before step {}, step {} failed",
+            step + 1,
+            failed + 1
+        )
+    }
 }

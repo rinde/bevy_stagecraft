@@ -76,6 +76,7 @@ pub(super) fn stop_recording(world: &mut World, state: &mut GalleryState) -> Ver
 }
 
 fn show_saved(state: &mut GalleryState, saved: SavedSession) {
+    state.note_written(&saved.path);
     let suggestions = Suggestions::new(saved);
     let (ticked, all) = suggestions.tally();
     state.status = format!(
@@ -95,6 +96,9 @@ pub(super) fn retry_save(world: &mut World, state: &mut GalleryState, recording:
         return;
     };
     let (mut written, result) = recorder.save_unsaved();
+    for saved in &written {
+        state.note_written(&saved.path);
+    }
     // A checklist would cover the panel of the recording that is on.
     if let Some(saved) = written.pop() {
         if recording {
@@ -125,18 +129,21 @@ pub(super) fn toggle_suggestion(state: &mut GalleryState, checkpoint: Option<usi
         Some(checkpoint) => suggestions.toggle_at_checkpoint(checkpoint, index),
         None => suggestions.toggle(index),
     };
-    state.status = match saved {
+    let mut written = None;
+    let status = match saved {
         Ok(()) => {
             let (ticked, all) = suggestions.tally();
-            format!(
-                "Saved {}, {}",
-                suggestions.session().path.display(),
-                suggested(ticked, all)
-            )
+            let path = &suggestions.session().path;
+            written = Some(path.clone());
+            format!("Saved {}, {}", path.display(), suggested(ticked, all))
         }
         Err(error @ SessionError::Edited { .. }) => by_hand(suggestions, checkpoint, index, &error),
         Err(error) => format!("Cannot save the checks: {error}"),
     };
+    state.status = status;
+    if let Some(path) = written {
+        state.note_written(&path);
+    }
 }
 
 fn by_hand(

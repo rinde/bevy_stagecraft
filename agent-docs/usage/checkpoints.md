@@ -129,7 +129,7 @@ window turns on pick mode, while recording or with a scenario selected (which
 it pauses). The app gets none of the mouse or keyboard meanwhile: hovering the
 app window outlines the node under the pointer (the overlay draws the outline
 and a tag naming its best target, both `Pickable::IGNORE`), and a click picks
-it instead of reaching the app. Escape in the app window, or **Stop picking**,
+it instead of reaching the app. Escape in either window, or **Stop picking**,
 ends it.
 
 The Scenarios window then shows, for the picked node:
