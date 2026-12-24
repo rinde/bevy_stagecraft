@@ -9,14 +9,16 @@ frame, step to the next step, restart, speed (1/4x, 1/2x, 1x, 2x), loop on and
 off, **Take over**, **Export RON**, **Save as setup**, **Record**, **New: empty world** / **New: current state**, **Pick**, the live list of
 the selected scenario's checks, and its steps (see below). Space plays and pauses, Right steps a frame, Down steps to the next
 step and Left restarts, read from the Scenarios window only.
-A name that several entries have is followed by the entry's file name, where it has one.
+A name that several entries have is followed, in the catalogue and in the run-all log, by
+the entry's path below its watched directory (`shop/buy.ron`), where it has a file.
 With loop off a finished run stays finished, and Play runs it again. **Pick** pauses the script, or a jump on its way.
 A control that is refused (a file that does not load, Restart with nothing selected, Record when the setup cannot be captured) keeps the trace, the suggested checks and what the script holds.
 
 `Scenario::run_in` does not play on an app with `GalleryPlugin`, which advances the player itself:
 it runs nothing and reports a failed setup that says so.
 
-The **Filter** field limits the catalogue to the entries whose name, description or group title contains every word typed, ignoring case.
+The **Filter** field limits the catalogue to the entries whose name, description, group title or path below the watched directory contains
+every word typed, ignoring case.
 A group with no entry left is hidden. Click the field to type.
 Backspace deletes, and Enter, Escape or a click elsewhere in the window ends typing.
 While the field has focus the keys are the field's, not the shortcuts.

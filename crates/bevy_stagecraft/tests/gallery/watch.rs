@@ -1,8 +1,8 @@
 use crate::support::*;
 use bevy::prelude::*;
 use bevy_stagecraft::{
-    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Registry, Scenario, ScenarioResult,
-    Step,
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryRunReport, GalleryState, Registry,
+    Scenario, ScenarioResult, Step,
 };
 
 fn scenario_file(count: u32) -> String {
@@ -221,5 +221,41 @@ fn files_the_gallery_wrote_itself_are_not_announced() {
     assert_eq!(
         app.world().resource::<GalleryState>().status(),
         "A new scenario file was added"
+    );
+}
+
+fn same_name_in_two_folders(name: &str) -> std::path::PathBuf {
+    let dir = scenario_dir(name);
+    for (folder, count) in [("bank", 0), ("shop", 1)] {
+        std::fs::create_dir(dir.join(folder)).expect("a folder");
+        std::fs::write(dir.join(folder).join("buy.ron"), scenario_file(count)).expect("written");
+    }
+    dir
+}
+
+#[test]
+fn files_of_one_name_in_two_folders_are_told_apart_by_path_and_filtered_by_it() {
+    let dir = same_name_in_two_folders("folders");
+    let mut app = watching_app(&dir);
+    settle(&mut app);
+    assert!(shows(&mut app, "from a file (bank/buy.ron)"));
+    assert!(shows(&mut app, "from a file (shop/buy.ron)"));
+    assert_eq!(app.world().resource::<Gallery>().matching("shop/"), [1]);
+}
+
+#[test]
+fn a_run_of_everything_names_files_of_one_name_by_their_path() {
+    let dir = same_name_in_two_folders("folders-run");
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().directory("Files", &dir, &Registry::default()))
+            .with_reset(reset_app)
+            .with_run_all(),
+    );
+    update_until_exit(&mut app);
+    let report = app.world().resource::<GalleryRunReport>();
+    let names: Vec<_> = report.outcomes.iter().map(|o| o.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["from a file (bank/buy.ron)", "from a file (shop/buy.ron)"]
     );
 }
