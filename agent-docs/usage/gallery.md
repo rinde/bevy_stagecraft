@@ -211,8 +211,9 @@ replaces its entry, and restarts the scenario if it is the selected one, so an
 edited check shows its new result without restarting the app. A new file is
 added to the group, also one in a new subfolder, and announced in the status
 line unless the gallery wrote it itself. A file that fails to load (a
-syntax error, an unknown type) shows its `LoadError` under its catalog entry
-and in the status line, and the last version that loaded keeps working; a file
+syntax error, an unknown type, a [panic](panics.md) in the closure below)
+shows why under its catalog entry and in the status line, and the last version
+that loaded keeps working; a file
 that never loaded has an entry, named by its path below the directory, that
 cannot be played (and fails **Run all**). A deleted file keeps its entry,
 marked "The file is gone". Use `Gallery::prepare_files(|scenario| ..)`, set
