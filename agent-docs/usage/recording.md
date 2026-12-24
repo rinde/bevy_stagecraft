@@ -67,11 +67,11 @@ why. Only a file that cannot be written or encoded ends the run with a
 A recording of many scenarios is large. `.keep_only_failed()` writes a folder
 only for a scenario that failed, or that wrote a new baseline (which a
 `should_fail` scenario can do and still count as passed). Every other scenario
-is only listed in `index.html`, with its verdict, and in `report.json`, with
-no pictures. Checks, screenshot baselines
-included, work the same, and it takes as long. A baseline rewritten by
-`ScreenshotSettings { update: true }` is not a new one. The recorder deletes
-nothing, so a folder from an earlier run in the same directory stays.
+is only listed in `index.html`, with its verdict, and in `report.json`, with no
+pictures. Checks, screenshot baselines included, work the same, and it takes as
+long. A baseline rewritten by `ScreenshotSettings { update: true }` is not a new
+one. The recorder deletes nothing, so a folder from an earlier run in the same
+directory stays.
 
 ## Results as JSON
 
