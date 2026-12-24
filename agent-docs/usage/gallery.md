@@ -131,8 +131,8 @@ and they only wait or move the mouse, so a press, release, touch, scroll or key
 gets an update of its own, and on a 60 Hz monitor such stretches play slower
 than double. While you have taken over, while recording and between
 runs the app runs on its own `TimeUpdateStrategy`. With the default,
-`Automatic`, the first update back gets the real time since the clock last
-moved (`Time<Virtual>` caps it at its `max_delta`).
+`Automatic`, the first update back gets the real time since the update before
+it, and `Time<Real>::first_update` moves.
 
 **Take over** pauses the script and hands
 the window back and lifts any finger the script still holds down (as a

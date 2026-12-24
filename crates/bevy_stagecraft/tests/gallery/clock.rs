@@ -294,6 +294,45 @@ fn play_long_wait(app: &mut App) {
     });
 }
 
+fn automatic_clock_app() -> App {
+    let mut app = long_wait_app();
+    app.insert_resource(TimeUpdateStrategy::Automatic);
+    play_long_wait(&mut app);
+    app
+}
+
+fn real_time(app: &App) -> Time<Real> {
+    *app.world().resource::<Time<Real>>()
+}
+
+#[test]
+fn an_automatic_clock_comes_back_without_the_time_of_a_pause() {
+    const PAUSE: Duration = Duration::from_millis(500);
+    let mut app = automatic_clock_app();
+    ask(&mut app, GalleryAction::TogglePlay);
+    thread::sleep(PAUSE);
+    app.update();
+    let before = real_time(&app).elapsed();
+    ask(&mut app, GalleryAction::TakeOver);
+    let back = real_time(&app);
+    assert!(back.delta() < PAUSE / 2, "{:?}", back.delta());
+    assert_eq!(back.elapsed(), before + back.delta());
+}
+
+#[test]
+fn an_automatic_clock_comes_back_running_when_the_script_ran_ahead_of_real_time() {
+    let mut app = long_wait_app();
+    app.insert_resource(TimeUpdateStrategy::Automatic)
+        .insert_resource(PacedUpdate(FRAME_STEP));
+    play_long_wait(&mut app);
+    // 5 s of the script, in far less real time.
+    for _ in 0..300 {
+        app.update();
+    }
+    ask(&mut app, GalleryAction::TakeOver);
+    assert!(real_time(&app).delta() > Duration::ZERO);
+}
+
 /// Script frames of `updates` updates, each as long as `update` says.
 fn frames_in(mut app: App, update: Duration, updates: usize, speed: Speed) -> u32 {
     app.insert_resource(PacedUpdate(update));
