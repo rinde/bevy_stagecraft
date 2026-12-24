@@ -3,7 +3,7 @@
 
 use alloc::sync::Arc;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     time::SystemTime,
@@ -429,28 +429,35 @@ impl Gallery {
     }
 
     /// The listed names, followed by the group title where another group lists the same one.
-    pub(super) fn run_all_names(&self) -> Vec<String> {
+    pub(super) fn distinct_names(&self) -> Vec<String> {
         let listed = self.listed_names();
         let titles: Vec<&str> = self
             .groups
             .iter()
             .flat_map(|group| group.entries.iter().map(|_| group.name.as_str()))
             .collect();
+        let mut first = HashMap::<&str, &str>::new();
+        let mut shared = HashSet::<&str>::new();
+        for (name, title) in listed.iter().zip(&titles) {
+            if first.entry(name).or_insert(title) != title {
+                shared.insert(name);
+            }
+        }
         listed
             .iter()
             .zip(&titles)
             .map(|(name, title)| {
-                let elsewhere = listed
-                    .iter()
-                    .zip(&titles)
-                    .any(|(other, others)| other == name && others != title);
-                if elsewhere {
+                if shared.contains(name.as_str()) {
                     format!("{name} in {title:?}")
                 } else {
                     name.clone()
                 }
             })
             .collect()
+    }
+
+    pub(super) fn distinct_name(&self, index: usize) -> Option<String> {
+        self.distinct_names().into_iter().nth(index)
     }
 
     pub(super) fn listed(&self, filter: &str, tag: Option<&str>) -> Vec<usize> {

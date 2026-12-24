@@ -99,6 +99,13 @@ pub(super) fn reset_app(world: &mut World) -> Result<(), String> {
     })
 }
 
+pub(super) fn distinct_name(world: &World, index: usize) -> String {
+    world
+        .get_resource::<Gallery>()
+        .and_then(|gallery| gallery.distinct_name(index))
+        .unwrap_or_default()
+}
+
 pub(super) fn chosen_variant(world: &World, state: &GalleryState) -> Variant {
     world
         .get_resource::<Gallery>()
@@ -165,7 +172,8 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
     };
     if let Some(error) = entry.error().filter(|_| entry.is_unloaded()) {
         let first = error.lines().next().unwrap_or_default();
-        state.status = format!("{} does not load: {first}", entry.scenario.name());
+        let name = distinct_name(world, index);
+        state.status = format!("{name} does not load: {first}");
         return Verdict::Refused;
     }
     let variant = chosen_variant(world, state);
@@ -194,9 +202,10 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
         };
         state.record_result((index, state.variant), ScenarioResult::Skipped);
         state.setup = Ok(());
+        let name = distinct_name(world, index);
         state.status = disabled.map_or_else(
-            || format!("Skipped: {} does not run in this variant", scenario.name()),
-            |disabled| format!("Not run: {} ({})", scenario.name(), disabled.describe()),
+            || format!("Skipped: {name} does not run in this variant"),
+            |disabled| format!("Not run: {name} ({})", disabled.describe()),
         );
         if let Err(error) = reset {
             state.status = format!("Reset failed: {error}");

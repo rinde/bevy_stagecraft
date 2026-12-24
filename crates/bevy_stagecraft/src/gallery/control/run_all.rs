@@ -43,7 +43,7 @@ fn nothing_to_play(gallery: &Gallery, state: &GalleryState) -> Option<String> {
 
 fn outcome_name(gallery: Option<&Gallery>, entry: usize, variant: usize) -> Option<String> {
     let gallery = gallery?;
-    let name = gallery.run_all_names().into_iter().nth(entry)?;
+    let name = gallery.distinct_name(entry)?;
     Some(
         gallery
             .variant(variant)

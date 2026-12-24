@@ -2,7 +2,7 @@
 
 use bevy::ecs::world::World;
 
-use super::playback::set_drive;
+use super::playback::{distinct_name, set_drive};
 use crate::{
     check::Check,
     gallery::{
@@ -47,14 +47,12 @@ fn place_check(world: &mut World, state: &mut GalleryState, check: Check, record
             "Select a scenario to add the check to".clone_into(&mut state.status);
             return;
         };
-        let name = world
-            .get_resource_mut::<Gallery>()
-            .and_then(|mut gallery| {
-                let entry = gallery.get_mut(index)?;
-                entry.add_expect(check.clone());
-                Some(entry.scenario.name().to_owned())
-            })
-            .unwrap_or_default();
+        if let Some(mut gallery) = world.get_resource_mut::<Gallery>()
+            && let Some(entry) = gallery.get_mut(index)
+        {
+            entry.add_expect(check.clone());
+        }
+        let name = distinct_name(world, index);
         if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
             player.add_expect(check.clone());
         }

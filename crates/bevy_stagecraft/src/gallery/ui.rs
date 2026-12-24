@@ -154,10 +154,14 @@ fn status_text(state: &GalleryState, report: &ScenarioReport, gallery: &Gallery)
             }
         }
     };
-    let name = gallery.variant(state.variant()).map_or_else(
-        || entry.scenario.name().to_owned(),
-        |variant| variant.label(entry.scenario.name()),
-    );
+    let name = state
+        .selected()
+        .and_then(|index| gallery.distinct_name(index))
+        .unwrap_or_default();
+    let name = match gallery.variant(state.variant()) {
+        Some(variant) => variant.label(&name),
+        None => name,
+    };
     format!("{name}: {mode} (step {reached}/{})", report.steps.len())
 }
 

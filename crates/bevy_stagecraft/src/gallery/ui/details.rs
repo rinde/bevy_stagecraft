@@ -166,26 +166,31 @@ pub(in crate::gallery) fn update_details(
         }
         return;
     }
-    let Some(entry) = state.selected().and_then(|index| gallery.get(index)) else {
+    let Some((index, entry)) = state
+        .selected()
+        .and_then(|index| Some((index, gallery.get(index)?)))
+    else {
         redraw(&mut commands, &details, &errors, &theme, |panel| {
             label(panel, "Pick a scenario to see its checks and steps", DIM);
         });
         return;
     };
+    let name = gallery.distinct_name(index).unwrap_or_default();
     redraw(&mut commands, &details, &errors, &theme, |panel| {
-        spawn_scenario(panel, entry, &report, &theme, &descriptions);
+        spawn_scenario(panel, &name, entry, &report, &theme, &descriptions);
     });
 }
 
 fn spawn_scenario(
     panel: &mut ChildSpawnerCommands<'_>,
+    name: &str,
     entry: &GalleryEntry,
     report: &ScenarioReport,
     theme: &OverlayTheme,
     descriptions: &TargetDescriptions,
 ) {
     let scenario = &entry.scenario;
-    label(panel, scenario.name(), TEXT);
+    label(panel, name.to_owned(), TEXT);
     if !entry.description.is_empty() {
         label(panel, entry.description.clone(), DIM);
     }
