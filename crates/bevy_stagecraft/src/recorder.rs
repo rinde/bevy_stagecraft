@@ -219,6 +219,16 @@ impl Plugin for RecorderSupport {
                     .after(ScenarioSystems::Play)
                     .before(SyntheticInputSystems::Drain),
             )
+            // Again for a change the app made itself, which this frame's picture must show.
+            .add_systems(
+                PostUpdate,
+                follow_window
+                    .before(RecorderSystems::Retarget)
+                    .before(CameraUpdateSystems)
+                    .before(UiSystems::Prepare)
+                    .before(UiSystems::Propagate)
+                    .before(UiSystems::Layout),
+            )
             .add_systems(
                 PostUpdate,
                 // Name every set that reads a camera's target: Bevy chains them only weakly.
@@ -255,10 +265,10 @@ fn request_check_picture(
     mut commands: Commands,
     mut pictures: ResMut<Pictures>,
     target: Option<Res<RecorderTarget>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    scale: Option<Res<TargetScale>>,
     already: Query<Entity, (With<CaptureMeta>, Added<Screenshot>)>,
 ) {
-    let Some(target) = target else {
+    let (Some(target), Some(scale)) = (target, scale) else {
         return;
     };
     let Some(token) = pictures.begin_taking() else {
@@ -269,13 +279,7 @@ fn request_check_picture(
         commands.entity(entity).insert(CheckPicture(token));
         return;
     }
-    let scale_factor = windows
-        .iter()
-        .next()
-        .map_or(DEFAULT_SCALE_FACTOR, |window| {
-            window.resolution.scale_factor()
-        });
-    commands.spawn((screenshot(&target.0, scale_factor), CheckPicture(token)));
+    commands.spawn((screenshot(&target.0, scale.0), CheckPicture(token)));
 }
 
 fn store_check_picture(
@@ -422,22 +426,19 @@ fn image_target(handle: &Handle<Image>, scale_factor: f32) -> ImageRenderTarget 
 fn retarget_cameras(
     mut commands: Commands,
     target: Option<Res<RecorderTarget>>,
+    scale: Option<Res<TargetScale>>,
     mut cameras: ParamSet<(
         DefaultUiCamera,
         Query<(Entity, &mut RenderTarget), With<Camera>>,
     )>,
     marked: Query<(), With<IsDefaultUiCamera>>,
-    primary: Query<(Entity, &Window), With<PrimaryWindow>>,
+    primary: Query<Entity, With<PrimaryWindow>>,
 ) {
-    let Some(target) = target else {
+    let (Some(target), Some(scale)) = (target, scale) else {
         return;
     };
     let default = cameras.p0().get();
     let primary = primary.iter().next();
-    let scale_factor = primary.map_or(DEFAULT_SCALE_FACTOR, |(_, window)| {
-        window.resolution.scale_factor()
-    });
-    let primary = primary.map(|(entity, _)| entity);
     for (entity, mut render_target) in &mut cameras.p1() {
         let to_window = match &*render_target {
             RenderTarget::Window(WindowRef::Primary) => true,
@@ -447,7 +448,7 @@ fn retarget_cameras(
         if !to_window {
             continue;
         }
-        *render_target = RenderTarget::Image(image_target(&target.0, scale_factor));
+        *render_target = RenderTarget::Image(image_target(&target.0, scale.0));
         if default == Some(entity) && marked.is_empty() {
             commands.entity(entity).insert(IsDefaultUiCamera);
         }
@@ -460,13 +461,13 @@ fn request_frames(
     report: Res<ScenarioReport>,
     player: Res<ScenarioPlayer>,
     target: Option<Res<RecorderTarget>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    scale: Option<Res<TargetScale>>,
 ) {
     let frame = report.frames;
     if !captures.enabled || frame == 0 || captures.last_requested == Some(frame) {
         return;
     }
-    let Some(target) = target else {
+    let (Some(target), Some(scale)) = (target, scale) else {
         return;
     };
     let stepped = report
@@ -487,13 +488,7 @@ fn request_frames(
     };
     captures.last_requested = Some(frame);
     captures.expect(frame);
-    let scale_factor = windows
-        .iter()
-        .next()
-        .map_or(DEFAULT_SCALE_FACTOR, |window| {
-            window.resolution.scale_factor()
-        });
-    commands.spawn((screenshot(&target.0, scale_factor), meta));
+    commands.spawn((screenshot(&target.0, scale.0), meta));
 }
 
 /// Name the image with the cameras' scale factor: Bevy keys the output by the whole target,
@@ -524,19 +519,15 @@ fn store_capture(
 
 /// The picture comes back after the next update.
 pub fn request_capture(world: &mut World, meta: CaptureMeta) {
-    let Some(target) = world.get_resource::<RecorderTarget>().cloned() else {
+    let (Some(target), Some(&TargetScale(scale_factor))) = (
+        world.get_resource::<RecorderTarget>().cloned(),
+        world.get_resource::<TargetScale>(),
+    ) else {
         return;
     };
     if let Some(mut captures) = world.get_resource_mut::<Captures>() {
         captures.expect(meta.frame);
     }
-    let scale_factor = world
-        .query_filtered::<&Window, With<PrimaryWindow>>()
-        .iter(world)
-        .next()
-        .map_or(DEFAULT_SCALE_FACTOR, |window| {
-            window.resolution.scale_factor()
-        });
     world.spawn((screenshot(&target.0, scale_factor), meta));
 }
 

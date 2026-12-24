@@ -120,6 +120,13 @@ impl Reel {
         self.uneven |= !self.pictures.is_empty() && (width, height) != self.largest;
         self.largest = (self.largest.0.max(width), self.largest.1.max(height));
         self.pictures.insert(frame, Reduced::new(capture));
+        if self.uneven {
+            // The GIF is made again from the PNGs, so what it would have used is dead weight.
+            self.gif = Gif::default();
+            for reduced in self.pictures.values_mut().flatten() {
+                reduced.gif = None;
+            }
+        }
     }
 
     /// Adds to the GIF the pictures before `awaited`, the first one still to come.
@@ -1452,6 +1459,28 @@ mod tests {
             assert_eq!(png, capture.frame.to_png()?, "kept at its own size");
         }
         Ok(())
+    }
+
+    #[test]
+    fn a_reel_of_different_sizes_keeps_no_pictures_for_the_gif() {
+        let mut reel = Reel::default();
+        for (frame, width) in [(0, 800), (6, 400), (12, 400)] {
+            reel.insert(&Capture {
+                meta: CaptureMeta {
+                    frame,
+                    failed: false,
+                },
+                frame: Frame::filled(width, 10, [200, 0, 0, 255]),
+            });
+        }
+
+        let kept: Vec<_> = reel
+            .pictures
+            .values()
+            .map(|reduced| reduced.as_ref().is_ok_and(|reduced| reduced.gif.is_some()))
+            .collect();
+
+        assert_eq!(kept, [false, false, false]);
     }
 
     #[test]

@@ -10,7 +10,13 @@ mod app_types;
 mod common;
 mod responsive;
 
-use std::fs;
+use std::{
+    fs,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+};
 
 use app_types::{UiSetup, UiView};
 use bevy::{
@@ -964,4 +970,80 @@ fn gpu_a_scenario_that_resizes_is_recorded_with_each_picture_at_the_size_of_the_
     let gif = fs::read(folder.join("scenario.gif")).expect("a GIF");
     let screen = |at: usize| u16::from_le_bytes([gif[at], gif[at + 1]]);
     assert_eq!((screen(6), screen(8)), (640, 640));
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Zoom {
+    Scale,
+    Size,
+}
+
+/// A change the app makes in `Update`, after the recorder has looked for one of a step's.
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_window_the_app_changes_is_in_the_picture_of_that_frame() {
+    // An override keeps the physical size.
+    for (zoom, after) in [(Zoom::Scale, (800, 600)), (Zoom::Size, (400, 300))] {
+        let output = dir(&format!("recorder-app-zoom-{zoom:?}"));
+        let changed_at = Arc::new(AtomicU32::new(0));
+        let seen = Arc::clone(&changed_at);
+        Recorder::new(move |app| {
+            let seen = Arc::clone(&seen);
+            app.add_systems(
+                Update,
+                move |mut windows: Query<&mut Window>,
+                      report: Res<ScenarioReport>,
+                      mut done: Local<bool>| {
+                    if report.frames < 5 || *done {
+                        return;
+                    }
+                    for mut window in &mut windows {
+                        match zoom {
+                            Zoom::Scale => window.resolution.set_scale_factor_override(Some(2.0)),
+                            Zoom::Size => window.resolution.set(400.0, 300.0),
+                        }
+                    }
+                    seen.store(report.frames, Ordering::Relaxed);
+                    *done = true;
+                },
+            );
+        })
+        .every(1)
+        .scenario(
+            Scenario::new("zoom")
+                .window_size(800, 600)
+                .setup(|world| {
+                    world.spawn(Camera2d);
+                    world.spawn((
+                        Node {
+                            width: Val::Percent(100.0),
+                            height: Val::Percent(100.0),
+                            ..Node::default()
+                        },
+                        BackgroundColor(Color::WHITE),
+                    ));
+                })
+                .steps([Step::wait(10)]),
+        )
+        .record(&output)
+        .expect("recording works");
+
+        let changed_at = changed_at.load(Ordering::Relaxed);
+        assert!(changed_at > 0, "{zoom:?}");
+        for frame in 1..=10 {
+            let path = output.join(format!("zoom/frame-{frame:05}.png"));
+            let size = if frame < changed_at {
+                (800, 600)
+            } else {
+                after
+            };
+            assert_eq!(png_size(&path), size, "{zoom:?}, frame {frame}");
+            let picture = image::open(&path).expect("a picture").into_rgba8();
+            assert_eq!(
+                picture.get_pixel(size.0 - 5, 20).0,
+                [255; 4],
+                "{zoom:?}, frame {frame}"
+            );
+        }
+    }
 }
