@@ -170,6 +170,7 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
     }
     fit_window(world, state, &scenario);
     let disabled = entry.scenario.disabled();
+    state.begin_run(index);
     if variant.skips(&entry.scenario) || disabled.is_some() {
         world.insert_resource(ScenarioReport {
             name: scenario.name().into(),

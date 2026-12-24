@@ -550,6 +550,13 @@ impl ListedRun {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StepList {
+    Following,
+    /// A person scrolled it during this run.
+    Left,
+}
+
 #[derive(Resource, Debug, Clone)]
 pub struct GalleryState {
     pub(super) run: Run,
@@ -588,6 +595,11 @@ pub struct GalleryState {
     /// Set while the whole catalog plays; the next entry follows the last finished.
     pub(super) run_all: Option<RunAll>,
     pub(super) listed: Option<ListedRun>,
+    /// Runs started, so that the list of steps follows each from its start.
+    pub(super) runs: u32,
+    /// Times the selected scenario is to be scrolled into view.
+    pub(super) reveals: u32,
+    pub(super) step_list: StepList,
     /// The exit is the gallery's own, not the app's.
     pub(super) exiting: bool,
     pub(crate) tab: GalleryTab,
@@ -635,6 +647,9 @@ impl GalleryState {
             setup: Ok(()),
             run_all: None,
             listed: None,
+            runs: 0,
+            reveals: 0,
+            step_list: StepList::Following,
             exiting: false,
             tab: GalleryTab::Scenario,
             trace: None,
@@ -645,6 +660,22 @@ impl GalleryState {
             noise_types: Vec::new(),
             hidden_list: HiddenList::Closed,
         }
+    }
+
+    pub(super) fn shows_steps(&self) -> bool {
+        self.tab == GalleryTab::Scenario && !self.is_picking() && self.suggestions.is_none()
+    }
+
+    pub(super) const fn begin_run(&mut self, entry: usize) {
+        self.runs = self.runs.wrapping_add(1);
+        self.step_list = StepList::Following;
+        if !matches!(self.selected(), Some(selected) if selected == entry) {
+            self.reveal_selected();
+        }
+    }
+
+    pub(super) const fn reveal_selected(&mut self) {
+        self.reveals = self.reveals.wrapping_add(1);
     }
 
     pub(crate) fn begin_run_all(&mut self) {
