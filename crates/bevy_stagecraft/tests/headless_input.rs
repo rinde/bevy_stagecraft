@@ -625,6 +625,68 @@ fn keys_send_the_characters_of_a_us_keyboard_in_uppercase_while_shift_is_held() 
 }
 
 #[test]
+fn numpad_keys_send_their_characters_whether_shift_is_held_or_not() {
+    let mut app = ui_app();
+    let keys = [
+        (KeyCode::Numpad0, "0"),
+        (KeyCode::Numpad1, "1"),
+        (KeyCode::Numpad2, "2"),
+        (KeyCode::Numpad3, "3"),
+        (KeyCode::Numpad4, "4"),
+        (KeyCode::Numpad5, "5"),
+        (KeyCode::Numpad6, "6"),
+        (KeyCode::Numpad7, "7"),
+        (KeyCode::Numpad8, "8"),
+        (KeyCode::Numpad9, "9"),
+        (KeyCode::NumpadAdd, "+"),
+        (KeyCode::NumpadSubtract, "-"),
+        (KeyCode::NumpadMultiply, "*"),
+        (KeyCode::NumpadStar, "*"),
+        (KeyCode::NumpadDivide, "/"),
+        (KeyCode::NumpadDecimal, "."),
+        (KeyCode::NumpadComma, ","),
+        (KeyCode::NumpadEqual, "="),
+        (KeyCode::NumpadHash, "#"),
+        (KeyCode::NumpadParenLeft, "("),
+        (KeyCode::NumpadParenRight, ")"),
+    ];
+    let tap = |app: &mut App| {
+        for (key, _) in keys {
+            app.world_mut()
+                .resource_mut::<SyntheticInput>()
+                .tap_key(key);
+        }
+        logical_keys_sent(app)
+    };
+    let characters: Vec<Key> = keys
+        .iter()
+        .flat_map(|(_, text)| {
+            let key = Key::Character((*text).into());
+            [key.clone(), key]
+        })
+        .collect();
+    assert_eq!(tap(&mut app), characters);
+
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_key(KeyCode::ShiftLeft);
+    assert_eq!(logical_keys_sent(&mut app), [Key::Shift]);
+    assert_eq!(tap(&mut app), characters);
+}
+
+#[test]
+fn numpad_backspace_sends_backspace() {
+    let mut app = ui_app();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .tap_key(KeyCode::NumpadBackspace);
+    assert_eq!(
+        logical_keys_sent(&mut app),
+        [Key::Backspace, Key::Backspace]
+    );
+}
+
+#[test]
 fn shift_pressed_or_released_in_the_same_frame_as_a_key_sets_its_case() {
     let mut app = ui_app();
     let mut input = app.world_mut().resource_mut::<SyntheticInput>();
