@@ -1,7 +1,6 @@
 #![allow(
     dead_code,
     unreachable_pub,
-    unused_imports,
     clippy::expect_used,
     clippy::panic,
     clippy::indexing_slicing,
@@ -39,6 +38,11 @@ use bevy_stagecraft::{
     HeadlessPlugins, LoadError, Outcome, Registry, Scenario, ScenarioReport, Script, Step, Target,
     Variant,
 };
+#[allow(
+    unused_imports,
+    clippy::allow_attributes,
+    reason = "not every test target uses TestDir, so `expect` would be unfulfilled in those that do"
+)]
 pub use test_dir::TestDir;
 
 #[derive(Resource, Default, Reflect)]
