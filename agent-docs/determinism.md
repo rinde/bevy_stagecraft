@@ -59,3 +59,8 @@ reproduce it with `common::shuffle(&mut app, schedule, seed)`, and fix it with
 an explicit `.before`/`.after`, never by dropping the test. A new schedule the
 crate adds to goes in `common::shuffled_schedules`.
 
+Bevy's ambiguity report does not show every order that matters. Unordered
+`commands` move entities between tables in either order, which changes what
+order a later query gives them in, and `text_system` puts glyphs into the font
+atlas in that order. A glyph elsewhere in the atlas can change a pixel, so the
+recorder orders the two UI camera propagations of `bevy_ui`.
