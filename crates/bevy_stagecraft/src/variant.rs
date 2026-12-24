@@ -260,11 +260,11 @@ fn has_screen(target: &Target) -> bool {
 
 fn steps_text(steps: &[(usize, Vec<String>)]) -> String {
     if let [(index, group)] = steps {
-        return with_group_path(group, &format!("step {index}"));
+        return with_group_path(group, &format!("step {}", index + 1));
     }
     let list: Vec<String> = steps
         .iter()
-        .map(|(index, group)| with_group_path(group, &index.to_string()))
+        .map(|(index, group)| with_group_path(group, &(index + 1).to_string()))
         .collect();
     format!("steps {}", list.join(", "))
 }

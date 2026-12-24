@@ -492,14 +492,14 @@ fn an_unknown_type_is_a_load_error_naming_the_step_and_close_names() {
         matches!(
             &error,
             LoadError::UnknownType { name, used_by, suggestions }
-                if name == "Gost" && used_by == "step 1" && suggestions.first().is_some_and(|first| first == "Ghost")
+                if name == "Gost" && used_by == "step 2" && suggestions.first().is_some_and(|first| first == "Ghost")
         ),
         "{error:?}"
     );
     assert!(
         error
             .to_string()
-            .starts_with("step 1 names type `Gost`, which is not registered; did you mean `Ghost`"),
+            .starts_with("step 2 names type `Gost`, which is not registered; did you mean `Ghost`"),
         "{error}"
     );
 }
@@ -513,7 +513,7 @@ fn an_unknown_field_is_a_load_error_suggesting_close_fields() {
     .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "step 1: `Editor` has no field `tol`; did you mean `tool`?"
+        "step 2: `Editor` has no field `tol`; did you mean `tool`?"
     );
 }
 
@@ -525,7 +525,7 @@ fn a_value_that_does_not_fit_the_field_is_a_load_error() {
     )
     .unwrap_err();
     assert!(
-        matches!(&error, LoadError::BadValue { value, used_by, .. } if value == "Lya" && used_by == "step 1"),
+        matches!(&error, LoadError::BadValue { value, used_by, .. } if value == "Lya" && used_by == "step 2"),
         "{error:?}"
     );
     let error = load_steps(
@@ -545,7 +545,7 @@ fn ordering_values_that_have_no_order_is_a_load_error() {
     .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "step 1: `Tool` values have no order; compare them with `Eq` or `Ne`"
+        "step 2: `Tool` values have no order; compare them with `Eq` or `Ne`"
     );
 }
 
@@ -558,7 +558,7 @@ fn a_type_of_the_wrong_kind_is_a_load_error() {
     .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "step 1: `Ghost` is not a reflected resource; add `#[reflect(Resource)]`"
+        "step 2: `Ghost` is not a reflected resource; add `#[reflect(Resource)]`"
     );
 }
 

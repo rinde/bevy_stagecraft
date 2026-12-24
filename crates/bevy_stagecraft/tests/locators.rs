@@ -454,14 +454,14 @@ fn a_misspelt_component_is_a_load_error_wherever_the_target_is() {
             matches!(
                 &error,
                 LoadError::UnknownType { name, used_by, suggestions }
-                    if name == "PauseButon" && used_by == "step 1"
+                    if name == "PauseButon" && used_by == "step 2"
                         && suggestions.first().is_some_and(|first| first == "PauseButton")
             ),
             "{steps}: {error:?}"
         );
         assert!(
             error.to_string().starts_with(
-                "step 1 names type `PauseButon`, which is not registered; did you mean `PauseButton`"
+                "step 2 names type `PauseButon`, which is not registered; did you mean `PauseButton`"
             ),
             "{error}"
         );
@@ -474,7 +474,7 @@ fn a_component_target_must_name_one_reflected_component_and_nesting_must_name_wi
         load_steps("MoveTo(Component(\"NotAComponent\"))", &Registry::default()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "step 1: `NotAComponent` is not a reflected component; add `#[reflect(Component)]`"
+        "step 2: `NotAComponent` is not a reflected component; add `#[reflect(Component)]`"
     );
     let error = load_steps("MoveTo(Component(\"Twin\"))", &Registry::default()).unwrap_err();
     assert!(
@@ -486,7 +486,7 @@ fn a_component_target_must_name_one_reflected_component_and_nesting_must_name_wi
     let error = load_steps("MoveTo(Nth(0, Screen((1.0, 2.0))))", &Registry::default()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "step 1: `Nth(..)` narrows down targets that name widgets, and Screen(Vec2(1.0, 2.0)) is a position"
+        "step 2: `Nth(..)` narrows down targets that name widgets, and Screen(Vec2(1.0, 2.0)) is a position"
     );
     assert!(
         load_steps(

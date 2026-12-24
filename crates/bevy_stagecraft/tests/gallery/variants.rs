@@ -89,7 +89,7 @@ fn a_screen_step_in_a_variant_fails_the_run_naming_the_step() {
     let outcome = failed.first().expect("one failure");
     assert_eq!(outcome.name, "fixed [large]");
     assert!(
-        outcome.failures.iter().any(|line| line.contains("step 0")),
+        outcome.failures.iter().any(|line| line.contains("step 1")),
         "{:?}",
         outcome.failures
     );
