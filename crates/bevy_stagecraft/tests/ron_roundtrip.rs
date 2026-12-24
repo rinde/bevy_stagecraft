@@ -107,7 +107,7 @@ fn load(body: &str) -> Result<Scenario, LoadError> {
 }
 
 #[test]
-fn a_misspelt_setup_view_or_target_is_a_load_error_naming_where_and_listing_the_variants() {
+fn a_misspelled_setup_view_or_target_is_a_load_error_naming_where_and_listing_the_variants() {
     for (body, extension, used_by, variants) in [
         (
             "setup: App(PlainUj), steps: []",

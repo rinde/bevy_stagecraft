@@ -139,7 +139,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_misspelt_target_is_not_taken_for_a_check_by_name() {
+    fn a_misspelled_target_is_not_taken_for_a_check_by_name() {
         let message = parse("Hovered(Custm(resolver: \"a\", argument: \"b\"))").unwrap_err();
         assert!(!message.contains("by name"), "{message}");
     }

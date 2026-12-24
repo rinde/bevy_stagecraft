@@ -584,8 +584,8 @@ fn the_same_scenario_gives_the_same_report_every_time() {
 }
 
 #[test]
-fn a_misspelt_field_in_rust_cannot_run_even_inside_not() {
-    let report = Scenario::new("misspelt")
+fn a_misspelled_field_in_rust_cannot_run_even_inside_not() {
+    let report = Scenario::new("misspelled")
         .setup(spawn)
         .step(Step::check(!Check::resource::<Editor>("tol").eq(Tool::Lay)))
         .run_in(&mut app());

@@ -35,7 +35,7 @@ how the recorder calls it with only the type registry at hand.
 A file writes the value inside `App(..)`: `Check(App(StationNamed("Alpha")))`.
 The payload is kept untouched when the file is read, then read as the app's
 type with Bevy's `TypedReflectDeserializer` when the scenario loads, and
-written back with `TypedReflectSerializer`. So a misspelt variant or a wrong
+written back with `TypedReflectSerializer`. So a misspelled variant or a wrong
 argument is a load error that names the step and lists the variants with their
 field types:
 
@@ -143,7 +143,7 @@ A file writes each inside `App(..)`: `setup: App(SavedWorld("two_stops_and_a_tra
 `view: App(TopDown)`, `MoveTo(App(Station("Alpha")))`, and the same anywhere
 a target goes (`Check(Hovered(App(Piece(3))))`, a `Target` field of an app
 check). As with checks, the value is read as the app's type when the scenario
-loads, so a misspelt variant or a wrong argument is a load error naming where
+loads, so a misspelled variant or a wrong argument is a load error naming where
 it is (`the setup`, `the view`, `step 3`) and listing the variants; one type
 per extension point, and a second one is a load error naming both.
 
