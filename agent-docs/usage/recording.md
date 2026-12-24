@@ -19,7 +19,8 @@ Replace the `OverlayTheme` resource to change colors, sizes, font and marks.
 The default marks are the words `PASS` and `FAIL`, because the bundled font has
 no `\u{2714}` or `\u{2718}` (they render as empty boxes); set a font that has
 them if you want the glyphs. The app's own targets read as their RON
-(`Station("Alpha")`); add describers to `TargetDescriptions` to word them
+(`Station("Alpha")`) and `Within(Name("Left"), Text("Save"))` reads
+`Save in Left`; add describers to `TargetDescriptions` to word targets
 otherwise, also inside `Within` and `Nth`. The step titles in `index.html` and
 `trace.html` use them too, as do the looked-up targets in `trace.html` and the
 gallery's Trace tab. So does the step named in a failure line
