@@ -467,7 +467,9 @@ impl SessionRecorder {
             if press.state == ButtonState::Pressed {
                 active.close_naming();
             }
-            let Some(position) = active.cursor else {
+            let pressless = press.state == ButtonState::Released
+                && !active.held_buttons.contains(&press.button);
+            let Some(position) = active.cursor.filter(|_| !pressless) else {
                 continue;
             };
             match press.state {
@@ -510,6 +512,9 @@ impl SessionRecorder {
             .iter()
             .filter(|key| key.window == window && !key.repeat)
         {
+            if key.state == ButtonState::Released && !active.held_keys.contains(&key.key_code) {
+                continue;
+            }
             match key.state {
                 ButtonState::Pressed => active.held_keys.push(key.key_code),
                 ButtonState::Released => active.held_keys.retain(|held| *held != key.key_code),

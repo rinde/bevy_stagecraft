@@ -251,6 +251,40 @@ fn an_app_that_exits_during_a_recording_saves_it() {
     assert_eq!(count, 3, "playback reaches the same end state");
 }
 
+#[test]
+fn what_was_held_down_before_a_recording_has_no_release_step() {
+    let dir = dir("session-held-before");
+    let mut app = app(&dir);
+    real_move(&mut app, Vec2::new(500.0, 400.0));
+    real_key(
+        &mut app,
+        KeyCode::ShiftLeft,
+        Key::Shift,
+        ButtonState::Pressed,
+    );
+    real_button(&mut app, ButtonState::Pressed);
+    app.update();
+    session::start(app.world_mut(), "held").expect("starts");
+    real_key(
+        &mut app,
+        KeyCode::ShiftLeft,
+        Key::Shift,
+        ButtonState::Released,
+    );
+    real_button(&mut app, ButtonState::Released);
+    app.update();
+    let saved = session::stop(app.world_mut()).expect("saved");
+    assert!(
+        saved
+            .script
+            .steps
+            .iter()
+            .all(|step| matches!(step, Step::Wait(_))),
+        "{:?}",
+        saved.script.steps
+    );
+}
+
 fn real_drag(app: &mut App, from: Vec2, to: Vec2) {
     real_move(app, from);
     real_button(app, ButtonState::Pressed);

@@ -735,6 +735,22 @@ fn only_a_recording_that_starts_releases_what_the_script_holds() {
     app.update();
     assert!(app.world().resource::<GalleryState>().is_recording());
     assert_eq!(holding(&app), [false; 3]);
+
+    ask(&mut app, GalleryAction::StopRecording);
+    app.update();
+    let steps = app
+        .world()
+        .resource::<GalleryState>()
+        .suggestions()
+        .expect("the recording was saved")
+        .session()
+        .script
+        .steps
+        .clone();
+    assert!(
+        steps.iter().all(|step| matches!(step, Step::Wait(_))),
+        "{steps:?}"
+    );
 }
 
 #[test]
