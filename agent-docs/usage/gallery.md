@@ -35,10 +35,17 @@ others out of the report.
 once, in every variant. **Run all** plays the ones listed, so the filter and the tag apply. **Run
 failed** plays the listed ones whose last finished run failed; editing a file does not take it off
 that list. The status line shows the progress and totals, such as `Run all: 12 of 40, 2 failed`.
-Skipped scenarios and files that do not load are counted, and changed files are read after the run.
-Choosing a scenario or a variant, pausing, stepping, restarting, a jump, **Take over**, **Pick**
-or recording stops the run; its totals stay until the next of these. At the end the window stays
-open, paused on the last scenario played, whether loop is on or not. These runs are not traced.
+Skipped scenarios and files that do not load are counted, and changed files are read after the run;
+restarting the selected one for its new file keeps the totals.
+Choosing a scenario or a variant, also a file that does not load, pausing, stepping, restarting, a
+jump, **Take over**, **Pick** or recording stops the run; its totals stay until the next of these. At
+the end the window stays open, paused on the last scenario played, whether loop is on or not. These
+runs are not traced.
+
+A list mark is for the variant shown; with several variants, an entry also names each variant it
+failed in (`Failed in: large`). At the end of a run the gallery goes back to the variant you had
+chosen: if the last one played was in another, it sets the scenario up again, paused before its
+first step. A scenario you choose during a run, or while its totals are up, plays in your variant.
 
 `GalleryPlugin::with_recording_only()` opens the window at `RECORDING_WINDOW_SIZE` (360x240) with
 only the Record / Stop recording button (and Retry save after a failed write) and the status line,

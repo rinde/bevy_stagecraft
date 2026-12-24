@@ -109,6 +109,7 @@ fn the_gallery_puts_its_systems_in_named_sets() {
         [
             "filter_entries",
             "follow_steps",
+            "name_failed_variants",
             "place_scenarios_window",
             "rebuild_catalog",
             "reveal_selected",

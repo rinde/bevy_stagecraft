@@ -4,7 +4,7 @@ use bevy::ecs::world::World;
 
 use super::{
     Forget, Verdict, forget,
-    playback::{select, set_drive},
+    playback::{select, select_variant, set_drive},
 };
 use crate::gallery::{
     catalog::Gallery,
@@ -37,14 +37,70 @@ pub(super) fn start(world: &mut World, state: &mut GalleryState, kind: ListedKin
         .clone_into(&mut state.status);
         return Verdict::Refused;
     }
+    // A running one has `state.variant` on the variant it plays.
+    let chosen = state
+        .listed
+        .as_ref()
+        .filter(|_| state.is_running_listed())
+        .map_or(state.variant, |run| run.chosen);
     state.status.clear();
-    state.listed = Some(ListedRun::new(kind, queue));
+    state.listed = Some(ListedRun::new(kind, queue, chosen));
     // Its first scenario may be the selected one, scrolled out of view.
     state.reveal_selected();
     if !play_next(world, state) {
-        set_drive(world, state, Drive::Paused);
+        leave_paused(world, state);
     }
     Verdict::Accepted
+}
+
+/// Ends on the user's variant, paused: a looping replay would take the end of the run off the screen.
+pub(super) fn leave_paused(world: &mut World, state: &mut GalleryState) {
+    set_drive(world, state, Drive::Paused);
+    let Some(chosen) = state
+        .listed
+        .as_ref()
+        .filter(|run| run.is_done())
+        .map(|run| run.chosen)
+    else {
+        return;
+    };
+    if chosen == state.variant {
+        return;
+    }
+    state.variant = chosen;
+    if let Some(entry) = state.selected() {
+        forget(state, Forget::Trace);
+        if select(world, state, entry) == Verdict::Accepted {
+            set_drive(world, state, Drive::Paused);
+        }
+    }
+}
+
+/// Plays the entry in the user's variant, not the one a list run has reached.
+pub(super) fn choose(world: &mut World, state: &mut GalleryState, index: usize) -> Verdict {
+    let shown = state.variant;
+    if let Some(run) = state.listed.as_ref() {
+        state.variant = run.chosen;
+    }
+    let verdict = select(world, state, index);
+    if verdict == Verdict::Refused {
+        state.variant = shown;
+    }
+    verdict
+}
+
+pub(super) fn choose_variant(
+    world: &mut World,
+    state: &mut GalleryState,
+    variant: usize,
+) -> Verdict {
+    let verdict = select_variant(world, state, variant);
+    if verdict == Verdict::Accepted
+        && let Some(run) = state.listed.as_mut()
+    {
+        run.chosen = variant;
+    }
+    verdict
 }
 
 /// Counts the scenario that just ended and starts the next one; `false` once none is left.

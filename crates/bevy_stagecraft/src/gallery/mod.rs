@@ -337,6 +337,7 @@ fn add_update_systems(app: &mut App) {
                 ui::split_panels,
                 ui::style_controls,
                 ui::filter_entries,
+                ui::name_failed_variants,
                 ui::update_labels,
                 ui::update_details,
             )

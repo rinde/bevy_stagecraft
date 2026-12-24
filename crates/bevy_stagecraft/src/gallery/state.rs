@@ -496,12 +496,15 @@ pub(super) struct ListedRun {
     ended: usize,
     failed: usize,
     skipped: usize,
+    /// The user's variant: the run changes [`GalleryState::variant`] as it plays.
+    pub(super) chosen: usize,
 }
 
 impl ListedRun {
-    pub(super) const fn new(kind: ListedKind, queue: Vec<(usize, usize)>) -> Self {
+    pub(super) const fn new(kind: ListedKind, queue: Vec<(usize, usize)>, chosen: usize) -> Self {
         Self {
             kind,
+            chosen,
             stage: ListedStage::Running,
             queue,
             ended: 0,
@@ -521,6 +524,10 @@ impl ListedRun {
             ScenarioResult::Failed => self.failed += 1,
             ScenarioResult::Skipped => self.skipped += 1,
         }
+    }
+
+    pub(super) fn is_done(&self) -> bool {
+        self.stage == ListedStage::Done
     }
 
     pub(super) const fn finish(&mut self) {
@@ -555,6 +562,14 @@ pub(super) enum StepList {
     Following,
     /// A person scrolled it during this run.
     Left,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum SelectedFile {
+    #[default]
+    AsPlayed,
+    /// Restart it, keeping the totals of a list run.
+    Reloaded,
 }
 
 #[derive(Resource, Debug, Clone)]
@@ -597,6 +612,7 @@ pub struct GalleryState {
     /// Set while the whole catalog plays; the next entry follows the last finished.
     pub(super) run_all: Option<RunAll>,
     pub(super) listed: Option<ListedRun>,
+    pub(super) selected_file: SelectedFile,
     /// Runs started, so that the list of steps follows each from its start.
     pub(super) runs: u32,
     /// Times the selected scenario is to be scrolled into view.
@@ -650,6 +666,7 @@ impl GalleryState {
             setup: Ok(()),
             run_all: None,
             listed: None,
+            selected_file: SelectedFile::AsPlayed,
             runs: 0,
             reveals: 0,
             step_list: StepList::Following,

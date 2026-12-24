@@ -10,7 +10,10 @@ use bevy::{
     },
     picking::{events::PointerClick, pointer::PointerButton},
     prelude::On,
-    ui::{AlignItems, BackgroundColor, BorderRadius, Display, FlexDirection, Node, UiRect, px},
+    ui::{
+        AlignItems, BackgroundColor, BorderRadius, Display, FlexDirection, Node, UiRect, px,
+        widget::Text,
+    },
 };
 
 use super::{
@@ -18,12 +21,15 @@ use super::{
     widgets::{BUTTON, DIM, ERROR, GAP, PADDING, TEXT, label},
 };
 use crate::{
-    gallery::{Gallery, GalleryAction, GalleryState},
+    gallery::{Gallery, GalleryAction, GalleryState, state::ScenarioResult},
     targets::NotUnderTest,
 };
 
 #[derive(Component, Debug, Clone, Copy)]
 pub(in crate::gallery) struct EntryResult(pub(super) usize);
+
+#[derive(Component, Debug, Clone, Copy)]
+pub(in crate::gallery) struct FailedVariants(usize);
 
 #[derive(Component, Debug, Clone, Copy)]
 pub(in crate::gallery) struct GroupHeading(usize);
@@ -117,6 +123,16 @@ pub(super) fn spawn_catalog(list: &mut ChildSpawnerCommands<'_>, gallery: &Galle
                         label(head, tags, DIM);
                     }
                 });
+                if gallery.variant_list().len() > 1 {
+                    let failed = label(item, "", ERROR);
+                    item.commands().entity(failed).insert((
+                        FailedVariants(at),
+                        Node {
+                            display: Display::None,
+                            ..Node::default()
+                        },
+                    ));
+                }
                 if let Some(disabled) = entry.scenario.disabled() {
                     label(item, disabled.describe(), DIM);
                 }
@@ -173,6 +189,36 @@ pub(in crate::gallery) fn filter_entries(
         let display = display_of(group_shown.get(*group).copied().unwrap_or(true));
         if node.display != display {
             node.display = display;
+        }
+    }
+}
+
+/// The entry's mark is the chosen variant's alone.
+pub(in crate::gallery) fn name_failed_variants(
+    state: Res<GalleryState>,
+    gallery: Res<Gallery>,
+    mut lines: Query<(&FailedVariants, &mut Text, &mut Node)>,
+) {
+    for (FailedVariants(entry), mut text, mut node) in &mut lines {
+        let failed: Vec<String> = gallery
+            .variant_list()
+            .iter()
+            .enumerate()
+            .filter(|(variant, _)| {
+                state.result_in(*entry, *variant) == Some(ScenarioResult::Failed)
+            })
+            .map(|(_, variant)| variant.to_string())
+            .collect();
+        let (display, wanted) = if failed.is_empty() {
+            (Display::None, String::new())
+        } else {
+            (Display::Flex, format!("Failed in: {}", failed.join(", ")))
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        if text.0 != wanted {
+            text.0 = wanted;
         }
     }
 }
