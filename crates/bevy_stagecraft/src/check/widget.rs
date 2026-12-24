@@ -3,12 +3,12 @@
 
 use crate::{
     probe::{describe_entity, is_within, unseen},
-    targets::{Detail, Lookup, Target, locate_with, painted_topmost},
+    targets::{Detail, Lookup, Target, disabled_above, disabled_by, locate_with, painted_topmost},
 };
 use bevy::{
     ecs::{entity::Entity, hierarchy::ChildOf, world::World},
     input_focus::InputFocus,
-    ui::{Checkable, Checked, InteractionDisabled, Pressed, Selectable, Selected, widget::Text},
+    ui::{Checkable, Checked, Pressed, Selectable, Selected, widget::Text},
     ui_widgets::{Button, MenuButton, MenuItem, SelectedTab, Slider, Tab, TextInput},
 };
 
@@ -97,10 +97,7 @@ pub(super) fn in_state(
         }
     };
     match state {
-        WidgetState::Disabled => holds(
-            world.get::<InteractionDisabled>(widget).is_some(),
-            "is not disabled",
-        ),
+        WidgetState::Disabled => holds(disabled_by(world, widget).is_some(), "is not disabled"),
         WidgetState::Checked => holds(world.get::<Checked>(widget).is_some(), "is not checked"),
         WidgetState::Selected => holds(is_selected(world, widget), "is not selected"),
         WidgetState::Pressed => holds(world.get::<Pressed>(widget).is_some(), "is not pressed"),
@@ -118,6 +115,15 @@ pub(super) fn in_state(
         WidgetState::OnTop => on_top(world, widget, label),
         WidgetState::Exists => Ok(()),
     }
+}
+
+/// Names the parent that disables the target's widget, if the widget is not disabled itself.
+pub(super) fn disabled_from_above(world: &World, target: &Target) -> Option<String> {
+    let Lookup::Found(node) = node(world, target, Detail::Omitted) else {
+        return None;
+    };
+    let widget = widget(world, node);
+    disabled_above(world, widget, disabled_by(world, widget)?)
 }
 
 /// Bevy derives `Selected` from `SelectedTab` only in `PostUpdate`.

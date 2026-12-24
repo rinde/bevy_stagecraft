@@ -47,7 +47,14 @@ impl Check {
     ) -> Verdict {
         match self {
             Self::Not(inner) => match inner.verdict(world, captures, waited, detail, true) {
-                Verdict::Holds => Verdict::Fails(format!("{inner} holds, but should not")),
+                Verdict::Holds => {
+                    let above = match inner.as_ref() {
+                        Self::Disabled(target) => widget::disabled_from_above(world, target),
+                        _ => None,
+                    };
+                    let why = above.map_or_default(|why| format!(": {why}"));
+                    Verdict::Fails(format!("{inner} holds, but should not{why}"))
+                }
                 Verdict::Fails(_) => Verdict::Holds,
                 other => other,
             },

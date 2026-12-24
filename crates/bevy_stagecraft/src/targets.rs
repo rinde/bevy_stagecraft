@@ -314,6 +314,14 @@ pub(crate) fn painted_topmost(world: &World, widget: Entity) -> Result<(), Strin
     actionable::painted_topmost(world, widget)
 }
 
+pub(crate) fn disabled_by(world: &World, widget: Entity) -> Option<Entity> {
+    actionable::disabled_by(world, widget)
+}
+
+pub(crate) fn disabled_above(world: &World, widget: Entity, by: Entity) -> Option<String> {
+    actionable::disabled_above(world, widget, by)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ResolvedTarget {
     pub position: Vec2,
