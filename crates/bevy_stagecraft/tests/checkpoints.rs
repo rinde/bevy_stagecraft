@@ -827,6 +827,56 @@ fn what_save_wrote_is_not_taken_for_an_edit() {
     assert_eq!(fs::read_to_string(&saved.path).expect("the file"), edited);
 }
 
+#[test]
+fn a_save_to_another_path_does_not_make_the_first_file_edited() {
+    let (mut saved, _) = record_with_two_checkpoints("checkpoints-saved-elsewhere");
+    let first = saved.path.clone();
+    let other = first.with_file_name("other.ron");
+    saved.path.clone_from(&other);
+    "a".clone_into(&mut saved.script.name);
+    saved.save().expect("saved");
+
+    saved.path.clone_from(&first);
+    "b".clone_into(&mut saved.script.name);
+    saved.save_expect(Vec::new()).expect("untouched");
+
+    saved.path.clone_from(&other);
+    "c".clone_into(&mut saved.script.name);
+    saved.save_expect(Vec::new()).expect("untouched too");
+
+    let edited = format!("{}// mine\n", fs::read_to_string(&first).expect("the file"));
+    fs::write(&first, &edited).expect("edited");
+    saved.path.clone_from(&first);
+    "d".clone_into(&mut saved.script.name);
+    let refused = saved.save_expect(Vec::new());
+    assert!(
+        matches!(refused, Err(SessionError::Edited { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(fs::read_to_string(&first).expect("the file"), edited);
+}
+
+#[test]
+fn the_last_write_moved_by_hand_is_not_taken_for_an_edit() {
+    let (mut saved, _) = record_with_two_checkpoints("checkpoints-moved-by-hand");
+    let first = saved.path.clone();
+    let moved = first.with_file_name("moved.ron");
+    "a".clone_into(&mut saved.script.name);
+    saved.save().expect("saved");
+
+    fs::rename(&first, &moved).expect("moved");
+    saved.path.clone_from(&moved);
+    "b".clone_into(&mut saved.script.name);
+    saved.save_expect(Vec::new()).expect("moved to a new path");
+
+    fs::rename(&moved, &first).expect("moved back");
+    saved.path.clone_from(&first);
+    "c".clone_into(&mut saved.script.name);
+    saved
+        .save_expect(Vec::new())
+        .expect("moved onto a path written before");
+}
+
 fn clicks_in(steps: &[Step]) -> usize {
     steps.iter().filter(|step| **step == Step::click()).count()
 }

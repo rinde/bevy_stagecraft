@@ -32,33 +32,44 @@ pub struct SavedSession {
     /// The steps without any checkpoint's checks, which [`Self::save_checks`] puts back.
     pub(super) recorded: Vec<Step>,
     pub(super) setup_files: SetupFiles,
-    pub(super) written: LastWrite,
+    pub(super) written: LastWrites,
 }
 
-/// The text last written for a session, which [`SavedSession::save`] sets through `&self`.
+/// The text last written to each path, latest last; [`SavedSession::save`] sets it through `&self`.
 #[derive(Debug, Default)]
-pub(super) struct LastWrite(Mutex<Option<String>>);
+pub(super) struct LastWrites(Mutex<Vec<(PathBuf, String)>>);
 
-impl LastWrite {
-    fn get(&self) -> Option<String> {
+impl LastWrites {
+    fn get(&self) -> Vec<(PathBuf, String)> {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
-    fn set(&self, text: String) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(text);
+    fn set(&self, path: &Path, text: String) {
+        let mut writes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        writes.retain(|(to, _)| to != path);
+        writes.push((path.to_path_buf(), text));
+    }
+
+    // The latest write counts at any path, for a file moved by hand.
+    fn holds(&self, path: &Path, found: &[u8]) -> bool {
+        let writes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let here = writes.iter().find(|(to, _)| to == path);
+        here.into_iter()
+            .chain(writes.last())
+            .any(|(_, text)| text.as_bytes() == found)
     }
 }
 
-impl Clone for LastWrite {
+impl Clone for LastWrites {
     fn clone(&self) -> Self {
         Self(Mutex::new(self.get()))
     }
 }
 
-impl PartialEq for LastWrite {
+impl PartialEq for LastWrites {
     fn eq(&self, other: &Self) -> bool {
         self.get() == other.get()
     }
@@ -76,7 +87,7 @@ impl SavedSession {
         self.restore_setup_files()?;
         let text = file_text(&self.script)?;
         write_text(&self.path, &text)?;
-        self.written.set(text);
+        self.written.set(&self.path, text);
         Ok(())
     }
 
@@ -95,12 +106,12 @@ impl SavedSession {
                         drop(fs::remove_file(&self.path));
                         cannot_write(&self.path, &error)
                     })?;
-                    self.written.set(text);
+                    self.written.set(&self.path, text);
                     return Ok(());
                 }
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                     if fs::read(&self.path).is_ok_and(|found| found == text.as_bytes()) {
-                        self.written.set(text);
+                        self.written.set(&self.path, text);
                         return Ok(());
                     }
                     // A file system that ignores case can hide the file from the listing.
@@ -163,10 +174,7 @@ impl SavedSession {
     /// A file holding `before`, what [`Self::save`] would have written, loses nothing either.
     fn rewrite(&self, before: &str) -> Result<(), SessionError> {
         match fs::read(&self.path) {
-            Ok(found)
-                if found != before.as_bytes()
-                    && self.written.get().map(String::into_bytes).as_ref() != Some(&found) =>
-            {
+            Ok(found) if found != before.as_bytes() && !self.written.holds(&self.path, &found) => {
                 return Err(SessionError::Edited {
                     path: self.path.clone(),
                 });
