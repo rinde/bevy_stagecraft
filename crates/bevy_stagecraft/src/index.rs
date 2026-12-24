@@ -43,6 +43,7 @@ pub fn picture_file(frame: u32) -> String {
 #[derive(Debug)]
 struct Reduced {
     failed: bool,
+    size: (u32, u32),
     png: Vec<u8>,
     thumbnail: Frame,
     /// `None` once it is in the GIF.
@@ -53,6 +54,7 @@ impl Reduced {
     fn new(capture: &Capture) -> Result<Self, CaptureError> {
         Ok(Self {
             failed: capture.meta.failed,
+            size: (capture.frame.width(), capture.frame.height()),
             png: capture.frame.to_png()?,
             thumbnail: capture.frame.scaled_to_width(FILMSTRIP_THUMB_WIDTH),
             gif: Some(capture.frame.scaled_to_width(GIF_WIDTH)),
@@ -105,18 +107,32 @@ pub(crate) struct Reel {
     encoded_to: Option<u32>,
     /// A picture came for a place the GIF is already past.
     stale: bool,
+    /// The largest width and height of the pictures.
+    largest: (u32, u32),
+    /// The pictures differ in size, so the GIF and filmstrip are made once all are here.
+    uneven: bool,
 }
 
 impl Reel {
     pub(crate) fn insert(&mut self, capture: &Capture) {
         let frame = capture.meta.frame;
         self.stale |= self.encoded_to.is_some_and(|encoded| frame <= encoded);
+        let (width, height) = (capture.frame.width(), capture.frame.height());
+        self.uneven |= !self.pictures.is_empty() && (width, height) != self.largest;
+        self.largest = (self.largest.0.max(width), self.largest.1.max(height));
         self.pictures.insert(frame, Reduced::new(capture));
+        if self.uneven {
+            // The GIF is made again from the PNGs, so what it would have used is dead weight.
+            self.gif = Gif::default();
+            for reduced in self.pictures.values_mut().flatten() {
+                reduced.gif = None;
+            }
+        }
     }
 
     /// Adds to the GIF the pictures before `awaited`, the first one still to come.
     pub(crate) fn encode_before(&mut self, awaited: Option<u32>) {
-        if self.stale {
+        if self.stale || self.uneven {
             return;
         }
         let from = self.encoded_to.map_or(0, |frame| frame.saturating_add(1));
@@ -150,9 +166,12 @@ pub(crate) fn write_scenario(
         pictures,
         mut gif,
         stale,
+        largest,
+        uneven,
         ..
     } = reel;
-    if stale {
+    let restart = stale || uneven;
+    if restart {
         gif = Gif::default();
     }
     let mut frames = Vec::with_capacity(pictures.len());
@@ -160,14 +179,23 @@ pub(crate) fn write_scenario(
     for (frame, reduced) in pictures {
         let Reduced {
             failed,
+            size,
             png,
-            thumbnail,
+            mut thumbnail,
             gif: mut small,
         } = reduced?;
         write_file(&folder.join(picture_file(frame)), &png)?;
         written.frames.push(picture_file(frame));
+        if uneven {
+            let mut full = Frame::from_png(&png)?;
+            if size != largest {
+                full = full.padded(largest.0, largest.1);
+            }
+            thumbnail = full.scaled_to_width(FILMSTRIP_THUMB_WIDTH);
+            small = Some(full.scaled_to_width(GIF_WIDTH));
+        }
         // The GIF starts over, and the pictures already in it are only here as PNGs.
-        if stale && small.is_none() {
+        if restart && small.is_none() {
             small = Some(Frame::from_png(&png)?.scaled_to_width(GIF_WIDTH));
         }
         if let Some(small) = small {
@@ -1393,6 +1421,74 @@ mod tests {
         assert_eq!(html, trace_html(&recording, trace, &[0, 6, 36]));
         assert!(html.contains("<img src=\"frame-"), "{html}");
         Ok(())
+    }
+
+    #[test]
+    fn pictures_of_different_sizes_are_padded_to_the_largest_width_and_height()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let folder = TestDir::new("index-uneven-reel");
+        let taken =
+            [(0, 800, 200), (6, 400, 600), (12, 800, 200)].map(|(frame, width, height)| Capture {
+                meta: CaptureMeta {
+                    frame,
+                    failed: false,
+                },
+                frame: Frame::filled(width, height, [200, 0, 0, 255]),
+            });
+        let mut reel = Reel::default();
+        for capture in &taken {
+            reel.insert(capture);
+            reel.encode_before(None);
+        }
+
+        write_scenario(&folder, reel, &traced_failure())?;
+
+        let padded: Vec<_> = taken
+            .iter()
+            .map(|capture| Capture {
+                meta: capture.meta.clone(),
+                frame: capture.frame.padded(800, 600),
+            })
+            .collect();
+        let cells: Vec<_> = padded
+            .iter()
+            .zip([Mark::Neutral, Mark::Pass, Mark::Pass])
+            .map(|(capture, mark)| FilmstripCell {
+                frame: capture.frame.scaled_to_width(FILMSTRIP_THUMB_WIDTH),
+                mark,
+                number: capture.meta.frame,
+            })
+            .collect();
+        let strip = filmstrip(&cells, FILMSTRIP_COLUMNS).ok_or("no filmstrip")?;
+        assert_eq!(fs::read(folder.join(FILMSTRIP_FILE))?, strip.to_png()?);
+        assert_eq!(fs::read(folder.join(GIF_FILE))?, gif_of(&padded)?);
+        for capture in &taken {
+            let png = fs::read(folder.join(picture_file(capture.meta.frame)))?;
+            assert_eq!(png, capture.frame.to_png()?, "kept at its own size");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_reel_of_different_sizes_keeps_no_pictures_for_the_gif() {
+        let mut reel = Reel::default();
+        for (frame, width) in [(0, 800), (6, 400), (12, 400)] {
+            reel.insert(&Capture {
+                meta: CaptureMeta {
+                    frame,
+                    failed: false,
+                },
+                frame: Frame::filled(width, 10, [200, 0, 0, 255]),
+            });
+        }
+
+        let kept: Vec<_> = reel
+            .pictures
+            .values()
+            .map(|reduced| reduced.as_ref().is_ok_and(|reduced| reduced.gif.is_some()))
+            .collect();
+
+        assert_eq!(kept, [false, false, false]);
     }
 
     #[test]

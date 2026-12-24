@@ -70,7 +70,8 @@ load. A `Screen(..)` position after a resize is in the new window.
 
 It works headless and in the gallery. In a real window the platform also
 reports the change, so the app may get a message twice, and a window manager
-may refuse the size. The [recorder](recording.md) refuses the scenario.
+may refuse the size. The [recorder](recording.md) takes each picture at the
+window's size.
 
 ## Double clicks and press times
 

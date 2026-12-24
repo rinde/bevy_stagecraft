@@ -145,9 +145,9 @@ Try it with `cargo run --example gallery --features gallery` (needs a display).
 
 ## An app that quits
 
-While a script plays, the gallery ignores the app's `AppExit::Success` (a Quit
-button the script clicks) and logs that it did, as the headless runner plays on.
-Run-all always counts as playing. A closed window or an `AppExit` with an error
+Once a scenario is selected, the gallery ignores the app's `AppExit::Success` (a Quit button) and logs that it did, as the headless runner plays on.
+That lasts until **Take over** or **Record**, whether or not the script is still moving: also while it is paused or finished, or the scenario is skipped.
+**Resume script** ignores it again, and a run-all ignores it throughout. A closed window or an `AppExit` with an error
 still ends the gallery, and after **Take over** so does the app's own exit.
 
 Order a system of your own that writes `AppExit` in `Last` before

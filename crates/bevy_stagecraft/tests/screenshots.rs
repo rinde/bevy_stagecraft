@@ -9,7 +9,7 @@ mod common;
 
 use std::{fs, path::Path};
 
-use bevy::prelude::*;
+use bevy::{camera::Viewport, prelude::*};
 use bevy_stagecraft::{
     Check, Recorder, RecorderPlugins, Scenario, ScreenshotSettings, Step, Target,
 };
@@ -104,6 +104,56 @@ fn gpu_a_screenshot_check_compares_with_its_baseline_and_writes_a_diff_on_a_chan
     assert!(updated.passed(), "failures: {:?}", updated.failures());
     let after = solid_colors(&dir, green).run_in(&mut recorder_app(false));
     assert!(after.passed(), "failures: {:?}", after.failures());
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_screenshot_of_a_node_under_an_offset_viewport_is_cropped_where_it_is_drawn() {
+    let dir = dir("recorder-screenshot-viewport");
+    let blue = Color::srgb_u8(30, 60, 220);
+    let scenario = Scenario::new("Viewport")
+        .window_size(320, 240)
+        .with_base_dir(&dir)
+        .setup(move |world| {
+            world.spawn((
+                Camera2d,
+                Camera {
+                    viewport: Some(Viewport {
+                        physical_position: UVec2::new(120, 80),
+                        physical_size: UVec2::new(200, 160),
+                        ..Viewport::default()
+                    }),
+                    ..Camera::default()
+                },
+            ));
+            world.spawn((
+                Name::new("Box"),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(20),
+                    top: px(10),
+                    width: px(60),
+                    height: px(40),
+                    ..Node::default()
+                },
+                BackgroundColor(blue),
+            ));
+        })
+        .step(Step::check(Check::screenshot_of(
+            "box",
+            Target::name("Box"),
+        )));
+
+    let report = scenario.run_in(&mut recorder_app(false));
+
+    let picture = image::open(dir.join("viewport/box.png"))
+        .unwrap_or_else(|error| panic!("{error}: {:?}", report.failures()))
+        .to_rgba8();
+    assert_eq!(picture.dimensions(), (60, 40));
+    assert!(
+        picture.pixels().all(|pixel| near(pixel.0, srgb8(blue))),
+        "the crop holds only the node"
+    );
 }
 
 #[test]

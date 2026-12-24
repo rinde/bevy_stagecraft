@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Check, Verdict, widget};
 use crate::outcome::Outcome;
-use crate::targets::{Detail, Lookup, Target, require_ui_node};
+use crate::targets::{Detail, Lookup, PointerSpace, Target, require_ui_node};
 
 pub(crate) const UPDATE_ENV: &str = "RIN_UPDATE_SNAPSHOTS";
 pub(crate) const DEFAULT_COLOR_TOLERANCE: u8 = 2;
@@ -321,6 +321,13 @@ impl Pictures {
         self.mismatched.iter().any(|kept| kept == name)
     }
 
+    #[cfg_attr(
+        not(feature = "record"),
+        expect(
+            clippy::missing_const_for_fn,
+            reason = "with `record`, a `const fn` cannot drop the old phase"
+        )
+    )]
     fn want(&mut self) {
         self.token = self.token.wrapping_add(1);
         self.waited = 0;
@@ -329,12 +336,9 @@ impl Pictures {
 
     fn advance(&mut self) -> Option<Result<Picture, String>> {
         match core::mem::take(&mut self.phase) {
-            Phase::Idle => {
-                self.want();
-                None
-            }
+            Phase::Idle => self.want(),
             #[cfg(feature = "record")]
-            Phase::Ready(picture) => Some(picture),
+            Phase::Ready(picture) => return Some(picture),
             waiting => {
                 self.waited += 1;
                 if self.waited > MAX_PICTURE_FRAMES {
@@ -344,9 +348,9 @@ impl Pictures {
                     )));
                 }
                 self.phase = waiting;
-                None
             }
         }
+        None
     }
 }
 
@@ -641,11 +645,12 @@ pub(super) fn verdict(world: &World, check: &Check, negated: bool) -> Verdict {
 const EDGE_EPSILON: f32 = 1e-3;
 
 /// The upright bounding box under the complete [`UiGlobalTransform`], widened
-/// to whole pixels. Clipped on the left and top here, the rest by [`Picture::crop`].
+/// to whole pixels and clipped to the camera's viewport, in pixels of the render target.
 fn node_rectangle(world: &World, node: Entity) -> Option<(UVec2, UVec2)> {
     let computed = world.get::<ComputedNode>(node)?;
     let transform = world.get::<UiGlobalTransform>(node)?.affine();
-    Some(bounds(transform, computed.size()))
+    let (left_top, size) = bounds(transform, computed.size());
+    Some(PointerSpace::of(world, node, computed).to_target(left_top, size))
 }
 
 fn bounds(transform: Affine2, size: Vec2) -> (UVec2, UVec2) {
@@ -937,6 +942,7 @@ mod tests {
     use super::*;
     use crate::{HeadlessPlugins, targets::Target, test_dir::TestDir};
     use bevy::{
+        camera::Viewport,
         prelude::*,
         ui::{UiTransform, px},
     };
@@ -1020,12 +1026,19 @@ mod tests {
     fn laid_out_child_rectangle(
         transform: UiTransform,
         scale_factor: f32,
+        viewport: Option<Viewport>,
     ) -> Option<(UVec2, UVec2)> {
         let mut app = App::new();
         app.add_plugins(HeadlessPlugins::default().with_scale_factor(scale_factor));
         app.finish();
         app.cleanup();
-        app.world_mut().spawn(Camera2d);
+        app.world_mut().spawn((
+            Camera2d,
+            Camera {
+                viewport,
+                ..Camera::default()
+            },
+        ));
         let child = app
             .world_mut()
             .spawn(Node {
@@ -1059,21 +1072,56 @@ mod tests {
     #[test]
     fn a_child_of_a_parent_turned_a_quarter_turn_is_cropped_with_width_and_height_swapped() {
         let rectangle =
-            laid_out_child_rectangle(UiTransform::from_rotation(Rot2::degrees(90.0)), 1.0);
+            laid_out_child_rectangle(UiTransform::from_rotation(Rot2::degrees(90.0)), 1.0, None);
         assert_eq!(rectangle, Some((UVec2::new(160, 20), UVec2::new(30, 40))));
     }
 
     #[test]
     fn a_child_of_a_scaled_parent_is_cropped_to_the_scaled_box_clipped_to_the_picture() {
-        let rectangle = laid_out_child_rectangle(UiTransform::from_scale(Vec2::splat(2.0)), 1.0);
+        let rectangle =
+            laid_out_child_rectangle(UiTransform::from_scale(Vec2::splat(2.0)), 1.0, None);
         assert_eq!(rectangle, Some((UVec2::new(0, 20), UVec2::new(70, 60))));
     }
 
     #[test]
     fn at_a_physical_scale_factor_of_two_the_crop_is_in_physical_pixels() {
         let rectangle =
-            laid_out_child_rectangle(UiTransform::from_rotation(Rot2::degrees(90.0)), 2.0);
+            laid_out_child_rectangle(UiTransform::from_rotation(Rot2::degrees(90.0)), 2.0, None);
         assert_eq!(rectangle, Some((UVec2::new(320, 40), UVec2::new(60, 80))));
+    }
+
+    fn viewport_at_300_60(physical_size: UVec2) -> Viewport {
+        Viewport {
+            physical_position: UVec2::new(300, 60),
+            physical_size,
+            ..Viewport::default()
+        }
+    }
+
+    #[test]
+    fn the_crop_under_an_offset_viewport_is_moved_by_its_corner() {
+        let rectangle = laid_out_child_rectangle(
+            UiTransform::IDENTITY,
+            1.0,
+            Some(viewport_at_300_60(UVec2::new(400, 300))),
+        );
+        assert_eq!(rectangle, Some((UVec2::new(370, 120), UVec2::new(40, 30))));
+    }
+
+    #[test]
+    fn the_crop_is_clipped_to_an_offset_viewport() {
+        let partly = laid_out_child_rectangle(
+            UiTransform::IDENTITY,
+            1.0,
+            Some(viewport_at_300_60(UVec2::new(90, 75))),
+        );
+        assert_eq!(partly, Some((UVec2::new(370, 120), UVec2::new(20, 15))));
+        let outside = laid_out_child_rectangle(
+            UiTransform::IDENTITY,
+            1.0,
+            Some(viewport_at_300_60(UVec2::new(60, 75))),
+        );
+        assert_eq!(outside, Some((UVec2::new(360, 120), UVec2::new(0, 15))));
     }
 
     #[test]

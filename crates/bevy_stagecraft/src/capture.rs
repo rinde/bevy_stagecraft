@@ -208,6 +208,13 @@ impl Frame {
         Self::new(width, height, image.into_raw()).ok_or(CaptureError::BadSize)
     }
 
+    /// In the top left of a picture of this size, unscaled; what does not fit is cut off.
+    pub(crate) fn padded(&self, width: u32, height: u32) -> Self {
+        let mut padded = Self::filled(width, height, STRIP_BACKGROUND);
+        padded.blit(self, 0, 0);
+        padded
+    }
+
     /// Returns the frame unchanged if it is not wider than `width`.
     #[must_use]
     pub fn scaled_to_width(&self, width: u32) -> Self {
@@ -574,6 +581,15 @@ mod tests {
     fn scaling_never_enlarges_a_frame() {
         let frame = flat(4, 4, [1, 2, 3, 255]);
         assert_eq!(frame.scaled_to_width(10), frame, "wider target is a no-op");
+    }
+
+    #[test]
+    fn padding_keeps_the_picture_unscaled_in_the_top_left() {
+        let padded = flat(2, 1, [1, 2, 3, 255]).padded(3, 2);
+        assert_eq!((padded.width(), padded.height()), (3, 2));
+        assert_eq!(padded.pixel(1, 0), Some([1, 2, 3, 255]));
+        assert_eq!(padded.pixel(2, 0), Some(STRIP_BACKGROUND));
+        assert_eq!(padded.pixel(0, 1), Some(STRIP_BACKGROUND));
     }
 
     #[test]

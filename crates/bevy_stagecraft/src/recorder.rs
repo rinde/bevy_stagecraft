@@ -7,25 +7,30 @@ use core::fmt;
 use std::{path, path::Path, path::PathBuf};
 
 use bevy::{
-    app::{App, First, Last, Plugin, PluginGroup, PluginGroupBuilder, PostUpdate, Startup},
+    app::{
+        App, First, Last, Plugin, PluginGroup, PluginGroupBuilder, PostUpdate, PreUpdate, Startup,
+    },
     asset::{Assets, Handle, RenderAssetUsages},
     camera::{
-        Camera, CameraUpdateSystems, ImageRenderTarget, NormalizedRenderTarget, RenderTarget,
+        Camera, CameraUpdateSystems, ImageRenderTarget, NormalizedRenderTarget, Projection,
+        RenderTarget,
         visibility::{Visibility, VisibilitySystems},
     },
     core_pipeline::CorePipelinePlugin,
     ecs::{
+        change_detection::DetectChangesMut,
         component::Component,
         entity::Entity,
         observer::On,
         query::{Added, With},
         resource::Resource,
         schedule::{IntoScheduleConfigs, SystemSet},
-        system::{Commands, ParamSet, Query, Res, ResMut},
+        system::{Commands, IntoSystem, ParamSet, Query, Res, ResMut},
         world::World,
     },
     image::{Image, ImagePlugin},
-    picking::input::PointerInputSettings,
+    math::UVec2,
+    picking::{input::PointerInputSettings, pointer::PointerLocation},
     render::{
         RenderPlugin,
         render_resource::TextureFormat,
@@ -47,7 +52,7 @@ use crate::{
     },
     headless::{DEFAULT_SCALE_FACTOR, DEFAULT_WINDOW_SIZE, HeadlessPlugins, RenderCameraSupport},
     index::{self, Reel},
-    input::SyntheticInput,
+    input::{SyntheticInput, SyntheticInputSystems},
     json_report,
     overlay::{CursorOverlayPlugin, OverlayRoot},
     player::{
@@ -73,8 +78,14 @@ pub const MAX_DRAIN_FRAMES: u32 = 240;
 pub const MAX_SCENARIO_FRAMES: u32 = 1_000_000;
 pub const DEFAULT_GROUP: &str = "Scenarios";
 
+/// The picture the window's cameras draw into: a new one each time the window changes its size
+/// or scale factor.
 #[derive(Resource, Debug, Clone)]
 pub struct RecorderTarget(pub Handle<Image>);
+
+/// The scale factor [`RecorderTarget`] is drawn at.
+#[derive(Resource, Debug, Clone, Copy)]
+struct TargetScale(f32);
 
 #[derive(Resource, Debug, Default)]
 pub struct Captures {
@@ -202,6 +213,13 @@ impl Plugin for RecorderSupport {
             .add_systems(First, show_overlay_again)
             .add_systems(Startup, create_target)
             .add_systems(
+                PreUpdate,
+                // In the step's frame, before the pointer is used.
+                follow_window
+                    .after(ScenarioSystems::Play)
+                    .before(SyntheticInputSystems::Drain),
+            )
+            .add_systems(
                 PostUpdate,
                 // Name every set that reads a camera's target: Bevy chains them only weakly.
                 hide_overlay_for_picture
@@ -209,7 +227,10 @@ impl Plugin for RecorderSupport {
             )
             .add_systems(
                 PostUpdate,
-                retarget_cameras
+                // Follows again, so this frame's picture shows a change the app made itself. Piped:
+                // one more system here reorders Bevy's own, which changes pixels.
+                follow_window
+                    .pipe(retarget_cameras)
                     .in_set(RecorderSystems::Retarget)
                     .before(CameraUpdateSystems)
                     .before(UiSystems::Prepare)
@@ -237,10 +258,10 @@ fn request_check_picture(
     mut commands: Commands,
     mut pictures: ResMut<Pictures>,
     target: Option<Res<RecorderTarget>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    scale: Option<Res<TargetScale>>,
     already: Query<Entity, (With<CaptureMeta>, Added<Screenshot>)>,
 ) {
-    let Some(target) = target else {
+    let (Some(target), Some(scale)) = (target, scale) else {
         return;
     };
     let Some(token) = pictures.begin_taking() else {
@@ -251,13 +272,7 @@ fn request_check_picture(
         commands.entity(entity).insert(CheckPicture(token));
         return;
     }
-    let scale_factor = windows
-        .iter()
-        .next()
-        .map_or(DEFAULT_SCALE_FACTOR, |window| {
-            window.resolution.scale_factor()
-        });
-    commands.spawn((screenshot(&target.0, scale_factor), CheckPicture(token)));
+    commands.spawn((screenshot(&target.0, scale.0), CheckPicture(token)));
 }
 
 fn store_check_picture(
@@ -307,29 +322,88 @@ fn create_target(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut input: ResMut<SyntheticInput>,
 ) {
-    let (width, height, scale_factor) = windows.iter().next().map_or(
-        (
-            DEFAULT_WINDOW_SIZE.0,
-            DEFAULT_WINDOW_SIZE.1,
-            DEFAULT_SCALE_FACTOR,
-        ),
-        |window| {
-            (
-                window.resolution.physical_width(),
-                window.resolution.physical_height(),
-                window.resolution.scale_factor(),
-            )
-        },
+    let (size, scale_factor) = windows.iter().next().map_or_else(
+        || (UVec2::from(DEFAULT_WINDOW_SIZE), DEFAULT_SCALE_FACTOR),
+        picture_of,
     );
-    let mut image = Image::new_target_texture(width, height, TextureFormat::Rgba8UnormSrgb, None);
-    // Keep the data on the CPU side so the handle is also a normal image.
-    image.asset_usage = RenderAssetUsages::default();
-    let handle = images.add(image);
+    let handle = images.add(target_image(size));
     input.set_target(Some(NormalizedRenderTarget::Image(image_target(
         &handle,
         scale_factor,
     ))));
     commands.insert_resource(RecorderTarget(handle));
+    commands.insert_resource(TargetScale(scale_factor));
+}
+
+/// The size in physical pixels and the scale factor of the picture a window needs.
+fn picture_of(window: &Window) -> (UVec2, f32) {
+    let resolution = &window.resolution;
+    // A very small scale factor rounds to no pixels, which no texture can have.
+    (
+        resolution.physical_size().max(UVec2::ONE),
+        resolution.scale_factor(),
+    )
+}
+
+fn target_image(size: UVec2) -> Image {
+    let mut image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
+    // Keep the data on the CPU side so the handle is also a normal image.
+    image.asset_usage = RenderAssetUsages::default();
+    image
+}
+
+/// Moves the cameras and the pointers to a new target once the window no longer matches it.
+fn follow_window(
+    target: Option<ResMut<RecorderTarget>>,
+    scale: Option<ResMut<TargetScale>>,
+    mut images: ResMut<Assets<Image>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut input: ResMut<SyntheticInput>,
+    mut cameras: Query<(&mut Camera, &mut RenderTarget, &mut Projection)>,
+    mut pointers: Query<&mut PointerLocation>,
+) {
+    let (Some(mut target), Some(mut scale), Some(window)) = (target, scale, windows.iter().next())
+    else {
+        return;
+    };
+    let (size, scale_factor) = picture_of(window);
+    let same_size = images
+        .get(&target.0)
+        .is_some_and(|image| image.size() == size);
+    if same_size && scale.0.to_bits() == scale_factor.to_bits() {
+        return;
+    }
+    let old = image_target(&target.0, scale.0);
+    let handle = images.add(target_image(size));
+    let new = image_target(&handle, scale_factor);
+    let rescale = scale_factor / scale.0;
+    for (mut camera, mut render_target, mut projection) in &mut cameras {
+        if !matches!(&*render_target, RenderTarget::Image(image) if *image == old) {
+            continue;
+        }
+        *render_target = RenderTarget::Image(new.clone());
+        // The new image's asset event comes after the camera update, which would leave this
+        // frame laid out for the old size.
+        projection.set_changed();
+        // Bevy does this for a window that is rescaled, but not for an image.
+        if let Some(viewport) = &mut camera.viewport {
+            let rescaled = |pixels: UVec2| (pixels.as_vec2() * rescale).as_uvec2();
+            viewport.physical_position = rescaled(viewport.physical_position);
+            viewport.physical_size = rescaled(viewport.physical_size);
+        }
+    }
+    let new_pointer_target = NormalizedRenderTarget::Image(new);
+    // Only a move gives a pointer a new location, and a click may come first.
+    for mut pointer in &mut pointers {
+        if let Some(location) = &mut pointer.location
+            && location.target == NormalizedRenderTarget::Image(old.clone())
+        {
+            location.target = new_pointer_target.clone();
+        }
+    }
+    input.set_target(Some(new_pointer_target));
+    target.0 = handle;
+    scale.0 = scale_factor;
 }
 
 /// The cameras' and the pointer's targets must be equal, scale factor included.
@@ -345,22 +419,19 @@ fn image_target(handle: &Handle<Image>, scale_factor: f32) -> ImageRenderTarget 
 fn retarget_cameras(
     mut commands: Commands,
     target: Option<Res<RecorderTarget>>,
+    scale: Option<Res<TargetScale>>,
     mut cameras: ParamSet<(
         DefaultUiCamera,
         Query<(Entity, &mut RenderTarget), With<Camera>>,
     )>,
     marked: Query<(), With<IsDefaultUiCamera>>,
-    primary: Query<(Entity, &Window), With<PrimaryWindow>>,
+    primary: Query<Entity, With<PrimaryWindow>>,
 ) {
-    let Some(target) = target else {
+    let (Some(target), Some(scale)) = (target, scale) else {
         return;
     };
     let default = cameras.p0().get();
     let primary = primary.iter().next();
-    let scale_factor = primary.map_or(DEFAULT_SCALE_FACTOR, |(_, window)| {
-        window.resolution.scale_factor()
-    });
-    let primary = primary.map(|(entity, _)| entity);
     for (entity, mut render_target) in &mut cameras.p1() {
         let to_window = match &*render_target {
             RenderTarget::Window(WindowRef::Primary) => true,
@@ -370,7 +441,7 @@ fn retarget_cameras(
         if !to_window {
             continue;
         }
-        *render_target = RenderTarget::Image(image_target(&target.0, scale_factor));
+        *render_target = RenderTarget::Image(image_target(&target.0, scale.0));
         if default == Some(entity) && marked.is_empty() {
             commands.entity(entity).insert(IsDefaultUiCamera);
         }
@@ -383,13 +454,13 @@ fn request_frames(
     report: Res<ScenarioReport>,
     player: Res<ScenarioPlayer>,
     target: Option<Res<RecorderTarget>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    scale: Option<Res<TargetScale>>,
 ) {
     let frame = report.frames;
     if !captures.enabled || frame == 0 || captures.last_requested == Some(frame) {
         return;
     }
-    let Some(target) = target else {
+    let (Some(target), Some(scale)) = (target, scale) else {
         return;
     };
     let stepped = report
@@ -410,13 +481,7 @@ fn request_frames(
     };
     captures.last_requested = Some(frame);
     captures.expect(frame);
-    let scale_factor = windows
-        .iter()
-        .next()
-        .map_or(DEFAULT_SCALE_FACTOR, |window| {
-            window.resolution.scale_factor()
-        });
-    commands.spawn((screenshot(&target.0, scale_factor), meta));
+    commands.spawn((screenshot(&target.0, scale.0), meta));
 }
 
 /// Name the image with the cameras' scale factor: Bevy keys the output by the whole target,
@@ -447,19 +512,15 @@ fn store_capture(
 
 /// The picture comes back after the next update.
 pub fn request_capture(world: &mut World, meta: CaptureMeta) {
-    let Some(target) = world.get_resource::<RecorderTarget>().cloned() else {
+    let (Some(target), Some(&TargetScale(scale_factor))) = (
+        world.get_resource::<RecorderTarget>().cloned(),
+        world.get_resource::<TargetScale>(),
+    ) else {
         return;
     };
     if let Some(mut captures) = world.get_resource_mut::<Captures>() {
         captures.expect(meta.frame);
     }
-    let scale_factor = world
-        .query_filtered::<&Window, With<PrimaryWindow>>()
-        .iter(world)
-        .next()
-        .map_or(DEFAULT_SCALE_FACTOR, |window| {
-            window.resolution.scale_factor()
-        });
     world.spawn((screenshot(&target.0, scale_factor), meta));
 }
 
@@ -527,12 +588,6 @@ fn has_screenshot(scenario: &Scenario) -> bool {
         .iter()
         .any(|flat| matches!(flat.step, Step::Check(check) if check.has_screenshot()))
         || scenario.expects().iter().any(Check::has_screenshot)
-}
-
-fn changes_the_window(scenario: &Scenario) -> bool {
-    flatten(scenario.script())
-        .iter()
-        .any(|flat| matches!(flat.step, Step::Resize { .. } | Step::Rescale(_)))
 }
 
 /// Why each scenario may not use its baselines: others in the run would overwrite them.
@@ -764,12 +819,6 @@ impl Recorder {
         if variant.skips(written) {
             return (RecordingOutcome::Skipped, None);
         }
-        if changes_the_window(written) {
-            return (
-                RecordingOutcome::Errored(ScenarioError::ResizesWindow),
-                None,
-            );
-        }
         let refused = variant.problem(written).map(|problem| problem.to_string());
         match self.play(&planned.scenario, refused, shared_name, capture) {
             Ok((report, pictures, trace)) => {
@@ -957,8 +1006,11 @@ fn unique_slug(name: &str, used: &mut Vec<String>) -> String {
 }
 
 #[cfg(test)]
+#[expect(clippy::expect_used, reason = "tests may panic on a broken setup")]
 mod tests {
     #![allow(clippy::panic, reason = "tests may panic")]
+
+    use bevy::{camera::Viewport, ecs::system::RunSystemOnce};
 
     use super::*;
     use crate::test_dir::TestDir;
@@ -999,6 +1051,46 @@ mod tests {
             "scenario",
             "nothing usable left"
         );
+    }
+
+    #[test]
+    fn a_rescale_rescales_the_viewport_of_a_camera_as_it_would_in_a_window() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<SyntheticInput>();
+        let handle = world
+            .get_resource_mut::<Assets<Image>>()
+            .expect("images")
+            .add(target_image(UVec2::new(100, 80)));
+        let mut window = Window::default();
+        window.resolution.set_scale_factor_override(Some(2.0));
+        window.resolution.set_physical_resolution(200, 160);
+        world.spawn((window, PrimaryWindow));
+        let camera = world
+            .spawn((
+                Camera {
+                    viewport: Some(Viewport {
+                        physical_position: UVec2::new(10, 20),
+                        physical_size: UVec2::new(30, 40),
+                        ..Viewport::default()
+                    }),
+                    ..Camera::default()
+                },
+                RenderTarget::Image(image_target(&handle, 1.0)),
+                Projection::default(),
+            ))
+            .id();
+        world.insert_resource(RecorderTarget(handle));
+        world.insert_resource(TargetScale(1.0));
+
+        world.run_system_once(follow_window).expect("it runs");
+
+        let viewport = world
+            .get::<Camera>(camera)
+            .and_then(|camera| camera.viewport.clone())
+            .expect("a viewport");
+        assert_eq!(viewport.physical_position, UVec2::new(20, 40));
+        assert_eq!(viewport.physical_size, UVec2::new(60, 80));
     }
 
     #[test]
