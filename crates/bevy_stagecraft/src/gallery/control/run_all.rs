@@ -41,6 +41,25 @@ fn nothing_to_play(gallery: &Gallery, state: &GalleryState) -> Option<String> {
     })
 }
 
+fn outcome_name(gallery: Option<&Gallery>, entry: usize, variant: usize) -> Option<String> {
+    let gallery = gallery?;
+    let name = gallery.listed_names().into_iter().nth(entry)?;
+    Some(
+        gallery
+            .variant(variant)
+            .cloned()
+            .unwrap_or_default()
+            .label(&name),
+    )
+}
+
+fn played_name(world: &World, state: &GalleryState, report: &ScenarioReport) -> String {
+    state
+        .selected()
+        .and_then(|entry| outcome_name(world.get_resource::<Gallery>(), entry, state.variant))
+        .unwrap_or_else(|| report.name.clone())
+}
+
 pub(super) fn record_outcome(world: &World, state: &mut GalleryState) {
     let Some(report) = world.get_resource::<ScenarioReport>() else {
         return;
@@ -50,9 +69,10 @@ pub(super) fn record_outcome(world: &World, state: &mut GalleryState) {
         .and_then(|index| world.get_resource::<Gallery>()?.get(index))
         .and_then(|entry| entry.scenario.should_fail_reason());
     let failures = report.failure_lines(should_fail);
+    let name = played_name(world, state, report);
     if let Some(run) = state.run_all.as_mut() {
         run.report.outcomes.push(ScenarioOutcome {
-            name: report.name.clone(),
+            name,
             failures,
             skipped: false,
         });
@@ -71,10 +91,14 @@ pub(in crate::gallery) fn cut_run_short(world: &mut World) {
         return;
     };
     let playing = matches!(state.run, Run::Active { .. });
+    let unfinished = world
+        .get_resource::<ScenarioReport>()
+        .filter(|_| playing)
+        .map(|report| played_name(world, &state, report));
     if let Some(run) = state.run_all.as_mut() {
-        if let Some(report) = world.get_resource::<ScenarioReport>().filter(|_| playing) {
+        if let Some(name) = unfinished {
             run.report.outcomes.push(ScenarioOutcome {
-                name: report.name.clone(),
+                name,
                 failures: vec!["not finished: the run ended early".to_owned()],
                 skipped: false,
             });
@@ -125,8 +149,9 @@ pub(super) fn run_next(world: &mut World, state: &mut GalleryState) {
             break;
         };
         advance_slot(state);
+        let name = outcome_name(world.get_resource::<Gallery>(), entry, at)
+            .unwrap_or_else(|| variant.label(scenario.name()));
         if let Some(error) = broken {
-            let name = variant.label(scenario.name());
             if let Some(run) = state.run_all.as_mut() {
                 run.report.outcomes.push(ScenarioOutcome {
                     name,
@@ -140,7 +165,6 @@ pub(super) fn run_next(world: &mut World, state: &mut GalleryState) {
             .get_resource::<Gallery>()
             .is_some_and(|gallery| hidden_by_tag(gallery, state, &scenario));
         if variant.skips(&scenario) || scenario.disabled().is_some() || hidden {
-            let name = variant.label(scenario.name());
             if let Some(run) = state.run_all.as_mut() {
                 run.report.outcomes.push(ScenarioOutcome {
                     name,
@@ -152,7 +176,7 @@ pub(super) fn run_next(world: &mut World, state: &mut GalleryState) {
         }
         if let Some(run) = state.run_all.as_mut().filter(|run| run.cut_short) {
             run.report.outcomes.push(ScenarioOutcome {
-                name: variant.label(scenario.name()),
+                name,
                 failures: vec!["not played: the run ended early".to_owned()],
                 skipped: false,
             });

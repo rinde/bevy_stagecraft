@@ -3,6 +3,7 @@
 
 use alloc::sync::Arc;
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
     time::SystemTime,
@@ -16,7 +17,7 @@ use bevy::{
 use super::Reload;
 use crate::{
     check::Check,
-    files::{load_ron_file, name_below, ron_files},
+    files::{load_ron_file, name_below, path_below, ron_files},
     scenario::Scenario,
     script::Registry,
     variant::{Variant, repeated_name, repeated_name_text},
@@ -51,6 +52,8 @@ pub struct GalleryEntry {
     pub scenario: Scenario,
     pub description: String,
     source: Option<PathBuf>,
+    /// `source` below its watched directory; empty for an entry without a file.
+    below: String,
     error: Option<String>,
     /// A placeholder that cannot be played: no version of the file has loaded.
     unloaded: bool,
@@ -69,6 +72,7 @@ impl GalleryEntry {
             scenario,
             description: String::new(),
             source: None,
+            below: String::new(),
             error: None,
             unloaded: false,
             stamp: None,
@@ -80,6 +84,7 @@ impl GalleryEntry {
     fn from_file(dir: &Path, path: &Path, registry: &Registry, prepare: Option<&Prepare>) -> Self {
         let mut entry = Self::new(Scenario::new(name_below(dir, path)));
         entry.source = Some(path.to_path_buf());
+        entry.below = path_below(dir, path);
         entry.unloaded = true;
         entry.reload(registry, prepare);
         entry
@@ -133,8 +138,13 @@ impl GalleryEntry {
 
     #[must_use]
     pub fn matches(&self, group: &str, filter: &str) -> bool {
-        let haystack =
-            format!("{} {} {group}", self.scenario.name(), self.description).to_lowercase();
+        let haystack = format!(
+            "{} {} {group} {}",
+            self.scenario.name(),
+            self.description,
+            self.below
+        )
+        .to_lowercase();
         filter
             .to_lowercase()
             .split_whitespace()
@@ -383,7 +393,8 @@ impl Gallery {
             .any(|(_, entry)| entry.scenario.tag_names().iter().any(|own| own == tag))
     }
 
-    /// Indexes of the entries whose name, description or group title holds every word of `filter`.
+    /// Indexes of the entries whose name, description, group title or file path below its
+    /// directory holds every word of `filter`.
     #[must_use]
     pub fn matching(&self, filter: &str) -> Vec<usize> {
         let mut found = Vec::new();
@@ -397,6 +408,24 @@ impl Gallery {
             first += group.entries.len();
         }
         found
+    }
+
+    /// Each entry's name, followed by its path where another entry has the same name.
+    pub(super) fn listed_names(&self) -> Vec<String> {
+        let mut uses = HashMap::<&str, usize>::new();
+        for (_, entry) in self.entries() {
+            *uses.entry(entry.scenario.name()).or_default() += 1;
+        }
+        self.entries()
+            .map(|(_, entry)| {
+                let name = entry.scenario.name();
+                if !entry.below.is_empty() && uses.get(name).is_some_and(|uses| *uses > 1) {
+                    format!("{name} ({})", entry.below)
+                } else {
+                    name.to_owned()
+                }
+            })
+            .collect()
     }
 
     pub(super) fn listed(&self, filter: &str, tag: Option<&str>) -> Vec<usize> {

@@ -132,7 +132,11 @@ pub fn ron_files(dir: impl AsRef<Path>) -> Result<Vec<PathBuf>, LoadError> {
 
 /// The path below `dir` without the extension, with `/` on every platform.
 pub(crate) fn name_below(dir: &Path, path: &Path) -> String {
-    let below = path.strip_prefix(dir).unwrap_or(path).with_extension("");
+    path_below(dir, &path.with_extension(""))
+}
+
+pub(crate) fn path_below(dir: &Path, path: &Path) -> String {
+    let below = path.strip_prefix(dir).unwrap_or(path);
     let parts: Vec<_> = below
         .components()
         .map(|part| part.as_os_str().to_string_lossy())
