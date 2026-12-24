@@ -504,7 +504,7 @@ fn every_locator_is_spelled_out_in_ron_and_plays_from_a_file() {
 }
 
 #[test]
-fn a_misspelt_component_is_a_load_error_wherever_the_target_is() {
+fn a_misspelled_component_is_a_load_error_wherever_the_target_is() {
     for steps in [
         "MoveTo(Component(\"PauseButon\"))",
         "Check(Exists(Within(Name(\"pause\"), Component(\"PauseButon\"))))",

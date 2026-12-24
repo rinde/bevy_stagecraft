@@ -98,7 +98,7 @@ fn a_file_value_is_read_as_the_app_type_and_written_back_in_its_own_form() {
 }
 
 #[test]
-fn a_misspelt_variant_is_a_load_error_naming_the_step_and_listing_the_variants() {
+fn a_misspelled_variant_is_a_load_error_naming_the_step_and_listing_the_variants() {
     let error = load_steps("Check(App(Actvated(1)))", &registry()).unwrap_err();
     let LoadError::BadAppValue {
         extension,

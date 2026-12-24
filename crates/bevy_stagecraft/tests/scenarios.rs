@@ -274,10 +274,10 @@ fn an_app_target_written_as_ron_in_rust_is_read_as_the_apps_type_when_it_is_used
         .run_headless();
     assert!(report.passed(), "{:?}", report.failures());
 
-    let misspelt = Scenario::new("misspelt")
+    let misspelled = Scenario::new("misspelled")
         .step(Step::move_to(written("Rwo(1.0)")))
         .run_headless();
-    let failure = &misspelt.failures()[0];
+    let failure = &misspelled.failures()[0];
     assert!(
         failure.contains("`Rwo(1.0)` is not a `LatticeTarget`") && failure.contains("`Row(f32)`"),
         "{failure}"

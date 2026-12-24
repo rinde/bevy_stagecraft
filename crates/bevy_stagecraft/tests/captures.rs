@@ -482,7 +482,7 @@ fn the_trace_shows_what_a_step_captured() {
 }
 
 #[test]
-fn a_misspelt_key_in_the_long_form_is_a_load_error() {
+fn a_misspelled_key_in_the_long_form_is_a_load_error() {
     for key in ["pluss", "pls", "Plus"] {
         let error = load(&format!(
             r#"steps: [Capture(name: "n", value: Resource(path: "Editor.uses")), Check(Resource(path: "Editor.uses", is: Eq(Captured(name: "n", {key}: 3))))]"#
