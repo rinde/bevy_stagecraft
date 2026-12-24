@@ -14,7 +14,7 @@ use bevy::{
 use bevy_stagecraft::{
     AppCheck, AppTarget, AppTargetValue, Check, CheckResult, HeadlessPlugins, Modifiers, Outcome,
     Probe, ReflectAppCheck, ReflectAppTarget, ResolvedTarget, Scenario, ScenarioPlayerPlugin,
-    ScenarioReport, Step, Target,
+    ScenarioReport, Step, Target, TargetDescriptions,
 };
 
 #[derive(Resource, Default, Reflect)]
@@ -329,6 +329,28 @@ fn the_report_resource_is_readable_after_the_run() {
 }
 
 #[test]
+fn a_failed_check_is_reported_once_in_the_words_of_the_app() {
+    let pause = Target::text("Pause");
+    let report = Scenario::new("described")
+        .setup(|world| {
+            spawn_ui(world);
+            world
+                .get_resource_or_init::<TargetDescriptions>()
+                .add(|target| matches!(target, Target::Text(_)).then(|| "the button".to_owned()));
+        })
+        .step(Step::move_to(pause))
+        .step(Step::click())
+        .step(Step::check(Check::shows("Row 99")))
+        .run_headless();
+    let failures = report.failures();
+    assert_eq!(
+        failures,
+        [r#"step 3 (Check: "Row 99" is shown): no UI node shows "Row 99""#]
+    );
+    assert_eq!(report.step_words[1], "Click: the button");
+}
+
+#[test]
 fn a_failing_step_in_a_group_names_the_group_path() {
     let report = Scenario::new("grouped")
         .setup(spawn_ui)
@@ -346,7 +368,7 @@ fn a_failing_step_in_a_group_names_the_group_path() {
     let failures = report.failures();
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert!(
-        failures[0].starts_with("raise the bridge > pull the lever > step 2"),
+        failures[0].starts_with("raise the bridge > pull the lever > step 3"),
         "the failure should lead with the group path and the step's flat number: {failures:?}"
     );
     assert_eq!(

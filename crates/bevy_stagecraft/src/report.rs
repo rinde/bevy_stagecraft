@@ -11,6 +11,7 @@ use crate::{
     check::ScreenshotRecord,
     outcome::Outcome,
     scenario::{Scenario, Step, with_group_path},
+    wording::{TargetDescriptions, step_words},
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +55,8 @@ impl ScenarioStatus {
 pub struct ScenarioReport {
     pub name: String,
     pub steps: Vec<StepRecord>,
+    /// Each step in the gallery's words, with the app's `TargetDescriptions`.
+    pub step_words: Vec<String>,
     pub checks: Vec<CheckRecord>,
     pub caption: Option<String>,
     pub frames: u32,
@@ -133,13 +136,15 @@ impl ScenarioReport {
                 .filter_map(|(index, record)| match &record.outcome {
                     Outcome::Fail(message) => Some(with_group_path(
                         &record.group,
-                        &format!("step {index} ({:?}): {message}", record.step),
+                        &format!("step {} ({}): {message}", index + 1, self.words(index)),
                     )),
                     Outcome::Pass | Outcome::Skipped => None,
                 });
+        // A failed step check is already reported by its step.
         let checks = self
             .checks
             .iter()
+            .filter(|record| record.kind == CheckKind::Expect)
             .filter_map(|record| match &record.outcome {
                 Outcome::Fail(message) => Some(format!("check `{}`: {message}", record.name)),
                 Outcome::Pass | Outcome::Skipped => None,
@@ -155,6 +160,13 @@ impl ScenarioReport {
             .chain(steps)
             .chain(checks)
             .collect()
+    }
+
+    fn words(&self, index: usize) -> String {
+        self.step_words.get(index).cloned().unwrap_or_else(|| {
+            let steps = self.steps.iter().map(|record| &record.step);
+            step_words(steps, index, &TargetDescriptions::default())
+        })
     }
 }
 
@@ -196,6 +208,7 @@ pub(crate) fn record_expects(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::check::Check;
 
     #[test]
     fn failure_lines_explain_every_status_that_is_not_a_success() {
@@ -228,5 +241,34 @@ mod tests {
         };
         assert_eq!(failed.failure_lines(None), ["check `count`: was 1"]);
         assert_eq!(failed.failure_lines(Some("issue 7")), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_failed_step_check_is_reported_once_and_counted_from_1() {
+        let check = Check::shows("Row 99");
+        let record = |step, outcome| StepRecord {
+            step,
+            group: vec!["open the list".into()],
+            outcome,
+            frame: 0,
+        };
+        let failure = Outcome::Fail("no UI node shows \"Row 99\"".into());
+        let report = ScenarioReport {
+            finished: true,
+            steps: vec![
+                record(Step::wait(1), Outcome::Pass),
+                record(Step::check(check.clone()), failure.clone()),
+            ],
+            checks: vec![CheckRecord {
+                name: check.to_string(),
+                kind: CheckKind::Step,
+                outcome: failure,
+            }],
+            ..ScenarioReport::default()
+        };
+        assert_eq!(
+            report.failures(),
+            ["open the list > step 2 (Check: \"Row 99\" is shown): no UI node shows \"Row 99\""]
+        );
     }
 }

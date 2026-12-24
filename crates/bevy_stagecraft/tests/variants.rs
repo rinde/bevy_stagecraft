@@ -226,7 +226,7 @@ fn a_step_aimed_at_a_screen_position_is_refused_naming_it_in_other_variants() {
     let narrow = Variant::new("narrow").window_size(640, 480);
     let error = narrow.apply(&scenario).expect_err("refused");
     let text = error.to_string();
-    assert!(text.contains("step 1"), "{text}");
+    assert!(text.contains("step 2"), "{text}");
     assert!(text.contains("fixed [narrow]"), "{text}");
     assert!(text.contains("Screen"), "{text}");
 }
@@ -242,7 +242,7 @@ fn a_screen_position_inside_a_timeout_or_a_locator_is_found_too() {
         .window_size(640, 480)
         .apply(&scenario)
         .expect_err("refused");
-    assert!(error.to_string().contains("steps 1, 2"), "{error}");
+    assert!(error.to_string().contains("steps 2, 3"), "{error}");
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn typing_into_a_screen_position_is_refused_plain_and_inside_a_timeout() {
         .window_size(640, 480)
         .apply(&scenario)
         .expect_err("refused");
-    assert!(error.to_string().contains("steps 0, 1"), "{error}");
+    assert!(error.to_string().contains("steps 1, 2"), "{error}");
     assert!(Variant::default().apply(&scenario).is_ok());
 }
 
@@ -274,7 +274,7 @@ fn a_screen_position_inside_a_group_is_refused_naming_the_group_path() {
     let narrow = Variant::new("narrow").window_size(640, 480);
     let error = narrow.apply(&scenario).expect_err("refused");
     let text = error.to_string();
-    assert!(text.contains("raise the bridge > step 1"), "{text}");
+    assert!(text.contains("raise the bridge > step 2"), "{text}");
     assert!(text.contains("fixed [narrow]"), "{text}");
 }
 
@@ -305,11 +305,11 @@ fn a_screen_position_in_a_group_inside_a_group_names_the_whole_path() {
         .expect_err("refused");
     let text = error.to_string();
     assert!(
-        text.contains("open the door > pull the lever > 1"),
+        text.contains("open the door > pull the lever > 2"),
         "the nested one is found inside its timeout: {text}"
     );
     assert!(
-        text.contains("leave > 3"),
+        text.contains("leave > 4"),
         "so is the one in another group: {text}"
     );
 }

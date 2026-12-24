@@ -112,7 +112,7 @@ fn a_misspelt_variant_is_a_load_error_naming_the_step_and_listing_the_variants()
         panic!("{error:?}");
     };
     assert_eq!(*extension, Extension::Check);
-    assert_eq!(used_by, "step 1");
+    assert_eq!(used_by, "step 2");
     assert_eq!(value, "Actvated(1)");
     assert_eq!(*type_name, "UiCheck");
     assert_eq!(
@@ -130,7 +130,7 @@ fn a_misspelt_variant_is_a_load_error_naming_the_step_and_listing_the_variants()
     );
     let text = error.to_string();
     assert!(
-        text.starts_with("step 1: `Actvated(1)` is not a `UiCheck`"),
+        text.starts_with("step 2: `Actvated(1)` is not a `UiCheck`"),
         "{text}"
     );
     assert!(text.contains("`Activated(u32)`"), "{text}");
@@ -139,12 +139,12 @@ fn a_misspelt_variant_is_a_load_error_naming_the_step_and_listing_the_variants()
 #[test]
 fn a_wrong_argument_is_a_load_error_naming_the_step_and_listing_the_variants() {
     for (steps, step) in [
-        ("Check(App(Activated(\"one\")))", "step 1"),
+        ("Check(App(Activated(\"one\")))", "step 2"),
         (
             "Wait(1), Check(Within(5, App(Found(Txt(\"Pause\")))))",
-            "step 2",
+            "step 3",
         ),
-        ("Check(App(ActivatedBetween(at_least: 1)))", "step 1"),
+        ("Check(App(ActivatedBetween(at_least: 1)))", "step 2"),
     ] {
         let error = load_steps(steps, &registry()).unwrap_err();
         assert!(
@@ -198,7 +198,7 @@ fn an_app_check_with_no_app_check_type_is_a_load_error_saying_how_to_declare_one
         error,
         LoadError::NoAppType {
             extension: Extension::Check,
-            used_by: "step 0".into()
+            used_by: "step 1".into()
         }
     );
     assert!(

@@ -522,7 +522,7 @@ fn check_steps<'a>(
         if let Step::Group { name, steps } = step {
             if name.trim().is_empty() {
                 return Err(LoadError::Invalid {
-                    used_by: with_group_path(path, &format!("step {index}")),
+                    used_by: with_group_path(path, &format!("step {}", *index + 1)),
                     message: "a `Group` needs a name".into(),
                 });
             }
@@ -531,7 +531,7 @@ fn check_steps<'a>(
             path.pop();
             continue;
         }
-        let used_by = with_group_path(path, &format!("step {index}"));
+        let used_by = with_group_path(path, &format!("step {}", *index + 1));
         *index += 1;
         check_wrapper(step, &used_by)?;
         match step {
@@ -589,7 +589,7 @@ fn resolve_steps(
             path.pop();
             continue;
         }
-        let used_by = with_group_path(path, &format!("step {index}"));
+        let used_by = with_group_path(path, &format!("step {}", *index + 1));
         *index += 1;
         for target in step.targets_mut() {
             target

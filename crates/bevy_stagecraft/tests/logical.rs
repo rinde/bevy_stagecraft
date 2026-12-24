@@ -161,7 +161,7 @@ fn a_logical_check_on_a_non_number_is_a_load_error() {
     ])";
     let error = Scenario::from_ron_with(text, &registry_of(&app())).unwrap_err();
     assert!(
-        matches!(&error, LoadError::BadCheck { used_by, .. } if used_by == "step 0"),
+        matches!(&error, LoadError::BadCheck { used_by, .. } if used_by == "step 1"),
         "{error}"
     );
     assert!(error.to_string().contains("not a number"), "{error}");

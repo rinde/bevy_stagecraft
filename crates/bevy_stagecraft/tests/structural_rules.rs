@@ -81,27 +81,27 @@ fn count_ghosts(name: &str) -> Step {
 #[test]
 fn a_forced_key_tap_is_refused() {
     let message = refused(&steps([Step::tap(KeyCode::Enter).forced()]));
-    assert!(message.starts_with("step 0: `Timeout(..)`"), "{message}");
+    assert!(message.starts_with("step 1: `Timeout(..)`"), "{message}");
 }
 
 #[test]
 fn a_timeout_around_a_group_is_refused() {
     let group = Step::group("g", [Step::tap(KeyCode::Enter)]);
     let message = refused(&steps([group.with_timeout(9)]));
-    assert!(message.starts_with("step 0: `Timeout(..)`"), "{message}");
+    assert!(message.starts_with("step 1: `Timeout(..)`"), "{message}");
 }
 
 #[test]
 fn a_blank_group_name_is_refused() {
     let message = refused(&steps([Step::group(" ", [Step::wait(1)])]));
-    assert_eq!(message, "step 0: a `Group` needs a name");
+    assert_eq!(message, "step 1: a `Group` needs a name");
 }
 
 #[test]
 fn capturing_a_name_twice_is_refused() {
     let message = refused(&steps([count_ghosts("a"), count_ghosts("a")]));
     assert!(
-        message.starts_with("step 1: `a` is captured twice"),
+        message.starts_with("step 2: `a` is captured twice"),
         "{message}"
     );
 }
@@ -111,7 +111,7 @@ fn using_a_captured_value_before_it_is_taken_is_refused() {
     let check = Check::count::<Ghost>().is(Comparison::Eq(Value::captured("a")));
     let message = refused(&steps([Step::check(check), count_ghosts("a")]));
     assert!(
-        message.starts_with("step 0: nothing is captured as \"a\""),
+        message.starts_with("step 1: nothing is captured as \"a\""),
         "{message}"
     );
 }
@@ -120,7 +120,7 @@ fn using_a_captured_value_before_it_is_taken_is_refused() {
 fn a_malformed_tree_is_refused_inside_not_on_a_missing_target() {
     let check = !Check::tree(Target::name("Nowhere"), "panel");
     let message = refused(&steps([Step::check(check.clone())]));
-    assert!(message.starts_with("step 0: line 1: "), "{message}");
+    assert!(message.starts_with("step 1: line 1: "), "{message}");
     let message = refused(&steps([Step::wait(1)]).expect_check(check));
     assert!(
         message.starts_with("the expect list: line 1: "),
@@ -141,7 +141,7 @@ fn a_bad_screenshot_name_or_tolerance_is_refused() {
 fn a_reversed_count_is_refused_even_inside_not() {
     let check = !Check::count::<Ghost>().between(5, 1);
     let message = refused(&steps([Step::check(check.clone())]));
-    assert!(message.starts_with("step 0: `Between(5, 1)`"), "{message}");
+    assert!(message.starts_with("step 1: `Between(5, 1)`"), "{message}");
     let message = refused(&steps([Step::wait(1)]).expect_check(check));
     assert!(
         message.starts_with("the expect list: `Between(5, 1)`"),
@@ -165,14 +165,14 @@ fn a_reversed_field_bound_is_refused_even_inside_not() {
 fn a_count_over_no_components_is_refused() {
     let check = Check::count_of(Vec::<String>::new()).eq(0);
     let message = refused(&steps([Step::check(check)]));
-    assert_eq!(message, "step 0: a count needs at least one component");
+    assert_eq!(message, "step 1: a count needs at least one component");
 }
 
 #[test]
 fn capturing_a_count_over_no_components_is_refused() {
     let capture = Step::capture("n", Measure::count_of(Vec::<String>::new()));
     let message = refused(&steps([Step::wait(1), capture]));
-    assert_eq!(message, "step 1: a count needs at least one component");
+    assert_eq!(message, "step 2: a count needs at least one component");
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn a_count_compared_with_what_is_not_a_count_is_refused() {
     let message = refused(&steps([Step::wait(1), Step::check(!check.clone())]));
     assert_eq!(
         message,
-        r#"step 1: `"x"` does not fit: `"x"` is not a count"#
+        r#"step 2: `"x"` does not fit: `"x"` is not a count"#
     );
     let message = refused(&steps([Step::wait(1)]).expect_check(check));
     assert!(message.starts_with("the expect list: `\"x\"`"), "{message}");

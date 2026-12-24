@@ -189,7 +189,7 @@ fn a_second_type_for_an_extension_point_is_a_load_error_naming_both() {
         (
             "steps: [Wait(1), MoveTo(App(PauseButton))]",
             Extension::Target,
-            "step 1",
+            "step 2",
             "app_extensions::OtherTarget",
             "app_extensions::app_types::UiTarget",
         ),
