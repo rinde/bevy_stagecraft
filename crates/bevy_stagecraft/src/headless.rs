@@ -18,12 +18,12 @@ use bevy::{
     },
     platform::time::Instant,
     prelude::{
-        App, IntoScheduleConfigs, Local, MinimalPlugins, Plugin, PreUpdate, ResMut, Resource,
+        App, IntoScheduleConfigs, Local, MinimalPlugins, Plugin, PreUpdate, Res, ResMut, Resource,
         Window, WindowPlugin, not, resource_exists,
     },
     render::texture::ManualTextureViews,
     text::TextPlugin,
-    time::TimeUpdateStrategy,
+    time::{Real, Time, TimeUpdateStrategy},
     transform::TransformPlugin,
     ui::UiPlugin,
     ui_widgets::UiWidgetsPlugins,
@@ -179,9 +179,12 @@ pub(crate) fn add_click_timing<M>(
 /// Bevy times presses and clicks with `Instant::now()`, whatever the app's clock says.
 fn time_clicks_in_script_frames(
     state: Option<ResMut<PointerState>>,
+    time: Res<Time<Real>>,
     mut last_update: Local<Option<Instant>>,
 ) {
-    age_clicks(state, &mut last_update, Some(1));
+    // The recorder stops the clock while it waits for a picture.
+    let frames = u8::from(!time.delta().is_zero());
+    age_clicks(state, &mut last_update, Some(frames));
 }
 
 /// Ages every press and click by `frames` script frames since the last update; `None` leaves

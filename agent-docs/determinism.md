@@ -11,8 +11,9 @@ Bevy's picking stamps each press and click with `Instant::now()`, not the app's
 clock, and takes from those the click count (`multi_click_interval`) and
 `PointerClick::duration`. Wherever the crate moves the clock, a system moves
 the stamps in `PointerState` forward on every update, so that their age counts
-script frames: one per update in headless and recorded runs, and in the gallery
-the frames its clock got (`gallery::clock`), none while paused. It rounds each
+script frames: one per update in headless and recorded runs (none in an update
+that [waits for a picture](#waiting-for-a-picture)), and in the gallery the
+frames its clock got (`gallery::clock`), none while paused. It rounds each
 age to whole frames, so that jitter does not add up from update to update.
 While the gallery leaves the app its own clock, the stamps follow real time.
 
@@ -23,6 +24,19 @@ is a double click as long as that stall stays under the margin; a longer stall,
 on a very busy machine, splits it, and no margin covers every stall.
 `tests/click_times.rs` plays at full speed and with a pause in each update, and
 `tests/gallery/clock.rs` does the same in the gallery.
+
+## Waiting for a picture
+
+Only the recorder takes a `Screenshot` check's picture, and it arrives some
+updates after it is asked for (4 per picture on lavapipe; do not count on the
+number). A headless run skips the check at once. So in the updates that wait,
+the recorder moves the app's clock by nothing (`stop_clock_for_picture`), and
+clicks do not age.
+
+These updates still happen: systems run, and the report's frame numbers and
+anything that counts updates rather than time differ from a headless run. A
+`Within` that polls a screenshot more than once also passes a frame of app time
+per further poll, which a headless run, skipping the check, does not.
 
 ## System order
 

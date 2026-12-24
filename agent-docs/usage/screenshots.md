@@ -63,6 +63,11 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   with the file on disk, also when updating, and fails if there is none. An
   update run does not list that comparison in the report.
 - The overlay (cursor, caption, pick outlines) is hidden from the picture.
+- While the recorder waits for a picture, the app's clock stands still and
+  clicks do not age, so a check between two clicks does not split a double
+  click. The app still updates: what counts updates rather than time sees more
+  of them than in a headless run. A `Within` that polls a screenshot again
+  passes app time per poll, which a headless run, skipping the check, does not.
 
 Pixels need the renderer, so only the recorder (feature `record`: the
 `Recorder`, or `Scenario::run_in` on an app with `RecorderPlugins`) takes

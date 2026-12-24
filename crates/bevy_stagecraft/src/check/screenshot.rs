@@ -367,6 +367,10 @@ impl Pictures {
         })
     }
 
+    pub(crate) const fn is_awaited(&self) -> bool {
+        !matches!(self.phase, Phase::Idle)
+    }
+
     pub(crate) const fn is_wanted(&self) -> bool {
         matches!(self.phase, Phase::Wanted)
     }
