@@ -40,6 +40,13 @@ fn clicking_the_button_increments_the_counter() {
 }
 ```
 
+A scenario with no steps and no `expect` checks fails, so that a script nobody
+wrote or that got lost does not look like a test: "it has no steps and no
+checks, so it tests nothing". It is still played, so the gallery shows its
+world, and `should_fail` does not take this as the expected failure. One
+`Wait` is enough for a scenario that only starts the app. `skip` and `fixme`
+scenarios are not played, so this does not apply to them.
+
 A `Check` is the app's own (`Check::app(value)`, see
 [extension-points.md](extension-points.md)), a built-in over plain Bevy data
 ([checks.md](checks.md)), `Check::shows(text)`, `Check::hovered(target)`, or

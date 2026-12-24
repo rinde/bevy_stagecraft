@@ -51,6 +51,8 @@ impl ScenarioStatus {
     }
 }
 
+pub(crate) const TESTS_NOTHING: &str = "it has no steps and no checks, so it tests nothing";
+
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct ScenarioReport {
     pub name: String,
@@ -72,6 +74,7 @@ impl ScenarioReport {
     #[must_use]
     pub fn passed(&self) -> bool {
         self.finished
+            && !self.tests_nothing()
             && self.setup_failure.is_none()
             && self.run_error.is_none()
             && self.steps.iter().all(|record| record.outcome.is_pass())
@@ -81,7 +84,8 @@ impl ScenarioReport {
                 .any(|record| matches!(record.outcome, Outcome::Fail(_)))
     }
 
-    /// Only a failed step or check, or a run error, of a finished run is an expected failure.
+    /// Only a failed step or check, or a run error, of a finished run is an expected failure;
+    /// with no steps and no checks, nothing is.
     #[must_use]
     pub fn status(&self, should_fail: bool) -> ScenarioStatus {
         match (self.passed(), should_fail) {
@@ -115,8 +119,17 @@ impl ScenarioReport {
         }
     }
 
+    /// A report of a setup failure may list no steps for a scenario that has some.
+    pub(crate) const fn tests_nothing(&self) -> bool {
+        self.finished
+            && self.setup_failure.is_none()
+            && self.steps.is_empty()
+            && self.checks.is_empty()
+    }
+
     fn failed_in_the_run(&self) -> bool {
         self.finished
+            && !self.tests_nothing()
             && self.setup_failure.is_none()
             && (self.run_error.is_some()
                 || self
@@ -130,7 +143,8 @@ impl ScenarioReport {
     pub(crate) fn errors_outside_steps(&self) -> Vec<String> {
         let setup = self.setup_failure.iter().map(|m| format!("setup: {m}"));
         let run = self.run_error.iter().map(|m| format!("run: {m}"));
-        setup.chain(run).collect()
+        let nothing = self.tests_nothing().then(|| TESTS_NOTHING.to_owned());
+        setup.chain(run).chain(nothing).collect()
     }
 
     #[must_use]
@@ -214,6 +228,11 @@ mod tests {
     fn failure_lines_explain_every_status_that_is_not_a_success() {
         let passed = ScenarioReport {
             finished: true,
+            checks: vec![CheckRecord {
+                name: "count".into(),
+                kind: CheckKind::Expect,
+                outcome: Outcome::Pass,
+            }],
             ..ScenarioReport::default()
         };
         assert_eq!(passed.failure_lines(None), Vec::<String>::new());
@@ -241,6 +260,24 @@ mod tests {
         };
         assert_eq!(failed.failure_lines(None), ["check `count`: was 1"]);
         assert_eq!(failed.failure_lines(Some("issue 7")), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_report_with_no_steps_and_no_checks_is_never_a_success() {
+        let empty = ScenarioReport {
+            finished: true,
+            ..ScenarioReport::default()
+        };
+        let panicked = ScenarioReport {
+            run_error: Some("boom".into()),
+            ..empty.clone()
+        };
+        for should_fail in [false, true] {
+            assert_eq!(empty.status(should_fail), ScenarioStatus::Failed);
+            assert_eq!(panicked.status(should_fail), ScenarioStatus::Failed);
+        }
+        assert_eq!(empty.failures(), [TESTS_NOTHING]);
+        assert_eq!(panicked.failures(), ["run: boom", TESTS_NOTHING]);
     }
 
     #[test]

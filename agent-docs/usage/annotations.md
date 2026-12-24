@@ -27,9 +27,10 @@ In code: `Scenario::tags([..])`, `skip(reason)`, `fixme(reason)`,
   should go, so a fixed bug does not go unnoticed.
 * Only a failed step or check, or a run error, of a finished run is the
   expected failure. A run error (`run_error`) is a panic or error caught in a
-  run while no step had started, as in a scenario with no steps. A
+  run while no step had started, as in a scenario with only expected checks. A
   `should_fail` scenario still **fails** when its setup fails, when a variant
-  refuses it, or when the run does not finish. Every runner decides this with
+  refuses it, when the run does not finish, or when it has no steps and no
+  checks, even with a run error. Every runner decides this with
   `ScenarioReport::status(should_fail)`, which returns a `ScenarioStatus`.
 * `run_ron_tests` filters by tag through `RIN_SCENARIO_TAGS`:
   `RIN_SCENARIO_TAGS=bridge,-slow cargo test` plays the scenarios tagged

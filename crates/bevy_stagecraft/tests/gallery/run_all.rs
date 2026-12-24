@@ -79,6 +79,22 @@ fn running_everything_goes_on_after_a_failure_and_reports_every_one() {
 }
 
 #[test]
+fn running_everything_plays_an_empty_scenario_and_counts_it_as_a_failure() {
+    let empty = Scenario::new("empty")
+        .setup(spawn_app)
+        .window_size(640, 480);
+    let (app, exit) = run_all([empty, adds(2)]);
+    assert_eq!(exit, AppExit::error());
+    assert_eq!(app.world().resource::<Resets>().0, 2, "both were played");
+    let report = app.world().resource::<GalleryRunReport>();
+    let failures: Vec<_> = report.failed().flat_map(|o| &o.failures).collect();
+    assert_eq!(
+        failures,
+        ["it has no steps and no checks, so it tests nothing"]
+    );
+}
+
+#[test]
 fn running_everything_counts_a_failed_setup_as_a_failure() {
     let broken = Scenario::new("broken setup")
         .app_setup(GallerySetup::Lost)

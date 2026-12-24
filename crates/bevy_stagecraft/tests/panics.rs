@@ -320,7 +320,7 @@ fn an_error_in_a_run_with_no_steps_skips_the_expected_checks_still_waiting() {
 
 #[test]
 fn an_error_alone_fails_a_run_with_no_steps() {
-    let scenario = Scenario::new("no steps");
+    let scenario = Scenario::new("no steps").expect_check(!Check::shows("never"));
     let mut app = scenario.headless_app();
     app.add_systems(Update, fail_once_started);
 
@@ -584,7 +584,7 @@ fn a_file_whose_setup_panics_fails_alone() {
     for (name, setup) in [("a_boom", "Panics"), ("b_calm", "PlainUi")] {
         std::fs::write(
             dir.join(format!("{name}.ron")),
-            format!("(format_version: 3, name: \"{name}\", setup: App({setup}), steps: [])"),
+            format!("(format_version: 3, name: \"{name}\", setup: App({setup}), steps: [Wait(1)])"),
         )
         .expect("the file should be writable");
     }
