@@ -124,8 +124,9 @@ steps: [
 
 The file syntax is the struct form `Type(text: "..")`; a bare `Type("..")` is
 not read. Enter, Tab and Backspace are not text: use `Tap`. Typing with no
-focused widget does nothing and does not fail. `Type` only adds a form to
-format version 3, so every older file still loads.
+focused widget does nothing and does not fail. A left Shift that the scenario
+already holds stays down while and after `Type` types a shifted character.
+`Type` only adds a form to format version 3, so every older file still loads.
 
 ## Replacing a field's text
 

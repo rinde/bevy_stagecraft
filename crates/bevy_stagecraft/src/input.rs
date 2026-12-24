@@ -76,10 +76,15 @@ pub struct SyntheticInput {
     target: Option<NormalizedRenderTarget>,
     cursor: Option<Vec2>,
     cursor_forgotten: bool,
+    /// As of the last event queued, which is ahead of `ButtonInput`.
+    shift_left_held: bool,
 }
 
 impl SyntheticInput {
     pub fn push(&mut self, event: SyntheticEvent) {
+        if let SyntheticEvent::Key(KeyCode::ShiftLeft, state) = event {
+            self.shift_left_held = state.is_pressed();
+        }
         self.queue.push_back(Some(event));
     }
 
@@ -147,10 +152,15 @@ impl SyntheticInput {
         self.release_key(key);
     }
 
+    /// Leaves a Shift that is already held down.
     pub fn type_character(&mut self, character: char) {
-        for event in character_events(character) {
+        for event in character_events(character, self.shift_left_held) {
             self.push(event);
         }
+    }
+
+    pub(crate) const fn holds_shift_left(&self) -> bool {
+        self.shift_left_held
     }
 
     pub fn set_target(&mut self, target: Option<NormalizedRenderTarget>) {
@@ -351,8 +361,9 @@ pub fn keystroke(character: char) -> Keystroke {
     plain(KeyCode::Unidentified(NativeKeyCode::Unidentified))
 }
 
-pub(crate) fn character_events(character: char) -> Vec<SyntheticEvent> {
+pub(crate) fn character_events(character: char, shift_held: bool) -> Vec<SyntheticEvent> {
     let Keystroke { key, shift } = keystroke(character);
+    let shift = shift && !shift_held;
     let character_event = |state| SyntheticEvent::Character {
         key,
         character,

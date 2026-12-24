@@ -655,3 +655,24 @@ fn the_cursor_position_is_readable_from_the_primary_window() {
         .expect("there is a primary window");
     assert_eq!(window.cursor_position(), Some(Vec2::new(321.0, 123.0)));
 }
+
+#[test]
+fn typing_a_capital_releases_only_the_shift_it_pressed() {
+    let mut app = ui_app();
+    let shift_held = |app: &App| {
+        app.world()
+            .resource::<ButtonInput<KeyCode>>()
+            .pressed(KeyCode::ShiftLeft)
+    };
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.press_key(KeyCode::ShiftLeft);
+    input.type_character('B');
+    app.update();
+    assert!(shift_held(&app));
+
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.release_key(KeyCode::ShiftLeft);
+    input.type_character('B');
+    app.update();
+    assert!(!shift_held(&app));
+}
