@@ -1,6 +1,11 @@
 use crate::common::*;
 use crate::support::*;
 use bevy::{
+    input::{
+        ButtonState,
+        mouse::MouseButtonInput,
+        touch::{TouchInput, TouchPhase},
+    },
     input_focus::{InputFocus, InputFocusVisible, tab_navigation::TabIndex},
     prelude::*,
     text::EditableText,
@@ -81,6 +86,59 @@ fn a_click_in_the_scenarios_window_leaves_the_apps_focus_to_the_typing_script() 
     let report = app.world().resource::<ScenarioReport>();
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(typed(&mut app), "abcd");
+}
+
+// A touch, because Bevy reads it after the mouse: the Scenarios press would hide the ring last.
+#[test]
+fn a_click_in_the_apps_window_with_a_touch_on_the_scenarios_window_hides_the_focus_ring() {
+    let mut app = gallery_app();
+    spawn_field(app.world_mut());
+    app.update();
+    let second = scenarios_window(&mut app);
+    let at = button_center(&mut app, "Loop: on");
+    let window = primary(&mut app);
+    move_in(&mut app, window, Vec2::new(100.0, 220.0));
+    app.update();
+    app.update();
+    app.world_mut().resource_mut::<InputFocusVisible>().0 = true;
+
+    let touch = TouchInput {
+        phase: TouchPhase::Started,
+        position: at,
+        window: second,
+        force: None,
+        id: 7,
+    };
+    write_window_input(
+        &mut app,
+        MouseButtonInput {
+            button: MouseButton::Left,
+            state: ButtonState::Pressed,
+            window,
+        },
+    );
+    write_window_input(&mut app, touch);
+    app.update();
+
+    assert!(
+        app.world().resource::<InputFocus>().get().is_some(),
+        "the app's click landed on the field"
+    );
+    assert!(!app.world().resource::<InputFocusVisible>().0);
+
+    write_window_input(
+        &mut app,
+        TouchInput {
+            phase: TouchPhase::Ended,
+            ..touch
+        },
+    );
+    app.update();
+    app.update();
+    assert!(
+        !app.world().resource::<GalleryState>().is_looping(),
+        "the touch landed on the button"
+    );
 }
 
 fn make_buttons_focusable(app: &mut App) {
