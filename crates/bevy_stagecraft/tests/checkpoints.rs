@@ -801,6 +801,32 @@ fn saving_the_checks_leaves_an_edited_file_until_it_is_restored() {
     saved.save_expect(Vec::new()).expect("its own write");
 }
 
+#[test]
+fn what_save_wrote_is_not_taken_for_an_edit() {
+    let (mut saved, _) = record_with_two_checkpoints("checkpoints-saved-then-changed");
+    "a".clone_into(&mut saved.script.name);
+    saved.save().expect("saved");
+    "b".clone_into(&mut saved.script.name);
+    saved.save_expect(Vec::new()).expect("its own write");
+    let text = fs::read_to_string(&saved.path).expect("the file");
+    assert_eq!(Script::from_ron(&text).expect("it reads back").name, "b");
+
+    "c".clone_into(&mut saved.script.name);
+    saved.save().expect("saved");
+    let edited = format!(
+        "{}// mine\n",
+        fs::read_to_string(&saved.path).expect("the file")
+    );
+    fs::write(&saved.path, &edited).expect("edited");
+    "d".clone_into(&mut saved.script.name);
+    let refused = saved.save_expect(Vec::new());
+    assert!(
+        matches!(refused, Err(SessionError::Edited { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(fs::read_to_string(&saved.path).expect("the file"), edited);
+}
+
 fn clicks_in(steps: &[Step]) -> usize {
     steps.iter().filter(|step| **step == Step::click()).count()
 }
