@@ -23,6 +23,15 @@ test:
     cargo test --quiet --workspace --all-targets --all-features
     cargo test --quiet --workspace --all-features --doc
 
+# Doc tests need the toolchain's libstd on the loader path.
+# Test with Bevy linked dynamically, for quick rebuilds; takes `cargo test` arguments.
+[positional-arguments]
+quick *args:
+    libdir="$(rustc --print target-libdir)" \
+        && LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        DYLD_FALLBACK_LIBRARY_PATH="$libdir:${DYLD_FALLBACK_LIBRARY_PATH:-$HOME/lib:/usr/local/lib:/usr/lib}" \
+        cargo test --quiet --workspace --all-features --features bevy/dynamic_linking "$@"
+
 # Format, clippy and rustdoc, all with warnings denied.
 lint: fmt-check
     cargo clippy --workspace --all-targets --all-features -- -D warnings
