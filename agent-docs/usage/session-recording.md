@@ -139,8 +139,10 @@ write elsewhere, `take_unsaved`, set `path` and call `SavedSession::save`, which
 replaces a file there. A new session does not take their file names.
 
 In the gallery, **Retry save** appears until all are written and then lists the
-suggested checks of the newest one. Pressed while another recording is on, it
-writes the files but lists no checks, then or later.
+suggested checks of the newest one. The status line names every file it wrote,
+also when another still cannot be written, and the log has a line for each.
+Pressed while another recording is on, it writes the files but lists no checks,
+then or later.
 
 The files the setup capture put in the output directory when the recording
 started (`{stem}.<extension>`, say a save file) are kept in memory, and every

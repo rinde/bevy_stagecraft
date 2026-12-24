@@ -16,7 +16,7 @@ use bevy_stagecraft::gallery::GalleryPhase;
 use bevy_stagecraft::{
     Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Modifiers, RECORDING_WINDOW_SIZE,
     Registry, Scenario, Script, SessionHooks, SessionRecorder, Step, Target, WidgetRole,
-    overlay::OverlayCheckpointFlash, script::Setup,
+    overlay::OverlayCheckpointFlash, script::Setup, session,
 };
 
 fn count_suggestion(state: &GalleryState) -> Option<usize> {
@@ -495,7 +495,7 @@ fn a_tick_of_a_checkpoints_check_in_an_edited_recording_shows_the_step_to_paste(
         app.update();
     }
     let at_checkpoint = Check::resource::<Count>(".0").eq(count(app.world()));
-    bevy_stagecraft::session::checkpoint(app.world_mut()).expect("taken");
+    session::checkpoint(app.world_mut()).expect("taken");
     app.update();
     ask(&mut app, GalleryAction::StopRecording);
     let suggestions = app.world().resource::<GalleryState>().suggestions();
@@ -646,7 +646,7 @@ fn the_wheel_scrolls_long_checklists_while_the_pointer_is_over_them() {
     let mut app = recording_app(&dir);
     ask(&mut app, GalleryAction::Record);
     for _ in 0..16 {
-        bevy_stagecraft::session::checkpoint(app.world_mut()).expect("taken");
+        session::checkpoint(app.world_mut()).expect("taken");
         app.update();
     }
     ask(&mut app, GalleryAction::StopRecording);
@@ -791,6 +791,53 @@ fn a_recording_that_cannot_be_written_is_saved_by_retry_save() {
     assert!(state.status().starts_with("Saved"), "{}", state.status());
     assert!(path.exists());
     assert!(!retry_shown(&mut app));
+}
+
+fn stop_with_nowhere_to_write(app: &mut App, dir: &std::path::Path, name: &str) {
+    session::start(app.world_mut(), name).expect("starts");
+    drop(std::fs::remove_dir_all(dir));
+    std::fs::write(dir, "in the way").expect("a file where the directory was");
+    session::stop(app.world_mut()).expect_err("nowhere to write");
+    std::fs::remove_file(dir).expect("out of the way");
+}
+
+#[test]
+fn retry_save_names_every_file_it_wrote() {
+    for recording in [false, true] {
+        let dir = dir(&format!("gallery-record-retry-several-{recording}"));
+        let mut app = recording_app(&dir);
+        stop_with_nowhere_to_write(&mut app, &dir, "older");
+        stop_with_nowhere_to_write(&mut app, &dir, "newer");
+        std::fs::create_dir_all(&dir).expect("a directory");
+        std::fs::write(dir.join("older.ron"), "mine").expect("written");
+        if recording {
+            ask(&mut app, GalleryAction::Record);
+        }
+
+        ask(&mut app, GalleryAction::RetrySave);
+        let status = status(&app);
+        for name in ["older-2.ron", "newer.ron"] {
+            assert!(dir.join(name).exists(), "{name}");
+            assert!(status.contains(name), "{status}");
+        }
+    }
+}
+
+#[test]
+fn retry_save_names_the_files_it_wrote_when_another_still_fails() {
+    let dir = dir("gallery-record-retry-partly");
+    let mut app = recording_app(&dir);
+    // Its file name is as long as one may be, so a numbered one cannot be written.
+    let long = "n".repeat(251);
+    stop_with_nowhere_to_write(&mut app, &dir, "older");
+    stop_with_nowhere_to_write(&mut app, &dir, &long);
+    std::fs::create_dir_all(&dir).expect("a directory");
+    std::fs::write(dir.join(format!("{long}.ron")), "mine").expect("written");
+
+    ask(&mut app, GalleryAction::RetrySave);
+    let status = status(&app);
+    assert!(status.contains("Retry save"), "{status}");
+    assert!(status.contains("older.ron"), "{status}");
 }
 
 #[test]
