@@ -384,6 +384,17 @@ impl Gallery {
         found
     }
 
+    pub(super) fn listed(&self, filter: &str, tag: Option<&str>) -> Vec<usize> {
+        let mut listed = self.matching(filter);
+        listed.retain(|index| {
+            tag.is_none_or(|tag| {
+                self.get(*index)
+                    .is_some_and(|entry| entry.scenario.tag_names().iter().any(|own| own == tag))
+            })
+        });
+        listed
+    }
+
     #[must_use]
     pub fn groups(&self) -> &[GalleryGroup] {
         &self.groups

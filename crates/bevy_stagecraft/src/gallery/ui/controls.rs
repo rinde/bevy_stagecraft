@@ -15,7 +15,7 @@ use super::widgets::{BUTTON, BUTTON_ON, DIM, GAP, clickable, label, row};
 use crate::{
     gallery::{
         Gallery, GalleryAction, GalleryState, Speed,
-        state::{GalleryTab, NoisePreset, TraceWorld},
+        state::{GalleryTab, ListedKind, NoisePreset, TraceWorld},
     },
     session::SessionRecorder,
     targets::NotUnderTest,
@@ -32,6 +32,8 @@ pub(in crate::gallery) enum Control {
     StepFrame,
     StepStep,
     Restart,
+    RunAll,
+    RunFailed,
     Speed(Speed),
     Loop,
     TakeOver,
@@ -85,6 +87,8 @@ pub(super) fn control_text(control: Control, state: &GalleryState) -> String {
         Control::StepFrame => "Step frame".into(),
         Control::StepStep => "Step to next step".into(),
         Control::Restart => "Restart".into(),
+        Control::RunAll => "Run all".into(),
+        Control::RunFailed => "Run failed".into(),
         Control::Speed(speed) => speed.label().into(),
         Control::Loop => format!("Loop: {}", if state.is_looping() { "on" } else { "off" }),
         Control::TakeOver => if state.is_taken_over() {
@@ -156,6 +160,8 @@ pub(super) const fn control_action(control: Control, state: &GalleryState) -> Ga
         Control::StepFrame => GalleryAction::StepFrame,
         Control::StepStep => GalleryAction::StepStep,
         Control::Restart => GalleryAction::Restart,
+        Control::RunAll => GalleryAction::RunAll,
+        Control::RunFailed => GalleryAction::RunFailed,
         Control::Speed(speed) => GalleryAction::SetSpeed(speed),
         Control::Loop => GalleryAction::ToggleLoop,
         Control::TakeOver => {
@@ -350,6 +356,8 @@ pub(in crate::gallery) fn style_controls(
             Control::Play => state.is_playing(),
             Control::Speed(speed) => state.speed() == *speed,
             Control::Loop => state.is_looping(),
+            Control::RunAll => state.running_listed_kind() == Some(ListedKind::All),
+            Control::RunFailed => state.running_listed_kind() == Some(ListedKind::Failed),
             Control::TakeOver => state.is_taken_over(),
             Control::Record => state.is_recording(),
             Control::Entry(index) => state.selected() == Some(*index),

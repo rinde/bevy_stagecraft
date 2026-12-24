@@ -332,18 +332,7 @@ fn add_window_exit_systems(app: &mut App) {
 
 fn seed_filter(state: &mut GalleryState, gallery: &Gallery, filter: &str, run_all: bool) {
     filter.clone_into(&mut state.filter);
-    let wanted = state.tag_in_force(gallery);
-    let shown: Vec<usize> = gallery
-        .matching(filter)
-        .into_iter()
-        .filter(|index| {
-            wanted.is_none_or(|tag| {
-                gallery
-                    .get(*index)
-                    .is_some_and(|entry| entry.scenario.tag_names().iter().any(|own| own == tag))
-            })
-        })
-        .collect();
+    let shown = gallery.listed(filter, state.tag_in_force(gallery));
     match shown.as_slice() {
         [] => bevy::log::warn!("no scenario matches the filter {filter:?}"),
         [only] if !run_all => state.request(GalleryAction::Select(*only)),
