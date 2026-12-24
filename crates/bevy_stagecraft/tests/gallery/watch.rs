@@ -1,7 +1,8 @@
 use crate::support::*;
 use bevy::prelude::*;
 use bevy_stagecraft::{
-    Check, Gallery, GalleryAction, GalleryState, Scenario, ScenarioResult, Step,
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, Registry, Scenario, ScenarioResult,
+    Step,
 };
 
 fn scenario_file(count: u32) -> String {
@@ -190,4 +191,35 @@ fn a_file_added_in_a_new_subfolder_appears_while_the_gallery_is_open() {
     run_until(&mut app, 400, |world| {
         world.resource::<GalleryState>().result(1) == Some(ScenarioResult::Passed)
     });
+}
+
+#[test]
+fn files_the_gallery_wrote_itself_are_not_announced() {
+    let dir = scenario_dir("own-files");
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().directory("Files", &dir, &Registry::default()))
+            .with_reset(reset_app)
+            .with_export_dir(&dir),
+    );
+    ask(&mut app, GalleryAction::NewEmpty);
+    ask(&mut app, GalleryAction::StopRecording);
+    let saved = app.world().resource::<GalleryState>().status().to_owned();
+    assert!(saved.starts_with("Saved "), "{saved}");
+    let_the_gallery_look(&mut app);
+    assert_eq!(app.world().resource::<Gallery>().len(), 1, "it is listed");
+    assert_eq!(app.world().resource::<GalleryState>().status(), saved);
+
+    // Unticking a check writes the file again.
+    ask(&mut app, GalleryAction::ToggleSuggestion(0));
+    let saved = app.world().resource::<GalleryState>().status().to_owned();
+    assert!(saved.starts_with("Saved "), "{saved}");
+    let_the_gallery_look(&mut app);
+    assert_eq!(app.world().resource::<GalleryState>().status(), saved);
+
+    std::fs::write(dir.join("other.ron"), scenario_file(0)).expect("written");
+    let_the_gallery_look(&mut app);
+    assert_eq!(
+        app.world().resource::<GalleryState>().status(),
+        "A new scenario file was added"
+    );
 }

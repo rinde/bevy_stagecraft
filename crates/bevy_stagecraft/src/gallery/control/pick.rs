@@ -31,8 +31,7 @@ pub(super) fn toggle_pick(world: &mut World, state: &mut GalleryState, recording
         set_drive(world, state, Drive::Paused);
     }
     state.picking = Picking::On { picked: None };
-    "Pick: point at a node in the app window and click it (Escape ends)"
-        .clone_into(&mut state.status);
+    state.set_playback_status("Pick: point at a node in the app window and click it (Escape ends)");
 }
 
 fn place_check(world: &mut World, state: &mut GalleryState, check: Check, recording: bool) {

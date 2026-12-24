@@ -1,7 +1,10 @@
 use crate::common::*;
 use crate::support::*;
 use bevy::{input::ButtonState, prelude::*};
-use bevy_stagecraft::{GalleryAction, GalleryState, NoiseFilter, player::ScenarioReport};
+use bevy_stagecraft::{
+    Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, NoiseFilter, Scenario, Step,
+    Target, player::ScenarioReport,
+};
 
 fn jumped_to(app: &mut App, step: usize) {
     ask(app, GalleryAction::Select(0));
@@ -234,4 +237,61 @@ fn a_click_held_across_the_end_of_a_run_jumps_because_the_row_survives() {
     });
     let status = app.world().resource::<GalleryState>().status().to_owned();
     assert!(status.contains("Paused before step 4"), "{status}");
+}
+
+#[test]
+fn a_jump_that_ends_at_a_failure_names_the_step_that_failed() {
+    let scenario = Scenario::new("fails in step 2")
+        .setup(spawn_app)
+        .window_size(640, 480)
+        .steps([
+            Step::wait(2),
+            Step::move_to(Target::text("Missing")).with_timeout(3),
+            Step::wait(2),
+            Step::wait(2),
+        ]);
+    let mut app =
+        app_with(GalleryPlugin::new(Gallery::new().group("All", [scenario])).with_reset(reset_app));
+    jumped_to(&mut app, 3);
+    let status = app.world().resource::<GalleryState>().status().to_owned();
+    assert_eq!(status, "Step 2 failed, so step 4 was not reached");
+}
+
+#[test]
+fn a_jump_past_a_failed_check_says_that_it_failed() {
+    let scenario = Scenario::new("fails a check")
+        .setup(spawn_app)
+        .window_size(640, 480)
+        .steps([
+            Step::check(Check::resource::<Count>(".0").eq(1_u32)),
+            Step::wait(2),
+        ]);
+    let mut app =
+        app_with(GalleryPlugin::new(Gallery::new().group("All", [scenario])).with_reset(reset_app));
+    jumped_to(&mut app, 1);
+    let status = app.world().resource::<GalleryState>().status().to_owned();
+    assert_eq!(status, "Paused before step 2, step 1 failed");
+}
+
+#[test]
+fn the_message_of_a_jump_is_dropped_as_soon_as_playback_goes_on() {
+    for action in [GalleryAction::TogglePlay, GalleryAction::StepFrame] {
+        let mut app = gallery_app();
+        jumped_to(&mut app, 3);
+        ask(&mut app, action);
+        assert_eq!(app.world().resource::<GalleryState>().status(), "");
+    }
+    let mut app = gallery_app();
+    ask(&mut app, GalleryAction::ToggleLoop);
+    jumped_to(&mut app, 3);
+    ask(&mut app, GalleryAction::TogglePlay);
+    run_until(&mut app, 500, finished);
+    app.update();
+    assert!(
+        texts(&mut app)
+            .iter()
+            .any(|text| text.starts_with("add 2: finished, passed")),
+        "{:?}",
+        texts(&mut app)
+    );
 }
