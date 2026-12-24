@@ -126,6 +126,7 @@ struct Filling {
     step: usize,
     field: Entity,
     label: String,
+    forced: bool,
 }
 
 #[derive(Debug, Clone)]

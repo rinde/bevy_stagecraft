@@ -457,9 +457,11 @@ impl Running {
                     step: index,
                     field,
                     label: format!("{into:?}"),
+                    forced,
                 };
-                if !forced {
-                    editable(world, field, &filling.label)?;
+                // A click may make a `Static` field editable, as on Feathers' number input.
+                if !forced && read_write_mode(world, field) == TextReadWriteMode::ReadOnly {
+                    return Err(NotActionable::Yet(not_editable(&filling.label)));
                 }
                 self.click_ops(index, to, into, forced);
                 self.ops.push_back(Op::SelectAll(filling.clone()));
@@ -495,7 +497,12 @@ impl Running {
         report: &mut ScenarioReport,
         filling: &Filling,
     ) {
-        let Filling { step, field, label } = filling;
+        let Filling {
+            step,
+            field,
+            label,
+            forced,
+        } = filling;
         if world.get::<EditableText>(*field).is_none() {
             self.abort(
                 report,
@@ -504,6 +511,8 @@ impl Running {
             );
         } else if let Err(message) = has_focus(world, *field, label) {
             self.abort(report, *step, message);
+        } else if !forced && read_write_mode(world, *field) != TextReadWriteMode::Editable {
+            self.abort(report, *step, not_editable(label));
         } else if let Some(mut text) = world.get_mut::<EditableText>(*field) {
             text.queue_edit(TextEdit::SelectAll);
         }
@@ -517,7 +526,9 @@ impl Running {
         filling: &Filling,
         text: &str,
     ) {
-        let Filling { step, field, label } = filling;
+        let Filling {
+            step, field, label, ..
+        } = filling;
         let Some(editable) = world.get::<EditableText>(*field) else {
             return;
         };
@@ -802,11 +813,15 @@ fn text_field(world: &World, target: &Target) -> Result<Entity, NotActionable> {
         .ok_or_else(|| NotActionable::Never(format!("{target:?} is not a text field")))
 }
 
-fn editable(world: &World, field: Entity, label: &str) -> Result<(), NotActionable> {
-    match world.get::<TextReadWriteMode>(field) {
-        None | Some(TextReadWriteMode::Editable) => Ok(()),
-        Some(_) => Err(NotActionable::Yet(format!("{label} is not editable"))),
-    }
+fn read_write_mode(world: &World, field: Entity) -> TextReadWriteMode {
+    world
+        .get::<TextReadWriteMode>(field)
+        .copied()
+        .unwrap_or_default()
+}
+
+fn not_editable(label: &str) -> String {
+    format!("{label} is not editable")
 }
 
 fn backspace() -> Vec<SyntheticEvent> {

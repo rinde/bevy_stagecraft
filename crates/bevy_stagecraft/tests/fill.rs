@@ -9,6 +9,7 @@ mod common;
 
 use bevy::{
     input_focus::tab_navigation::TabIndex,
+    picking::events::PointerRelease,
     prelude::*,
     text::{EditableText, EditableTextFilter, TextEditChange, TextReadWriteMode},
     ui::px,
@@ -247,14 +248,44 @@ fn fill_odd(text: &str) -> Step {
 
 #[test]
 fn filling_a_field_that_is_not_editable_fails_and_leaves_it_alone() {
-    for mode in [TextReadWriteMode::ReadOnly, TextReadWriteMode::Static] {
+    for (mode, expected) in [
+        (
+            TextReadWriteMode::ReadOnly,
+            "is not editable (still after 3 frames)",
+        ),
+        (TextReadWriteMode::Static, "is not editable"),
+    ] {
         let (report, mut app) = run_on(
             move || (TextInput, TabIndex(0), mode),
             [fill_odd("34").with_timeout(3)],
         );
-        assert_fill_fails(&report, "is not editable (still after 3 frames)");
+        assert_fill_fails(&report, expected);
         assert_eq!(value_of(&mut app, "Odd"), "12");
     }
+}
+
+#[test]
+fn filling_a_field_that_the_click_makes_editable_passes() {
+    let mut app = headless_app();
+    app.add_observer(
+        |release: On<PointerRelease>, mut modes: Query<&mut TextReadWriteMode>| {
+            if let Ok(mut mode) = modes.get_mut(release.event_target()) {
+                *mode = TextReadWriteMode::Editable;
+            }
+        },
+    );
+    let report = Scenario::new("static until clicked")
+        .setup(|world: &mut World| {
+            spawn_fields(world);
+            let mut modes = world.query::<&mut TextReadWriteMode>();
+            for mut mode in modes.iter_mut(world) {
+                *mode = TextReadWriteMode::Static;
+            }
+        })
+        .steps([Step::fill("Bye", Target::name("Line")), Step::wait(2)])
+        .run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(value_of(&mut app, "Line"), "Bye");
 }
 
 #[test]
