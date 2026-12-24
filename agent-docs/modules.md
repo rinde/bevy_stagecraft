@@ -52,6 +52,7 @@ the tooling modules fit together is in
 | `recording` | Each scenario's recorded outcome and the file writes (feature `record`). | `recording.rs` |
 | `capture` | Frame pixels, PNG and GIF encoding, filmstrips (feature `record`). | `capture.rs` |
 | `index` | The per-scenario files, `trace.html` and `index.html` (feature `record`). | `index.rs` |
+| `json_report` | A recording's results as `report.json` (feature `record`). | `json_report.rs` |
 | `session` | Records real input into scenario steps and checkpoints. | `session/` |
 | `session::recorder` | Starts and stops a session and logs the real input. | `session/recorder.rs` |
 | `session::checkpoint_keys` | Takes the checkpoint key and typed names from the app. | `session/checkpoint_keys.rs` |

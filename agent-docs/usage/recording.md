@@ -55,20 +55,62 @@ tick or cross band and the frame number; the step and checks are in the
 pictures, drawn by the overlay) and `scenario.gif`. Touch steps are in all of
 them: the fingers and marks are drawn into the pictures, and `trace.html` lists
 each touch step like any other. Overall it writes
-`index.html`, a contact sheet grouped by the groups you gave, groups with a
-failure first and failures first within each. A failed check fails the
-scenario, and `any_failed()` tells the calling binary to exit non-zero.
+[`report.json`](#results-as-json) and `index.html`, a contact sheet grouped by
+the groups you gave, groups with a failure first and failures first within
+each. A failed check fails the scenario, and `any_failed()` tells the calling binary to exit non-zero.
 
 A scenario that never settles, never finishes or gets no pictures back is
 `RecordingOutcome::Errored`: it fails, the others still run, and its card says
 why. Only a file that cannot be written or encoded ends the run with a
 `RecordError`. After a failed setup the `.settle(..)` closure is not asked.
 
+## Results as JSON
+
+Beside `index.html` the recorder writes `report.json`, so a CI job or a bot can
+tell which scenario failed, and in which step (`Recording::report` is its
+path):
+
+```json
+{
+  "format_version": 1,
+  "scenarios": [
+    {
+      "name": "click it twice",
+      "variant": "default",
+      "group": "Buttons",
+      "status": "failed",
+      "messages": ["step 6 (Check: ..): .."],
+      "failed_step": { "number": 6, "group": [], "words": "Check: .." },
+      "pictures": {
+        "frames": ["click-it-twice/frame-00000.png"],
+        "filmstrip": "click-it-twice/filmstrip.png",
+        "gif": "click-it-twice/scenario.gif",
+        "screenshots": []
+      }
+    }
+  ]
+}
+```
+
+- `format_version` goes up when a field changes its meaning or goes away; new
+  fields may be added without it.
+- `name` is the one in `index.html`, so it ends in `[variant]` for a variant.
+- `status` is `passed`, `failed` (also after a failed setup), `errored` (never
+  settled, never finished or no pictures), `skipped` (by `skip` or by its
+  variant), `fixme`, `failed_as_expected` or `passed_unexpectedly` (both with
+  `should_fail`). `failed`, `errored` and `passed_unexpectedly` are failures.
+- `messages` says why it failed, or why it did not run; otherwise it is empty.
+- `failed_step` is the first step that failed, also one that was expected to,
+  or `null`. `number` counts from 1; `group` lists the names of its
+  [step groups](ron-format.md#named-groups-of-steps).
+- `pictures` holds paths below the recording's folder. `screenshots` are the
+  baseline, actual and diff pictures copied for screenshot checks.
+
 ## Checking without recording
 
 A CI job that only needs the checks, not the pictures, calls `check()` instead
 of `record(..)`: the same real rendering and outcomes, but no PNGs, filmstrips,
-GIFs, traces or `index.html` are made or written.
+GIFs, traces, `index.html` or `report.json` are made or written.
 
 ```rust
 let checked = Recorder::new(|app| app.add_plugins(MyUiPlugin))

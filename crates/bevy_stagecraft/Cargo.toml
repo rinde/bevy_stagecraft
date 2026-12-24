@@ -15,6 +15,7 @@ record = [
     "bevy/bevy_sprite_render",
     "bevy/bevy_render",
     "dep:image",
+    "dep:serde_json",
 ]
 gallery = [
     "bevy/bevy_winit",
@@ -30,6 +31,7 @@ gallery = [
 [dependencies]
 ron = "0.12.2"
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.150", optional = true }
 image = { version = "0.25.9", default-features = false, features = ["png", "gif"], optional = true }
 # Turns off automatic window tabbing, which would put the Scenarios window in a
 # tab over the app window.

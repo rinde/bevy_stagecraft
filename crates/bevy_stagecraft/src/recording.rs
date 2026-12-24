@@ -102,6 +102,7 @@ pub enum RecordingOutcome {
 #[derive(Debug, Clone)]
 pub struct ScenarioRecording {
     pub name: String,
+    pub variant: String,
     pub group: String,
     pub slug: String,
     pub tags: Vec<String>,
@@ -180,6 +181,15 @@ impl ScenarioRecording {
             RecordingOutcome::Skipped | RecordingOutcome::Disabled(_) => Vec::new(),
         }
     }
+}
+
+/// The pictures written for one scenario, as paths below its folder.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PictureFiles {
+    pub(crate) frames: Vec<String>,
+    pub(crate) filmstrip: Option<String>,
+    pub(crate) gif: Option<String>,
+    pub(crate) screenshots: Vec<String>,
 }
 
 pub(crate) fn create_dir(path: &Path) -> Result<(), RecordError> {
