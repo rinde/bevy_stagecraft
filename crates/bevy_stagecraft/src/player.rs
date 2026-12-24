@@ -19,6 +19,7 @@ use bevy::{
 };
 
 mod catch;
+mod chords;
 mod pressed;
 mod run;
 mod scenes;
@@ -40,7 +41,7 @@ use crate::{
     wording::{TargetDescriptions, step_words},
 };
 
-use self::{pressed::Pressed, scenes::SceneWait, steps::move_targets};
+use self::{chords::Chords, pressed::Pressed, scenes::SceneWait, steps::move_targets};
 pub use crate::outcome::Outcome;
 pub use crate::report::{CheckKind, CheckRecord, ScenarioReport, ScenarioStatus, StepRecord};
 
@@ -144,6 +145,7 @@ struct Running {
     ops: VecDeque<Op>,
     cursor: Vec2,
     touches: BTreeMap<u8, Vec2>,
+    chords: Chords,
     aim: Option<Aim>,
     /// The last `ScrollIntoView` step that moved a scroll area.
     scrolled: Option<usize>,
@@ -742,6 +744,7 @@ impl ScenarioPlayer {
             ops: VecDeque::new(),
             cursor,
             touches: BTreeMap::new(),
+            chords: Chords::default(),
             aim: None,
             scrolled: None,
             aborted: false,

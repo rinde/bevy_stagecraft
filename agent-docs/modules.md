@@ -34,6 +34,7 @@ the tooling modules fit together is in
 | `player` | Plays a scenario frame by frame into a `ScenarioReport`. | `player.rs`, `player/` |
 | `player::scenes` | Waits for the queued scenes before the first step. | `player/scenes.rs` |
 | `player::steps` | Plays the steps and the expectations of a run. | `player/steps.rs` |
+| `player::chords` | Turns key steps into frames and keeps track of held modifiers. | `player/chords.rs` |
 | `player::scroll` | Plays `ScrollIntoView` over Bevy's scroll areas. | `player/scroll.rs` |
 | `player::pressed` | The input a run left down, and its release. | `player/pressed.rs` |
 | `player::run` | The `Scenario::run_in` family and `run_headless`. | `player/run.rs` |

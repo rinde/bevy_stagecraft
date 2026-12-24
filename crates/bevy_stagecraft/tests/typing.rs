@@ -302,3 +302,99 @@ fn typing_a_capital_leaves_a_held_shift_down() {
             .pressed(shift)
     );
 }
+
+#[derive(Resource, Default)]
+struct ModifiersAtEnter(Vec<Vec<KeyCode>>);
+
+/// The modifiers down at each press of Enter.
+fn modifiers_at_enter(steps: Vec<Step>) -> Vec<Vec<KeyCode>> {
+    let mut app = headless_app();
+    app.init_resource::<ModifiersAtEnter>().add_systems(
+        Update,
+        |keys: Res<ButtonInput<KeyCode>>, mut seen: ResMut<ModifiersAtEnter>| {
+            if keys.just_pressed(KeyCode::Enter) {
+                let down = Modifiers::SHIFT | Modifiers::CTRL | Modifiers::ALT | Modifiers::SUPER;
+                let mut held = down.keys();
+                held.retain(|key| keys.pressed(*key));
+                seen.0.push(held);
+            }
+        },
+    );
+    let report = Scenario::new("chords")
+        .setup(spawn_fields)
+        .steps(steps)
+        .run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    app.world().resource::<ModifiersAtEnter>().0.clone()
+}
+
+const fn down(key: KeyCode, modifiers: Modifiers) -> Step {
+    Step::Key { key, modifiers }
+}
+
+const fn up(key: KeyCode, modifiers: Modifiers) -> Step {
+    Step::KeyUp { key, modifiers }
+}
+
+#[test]
+fn a_tap_leaves_down_the_modifier_a_key_step_holds() {
+    for (modifier, key) in [
+        (Modifiers::SHIFT, KeyCode::ShiftLeft),
+        (Modifiers::CTRL, KeyCode::ControlLeft),
+        (Modifiers::ALT, KeyCode::AltLeft),
+        (Modifiers::SUPER, KeyCode::SuperLeft),
+    ] {
+        let seen = modifiers_at_enter(vec![
+            down(key, Modifiers::NONE),
+            Step::tap_with(KeyCode::Tab, modifier),
+            Step::tap(KeyCode::Enter),
+            up(key, Modifiers::NONE),
+            Step::tap(KeyCode::Enter),
+        ]);
+        assert_eq!(seen, [vec![key], vec![]]);
+    }
+}
+
+#[test]
+fn a_key_up_leaves_down_the_modifier_another_key_step_holds() {
+    let shift = KeyCode::ShiftLeft;
+    let seen = modifiers_at_enter(vec![
+        down(shift, Modifiers::NONE),
+        down(KeyCode::Tab, Modifiers::SHIFT),
+        up(KeyCode::Tab, Modifiers::SHIFT),
+        Step::tap(KeyCode::Enter),
+        up(shift, Modifiers::NONE),
+        Step::tap(KeyCode::Enter),
+    ]);
+    assert_eq!(seen, [vec![shift], vec![]]);
+}
+
+#[test]
+fn a_modifier_held_by_a_chord_is_released_with_that_chord() {
+    let control = KeyCode::ControlLeft;
+    let seen = modifiers_at_enter(vec![
+        down(KeyCode::KeyC, Modifiers::CTRL),
+        Step::tap_with(KeyCode::KeyV, Modifiers::CTRL),
+        down(KeyCode::KeyX, Modifiers::CTRL),
+        up(KeyCode::KeyX, Modifiers::CTRL),
+        Step::tap(KeyCode::Enter),
+        up(KeyCode::KeyC, Modifiers::CTRL),
+        Step::tap(KeyCode::Enter),
+    ]);
+    assert_eq!(seen, [vec![control], vec![]]);
+}
+
+#[test]
+fn releasing_only_the_key_of_a_chord_keeps_its_modifier_held() {
+    let control = KeyCode::ControlLeft;
+    let seen = modifiers_at_enter(vec![
+        down(KeyCode::KeyC, Modifiers::CTRL),
+        up(KeyCode::KeyC, Modifiers::NONE),
+        Step::tap_with(KeyCode::KeyV, Modifiers::CTRL),
+        Step::tap(KeyCode::Enter),
+        up(control, Modifiers::NONE),
+        Step::tap_with(KeyCode::KeyV, Modifiers::CTRL),
+        Step::tap(KeyCode::Enter),
+    ]);
+    assert_eq!(seen, [vec![control], vec![]]);
+}
