@@ -199,25 +199,30 @@ pub(super) fn stable(world: &World, widget: Entity, label: &str) -> Result<(), N
     }
 }
 
-/// Ancestors count: an app that disables a whole panel means everything in it.
 fn enabled(world: &World, widget: Entity, label: &str) -> Result<(), NotActionable> {
+    let Some(by) = disabled_by(world, widget) else {
+        return Ok(());
+    };
+    let message = disabled_above(world, widget, by).map_or_else(
+        || format!("{label} is disabled"),
+        |why| format!("{label} is disabled: {why}"),
+    );
+    Err(NotActionable::Yet(message))
+}
+
+/// Ancestors count: an app that disables a whole panel means everything in it.
+pub(super) fn disabled_by(world: &World, widget: Entity) -> Option<Entity> {
     let mut current = widget;
     loop {
         if world.get::<InteractionDisabled>(current).is_some() {
-            return Err(NotActionable::Yet(if current == widget {
-                format!("{label} is disabled")
-            } else {
-                format!(
-                    "{label} is disabled: {} above it is",
-                    describe_entity(world, current)
-                )
-            }));
+            return Some(current);
         }
-        match world.get::<ChildOf>(current) {
-            Some(parent) => current = parent.parent(),
-            None => return Ok(()),
-        }
+        current = world.get::<ChildOf>(current)?.parent();
     }
+}
+
+pub(super) fn disabled_above(world: &World, widget: Entity, by: Entity) -> Option<String> {
+    (by != widget).then(|| format!("{} above it is", describe_entity(world, by)))
 }
 
 /// Walks the UI stack front to back as Bevy's UI picking does, honoring

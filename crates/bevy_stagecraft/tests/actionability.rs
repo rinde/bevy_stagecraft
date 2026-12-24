@@ -178,6 +178,34 @@ fn a_button_inside_a_disabled_panel_is_disabled_too() {
 }
 
 #[test]
+fn the_disabled_check_counts_a_disabled_parent_or_grandparent() {
+    for depth in [1, 2] {
+        let scenario = Scenario::new("disabled check")
+            .steps([
+                Step::check(Check::disabled(Target::text("Go"))),
+                Step::check(!Check::disabled(Target::text("Go"))),
+            ])
+            .setup(move |world| {
+                world.spawn(Camera2d);
+                let panel = world
+                    .spawn((Name::new("Panel"), Node::default(), InteractionDisabled))
+                    .id();
+                let mut parent = panel;
+                for _ in 1..depth {
+                    parent = world.spawn((Node::default(), ChildOf(parent))).id();
+                }
+                world.spawn((go_button(), ChildOf(parent)));
+            });
+        let (report, _) = play(&scenario);
+        assert_eq!(report.steps[0].outcome, Outcome::Pass, "depth {depth}");
+        assert_eq!(
+            failure(&report, 1),
+            "Text(\"Go\") is disabled holds, but should not: `Panel` above it is"
+        );
+    }
+}
+
+#[test]
 fn a_button_that_becomes_enabled_is_clicked_once_it_is() {
     let scenario = click_go("enabled later").setup(|world| {
         spawn_go(world);

@@ -12,12 +12,12 @@ use std::fs;
 use bevy::{
     prelude::*,
     state::{app::StatesPlugin, reflect::ReflectState},
-    ui::px,
+    ui::{InteractionDisabled, px},
     ui_widgets::{Activate, Button},
 };
 use bevy_stagecraft::{
     AppCheck, Check, CheckResult, HeadlessPlugins, NoiseFilter, Probe, ReflectAppCheck, Script,
-    SessionHooks, SessionPlugin, WorldSnapshot, session, suggest_checks,
+    SessionHooks, SessionPlugin, Target, WorldSnapshot, session, suggest_checks,
 };
 use common::{button_center, dir, play_file, real_click, real_move};
 
@@ -300,6 +300,32 @@ fn keeping_a_bevy_type_brings_its_changes_back() {
     assert!(!counts_nodes(&default), "{default:#?}");
     let kept = changes(&NoiseFilter::default().keep("Node"));
     assert!(counts_nodes(&kept), "{kept:#?}");
+}
+
+#[test]
+fn disabling_a_panel_suggests_that_the_widgets_in_it_are_disabled() {
+    let mut app = bare_app();
+    spawn_ui(app.world_mut());
+    let button = app
+        .world_mut()
+        .query_filtered::<Entity, With<Button>>()
+        .single(app.world())
+        .expect("one button");
+    let panel = app.world_mut().spawn(Node::default()).id();
+    app.world_mut().entity_mut(button).insert(ChildOf(panel));
+    app.finish();
+    app.cleanup();
+    app.update();
+    let filter = NoiseFilter::default();
+    let before = WorldSnapshot::take(app.world(), &filter);
+    app.world_mut()
+        .entity_mut(panel)
+        .insert(InteractionDisabled);
+    app.update();
+    let after = WorldSnapshot::take(app.world(), &filter);
+    let candidates = suggest_checks(&before, &after, app.world());
+    let wanted = Check::disabled(Target::text("+1"));
+    assert!(candidates.contains(&wanted), "{candidates:#?}");
 }
 
 #[test]
