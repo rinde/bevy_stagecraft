@@ -259,6 +259,10 @@ fn the_pointer_marks_are_drawn_at_the_pointer_under_a_ui_scale_and_an_offset_vie
         ] {
             assert_centered(&app, mark, expected(finger), &format!("{what}, {context}"));
         }
+
+        real_touch(&mut app, TouchPhase::Moved, to);
+        let held = marks::<OverlayFinger>(&mut app)[0];
+        assert_centered(&app, held, expected(to), &format!("moved finger, {context}"));
     }
 }
 
