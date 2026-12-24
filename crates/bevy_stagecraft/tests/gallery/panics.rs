@@ -11,7 +11,7 @@ use bevy::{
 };
 use bevy_stagecraft::{
     Gallery, GalleryAction, GalleryPlugin, GalleryRunReport, GalleryState, Outcome, Scenario,
-    ScenarioResult, SessionRecorder, Step, player::ScenarioReport,
+    ScenarioResult, SessionRecorder, Step, SyntheticInput, player::ScenarioReport,
 };
 
 thread_local! {
@@ -308,4 +308,21 @@ fn a_panicking_reset_starts_no_new_recording() {
     let state = app.world().resource::<GalleryState>();
     assert_eq!(state.status(), format!("Reset failed: {RESET_PANIC}"));
     assert!(!app.world().resource::<SessionRecorder>().is_recording());
+}
+
+#[test]
+fn a_skipped_selection_during_a_release_hands_the_app_its_handler_back() {
+    let skipped = Scenario::new("off").skip("issue 7");
+    let mut app = panicking_app([adds(1), adds(2), skipped]);
+    ask(&mut app, GalleryAction::Select(0));
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_key(KeyCode::KeyA);
+    app.update();
+    ask(&mut app, GalleryAction::Select(1));
+    ask(&mut app, GalleryAction::Select(2));
+    for _ in 0..5 {
+        app.update();
+    }
+    assert_app_handler(&mut app);
 }
