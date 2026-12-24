@@ -572,12 +572,12 @@ fn step_section(out: &mut String, view: &StepView<'_>, frames: &[u32]) {
     }
     if !view.targets.is_empty() {
         out.push_str("<h4>Targets</h4><ul>");
-        for target in view.targets {
+        for (name, target) in &view.targets {
             let class = if target.is_found() { "pass" } else { "fail" };
             let _ = write!(
                 out,
                 "<li class=\"{class}\">{} \u{2192} {}</li>",
-                escape(&target.target),
+                escape(name),
                 escape(target.answer())
             );
         }
@@ -1313,6 +1313,8 @@ mod tests {
         ] {
             assert!(html.contains("1. Move to the &lt;menu&gt;"), "{html}");
         }
+        let page = trace_html(&recording, &trace, &[]);
+        assert!(page.contains(">the &lt;menu&gt; \u{2192} "), "{page}");
     }
 
     fn capture(frame: u32, shade: u8) -> Capture {

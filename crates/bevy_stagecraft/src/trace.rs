@@ -21,7 +21,7 @@ use crate::{
     outcome::Outcome,
     probe::node_text,
     report::StepRecord,
-    targets::{is_tooling, is_ui_node},
+    targets::{Target, is_tooling, is_ui_node},
     wording::{TargetDescriptions, step_line},
 };
 
@@ -80,9 +80,9 @@ impl TracePoint {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TargetTrace {
-    pub target: String,
+    pub target: Target,
     pub found: Result<String, String>,
 }
 
@@ -110,7 +110,7 @@ impl TraceCaptured {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct StepTrace {
     pub targets: Vec<TargetTrace>,
     pub checks: Vec<TraceCheck>,
@@ -244,7 +244,8 @@ pub struct StepView<'a> {
     pub index: usize,
     pub title: String,
     pub outcome: Outcome,
-    pub targets: &'a [TargetTrace],
+    /// Each target looked up, after its name in the app's words.
+    pub targets: Vec<(String, &'a TargetTrace)>,
     pub checks: &'a [TraceCheck],
     pub captured: &'a [TraceCaptured],
     pub before: Option<&'a TracePoint>,
@@ -282,7 +283,11 @@ impl<'a> StepView<'a> {
             index,
             title: step_title(index, steps, descriptions)?,
             outcome: record.outcome.clone(),
-            targets: recorded.map_or(&[], |step| step.targets.as_slice()),
+            targets: recorded
+                .into_iter()
+                .flat_map(|step| &step.targets)
+                .map(|trace| (descriptions.describe(&trace.target), trace))
+                .collect(),
             checks: recorded.map_or(&[], |step| step.checks.as_slice()),
             captured: recorded.map_or(&[], |step| step.captured.as_slice()),
             before,
@@ -425,7 +430,7 @@ mod tests {
     fn looking_a_target_up_again_replaces_the_answer() {
         let mut trace = ScenarioTrace::new(NoiseFilter::default());
         let target = |found: Result<String, String>| TargetTrace {
-            target: "Text(\"Save\")".into(),
+            target: Target::text("Save"),
             found,
         };
         trace.add_target(2, target(Err("not there yet".into())));
@@ -482,7 +487,7 @@ mod tests {
         trace.add_target(
             1,
             TargetTrace {
-                target: "Text(\"Save\")".into(),
+                target: Target::text("Save"),
                 found: Err("no such text".into()),
             },
         );
@@ -492,9 +497,34 @@ mod tests {
         assert_eq!(view.failure(), Some("no such button"));
         assert!(view.ran());
         assert_eq!(view.targets.len(), 1);
-        assert!(!view.targets.iter().any(TargetTrace::is_found));
+        assert!(!view.targets.iter().any(|(_, target)| target.is_found()));
         assert_eq!(view.before.map(|point| point.frame), Some(3));
         assert_eq!(view.after.map(|point| point.frame), Some(5));
+    }
+
+    #[test]
+    fn targets_the_app_words_alike_stay_apart_in_a_step() {
+        let mut trace = trace();
+        for name in ["left", "right"] {
+            trace.add_target(
+                1,
+                TargetTrace {
+                    target: Target::name(name),
+                    found: Ok(name.into()),
+                },
+            );
+        }
+        let mut words = TargetDescriptions::default();
+        words.add(|_| Some("a lever".into()));
+        let steps = records();
+        let view = StepView::new(1, &steps, &trace, &words, &NoiseFilter::default())
+            .expect("the report has the step");
+        let lines: Vec<_> = view
+            .targets
+            .iter()
+            .map(|(name, target)| (name.as_str(), target.answer()))
+            .collect();
+        assert_eq!(lines, [("a lever", "left"), ("a lever", "right")]);
     }
 
     #[test]

@@ -151,17 +151,13 @@ pub(super) fn spawn_trace_panel(
     if !view.ran() {
         label(panel, "Never ran", DIM);
     }
-    for target in view.targets {
+    for (name, target) in &view.targets {
         let tint = if target.is_found() {
             TEXT
         } else {
             theme.fail_text
         };
-        label(
-            panel,
-            format!("target {}: {}", target.target, target.answer()),
-            tint,
-        );
+        label(panel, format!("target {name}: {}", target.answer()), tint);
     }
     for captured in view.captured {
         label(panel, format!("captured {}", captured.describe()), TEXT);

@@ -6,8 +6,8 @@ use bevy::{
 };
 use bevy_stagecraft::{
     Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, GalleryTab, Measure, NoiseFilter,
-    NoisePreset, Outcome, Scenario, ScenarioPlayer, SessionHooks, Step, Target, TraceWorld,
-    player::ScenarioReport,
+    NoisePreset, Outcome, Scenario, ScenarioPlayer, SessionHooks, Step, Target, TargetDescriptions,
+    TraceWorld, player::ScenarioReport,
 };
 
 /// The text and color of each check line for `check`, leaving out its step row.
@@ -168,6 +168,25 @@ fn the_trace_tab_lists_what_the_step_looked_at_captured() {
     assert!(
         all.iter()
             .any(|text| text.starts_with("captured \"clicks\" = 0 (")),
+        "{all:?}"
+    );
+}
+
+#[test]
+fn the_trace_tab_words_a_looked_up_target_as_the_app_describes_it() {
+    let mut app = gallery_app();
+    let mut words = TargetDescriptions::default();
+    words.add(|_| Some("the adder".into()));
+    app.insert_resource(words);
+    on_the_trace_tab(&mut app);
+    ask(&mut app, GalleryAction::ToggleLoop);
+    run_until(&mut app, 500, finished);
+    app.update();
+    ask(&mut app, GalleryAction::InspectStep(0));
+    let all = texts(&mut app);
+    assert!(
+        all.iter()
+            .any(|text| text.starts_with("target the adder: at (")),
         "{all:?}"
     );
 }
