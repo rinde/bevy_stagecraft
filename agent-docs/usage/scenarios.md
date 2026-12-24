@@ -88,7 +88,7 @@ wait. `step.forced()` (`Force(Click(Left))`, Playwright's `force`) acts at
 once, with none of these checks and no hover check after it, for a script that
 means to click a disabled or covered widget. `Timeout(..)` and `Force(..)`
 wrap one `MoveTo`, `ScrollIntoView`, `Glide`, `Drag`, `Click`, `DoubleClick` or `Press`, a
-`Type` that has an `into`, or a `TouchDown`, `TouchMove`, `TouchTap`, `LongPress` or
+`Type` that has an `into`, a `Fill`, or a `TouchDown`, `TouchMove`, `TouchTap`, `LongPress` or
 `TouchDrag`; around anything else the scenario is refused.
 
 A file with a mistake in the script's shape is refused when it loads, and a

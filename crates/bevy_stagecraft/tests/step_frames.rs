@@ -3,7 +3,9 @@
     reason = "tests may panic on a broken expectation"
 )]
 
-use bevy::{input::keyboard::KeyCode, input::mouse::MouseButton, math::Vec2, prelude::*};
+use bevy::{
+    input::keyboard::KeyCode, input::mouse::MouseButton, math::Vec2, prelude::*, text::EditableText,
+};
 use bevy_stagecraft::{Check, Measure, Modifiers, Scenario, ScenarioReport, Step, Target};
 
 #[derive(Resource, Default, Reflect)]
@@ -20,6 +22,17 @@ fn play(steps: Vec<Step>) -> ScenarioReport {
                 Node {
                     width: px(10),
                     height: px(10),
+                    ..default()
+                },
+            ));
+            world.spawn((
+                Name::new("field"),
+                EditableText::new(""),
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(300),
+                    width: px(100),
+                    height: px(40),
                     ..default()
                 },
             ));
@@ -72,6 +85,8 @@ fn every_kind_of_step() -> Vec<Step> {
         Step::type_text("héllo"),
         Step::type_text(""),
         Step::type_into("ab", at(10.0)),
+        Step::fill("cd", Target::name("field")),
+        Step::fill("", Target::name("field")),
         Step::wait(0),
         Step::wait(3),
         Step::check(Check::resource::<Marker>(".0").eq(0_u32)),

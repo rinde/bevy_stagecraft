@@ -147,6 +147,7 @@ where
         | Step::Type {
             into: Some(target), ..
         }
+        | Step::Fill { into: target, .. }
         | Step::Drag { to: target, .. } => Some(Cow::Borrowed(target)),
         Step::MoveBurst(positions) => positions
             .last()
@@ -215,6 +216,9 @@ pub fn describe_step(
             text,
             into: Some(target),
         } => format!("Type {text:?} into {}", descriptions.describe(target)),
+        Step::Fill { text, into } => {
+            format!("Fill {} with {text:?}", descriptions.describe(into))
+        }
         Step::Wait(frames) => format!("Wait {frames} frames"),
         Step::Check(check) => format!("Check: {check}"),
         Step::Capture { name, value } => format!("Capture {name:?}: {value}"),

@@ -2,7 +2,7 @@
 //! and ends with the expectations.
 
 use bevy::{
-    ecs::world::World,
+    ecs::{entity::Entity, world::World},
     input::{
         ButtonState,
         keyboard::KeyCode,
@@ -10,6 +10,7 @@ use bevy::{
         touch::TouchPhase,
     },
     math::Vec2,
+    text::{EditableText, TextEdit},
 };
 
 use super::{Aim, CheckKind, Op, Outcome, Running, ScenarioReport, pressed::Pressed};
@@ -222,7 +223,8 @@ impl Running {
             | Step::Click(_)
             | Step::DoubleClick(_)
             | Step::Press(_)
-            | Step::Type { into: Some(_), .. } => {
+            | Step::Type { into: Some(_), .. }
+            | Step::Fill { .. } => {
                 self.expand_pointer(world, report, index, step, timeout, forced);
             }
             Step::TouchUp { finger } => self.lift(report, index, finger, TouchPhase::Ended),
@@ -421,22 +423,55 @@ impl Running {
                 text,
                 into: Some(target),
             } => {
-                // Click on the frame after the move so a text field is focused before the first character.
                 let to = self.reach_traced(world, index, target, Action::Press, forced)?;
-                self.move_ops(index, core::iter::once(to.position), to, target, !forced);
-                self.aim = None;
-                self.frame(
-                    index,
-                    vec![
-                        SyntheticEvent::Button(MouseButton::Left, ButtonState::Pressed),
-                        SyntheticEvent::Button(MouseButton::Left, ButtonState::Released),
-                    ],
-                );
+                self.click_ops(index, to, target, forced);
                 self.type_frames(index, text);
+            }
+            Step::Fill { text, into } => {
+                let to = self.reach_traced(world, index, into, Action::Press, forced)?;
+                let field = text_field(world, into)?;
+                self.click_ops(index, to, into, forced);
+                self.ops.push_back(Op::SelectAll { step: index, field });
+                if text.is_empty() {
+                    self.frame(index, backspace());
+                } else {
+                    self.type_frames(index, text);
+                }
             }
             _ => {}
         }
         Ok(())
+    }
+
+    fn click_ops(&mut self, step: usize, to: ResolvedTarget, target: &Target, forced: bool) {
+        // Click on the frame after the move so a text field is focused before the first character.
+        self.move_ops(step, core::iter::once(to.position), to, target, !forced);
+        self.aim = None;
+        self.frame(
+            step,
+            vec![
+                SyntheticEvent::Button(MouseButton::Left, ButtonState::Pressed),
+                SyntheticEvent::Button(MouseButton::Left, ButtonState::Released),
+            ],
+        );
+    }
+
+    /// Takes no frame: the edit is applied together with the input of the next one.
+    pub(super) fn select_all(
+        &mut self,
+        world: &mut World,
+        report: &mut ScenarioReport,
+        step: usize,
+        field: Entity,
+    ) {
+        match world.get_mut::<EditableText>(field) {
+            Some(mut text) => text.queue_edit(TextEdit::SelectAll),
+            None => self.abort(
+                report,
+                step,
+                "the text field is gone: it was despawned after the click".into(),
+            ),
+        }
     }
 
     /// The finger is checked first so a script mistake fails at once.
@@ -673,6 +708,21 @@ fn unwrapped(step: Step, timeout: u16) -> (Step, u16, bool) {
         Step::Force(inner) => (*inner, timeout, true),
         other => (other, timeout, false),
     }
+}
+
+fn text_field(world: &World, target: &Target) -> Result<Entity, NotActionable> {
+    resolve(world, target)
+        .map_err(NotActionable::Never)?
+        .widget
+        .filter(|widget| world.get::<EditableText>(*widget).is_some())
+        .ok_or_else(|| NotActionable::Never(format!("{target:?} is not a text field")))
+}
+
+fn backspace() -> Vec<SyntheticEvent> {
+    [ButtonState::Pressed, ButtonState::Released]
+        .into_iter()
+        .map(|state| SyntheticEvent::Key(KeyCode::Backspace, state))
+        .collect()
 }
 
 fn finger_not_down(finger: u8) -> String {

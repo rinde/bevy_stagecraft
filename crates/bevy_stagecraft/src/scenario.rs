@@ -225,6 +225,12 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         into: Option<Target>,
     },
+    /// Clicks the text field as [`Step::Type`] does, selects all it holds and types `text` over it,
+    /// one character a frame. An empty `text` presses Backspace, which clears the field.
+    Fill {
+        text: String,
+        into: Target,
+    },
     Wait(u16),
     /// Sees the world as the previous step left it. A failure does not stop the script.
     Check(Check),
@@ -254,6 +260,10 @@ pub enum Step {
         name: String,
         steps: Vec<Self>,
     },
+}
+
+fn character_frames(text: &str) -> u32 {
+    u32::try_from(text.chars().count()).unwrap_or(u32::MAX)
 }
 
 /// ASCII, as the bundled font draws nothing else.
@@ -436,10 +446,9 @@ impl Step {
             Self::Drag { frames, .. } => u32::from((*frames).max(1)) + Self::DRAG_OVERHEAD,
             Self::Type { text, into } => {
                 let click = if into.is_some() { 2 } else { 0 };
-                u32::try_from(text.chars().count())
-                    .unwrap_or(u32::MAX)
-                    .saturating_add(click)
+                character_frames(text).saturating_add(click)
             }
+            Self::Fill { text, .. } => character_frames(text).max(1).saturating_add(2),
             Self::Wait(frames) => u32::from(*frames),
             Self::Check(_) | Self::Capture { .. } | Self::Caption(_) => 0,
             Self::Timeout(_, step) | Self::Force(step) => step.frames(),
@@ -480,6 +489,14 @@ impl Step {
         Self::Type {
             text: text.into(),
             into: Some(into),
+        }
+    }
+
+    #[must_use]
+    pub fn fill(text: impl Into<String>, into: Target) -> Self {
+        Self::Fill {
+            text: text.into(),
+            into,
         }
     }
 
@@ -546,6 +563,7 @@ impl Step {
                 | Self::DoubleClick(_)
                 | Self::Press(_)
                 | Self::Type { into: Some(_), .. }
+                | Self::Fill { .. }
         )
     }
 
@@ -558,6 +576,7 @@ impl Step {
             | Self::Type {
                 into: Some(target), ..
             }
+            | Self::Fill { into: target, .. }
             | Self::TouchDown { at: target, .. }
             | Self::TouchMove { to: target, .. }
             | Self::TouchTap(target)
@@ -593,6 +612,7 @@ impl Step {
             | Self::Type {
                 into: Some(target), ..
             }
+            | Self::Fill { into: target, .. }
             | Self::TouchDown { at: target, .. }
             | Self::TouchMove { to: target, .. }
             | Self::TouchTap(target)
