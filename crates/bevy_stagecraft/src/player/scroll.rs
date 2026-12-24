@@ -148,6 +148,10 @@ fn clamp_to_layout(world: &mut World, area: Entity) {
     else {
         return;
     };
+    // A node that is not displayed has no layout; clamping to it loses the position it keeps.
+    if computed.is_empty() {
+        return;
+    }
     let overflow = node.overflow;
     let end = layout_end(computed);
     let Some(mut position) = world.get_mut::<ScrollPosition>(area) else {
