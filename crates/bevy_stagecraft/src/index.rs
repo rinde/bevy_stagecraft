@@ -957,7 +957,7 @@ mod tests {
         let scenarios = [
             recording("broken", "A", false),
             known,
-            // A mismatch inside `Not` passes.
+            // A skipped check can keep a mismatch.
             with_screenshot("unlike", true, mismatch),
             with_screenshot("updated", true, ScreenshotResult::Updated),
         ];

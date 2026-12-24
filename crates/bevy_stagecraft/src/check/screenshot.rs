@@ -587,7 +587,7 @@ pub(crate) fn request_next(world: &mut World) {
 }
 
 /// Takes what [`prepare`] found into the report, once `outcomes` says which
-/// checks settled. A pending one is asked again, so its mismatch may yet go.
+/// checks settled. A mismatch of a pending or passing check is dropped.
 /// Diagnostics are written and removed only here, along with their record.
 pub(crate) fn conclude(
     world: &mut World,
@@ -609,6 +609,10 @@ pub(crate) fn conclude(
     {
         let outcome = outcomes.get_mut(index).and_then(Option::as_mut);
         let mismatch = matches!(record.result, ScreenshotResult::Mismatch { .. });
+        if mismatch && matches!(outcome, None | Some(Outcome::Pass)) {
+            continue;
+        }
+        let failed = matches!(outcome, Some(Outcome::Fail(_)));
         if pictures.is_mismatched(&record.name) {
             if let Some(Outcome::Fail(message)) = outcome
                 && mismatch
@@ -633,7 +637,7 @@ pub(crate) fn conclude(
             }
             continue;
         }
-        if mismatch && outcome.is_some() {
+        if mismatch && failed {
             pictures.mismatched.push(record.name.clone());
         }
         put(records, record);
@@ -1725,6 +1729,69 @@ mod flow {
         );
         let failures = format!("{:?}", report.failures());
         assert!(!failures.contains("first mismatch"), "{failures}");
+    }
+
+    #[test]
+    fn a_passing_any_does_not_keep_the_mismatch_of_an_unmet_screenshot() {
+        let home = || Check::screenshot("home");
+        let any = || Check::any([home(), !Check::shows("absent")]);
+        let wrapped = [
+            ("any", any()),
+            ("all", Check::all([any()])),
+            ("within", Check::within(WAIT, any())),
+        ];
+        for (test, check) in wrapped {
+            let dir = directory(&format!("any-differs-{test}"));
+            run(&dir, &home(), SETTLED, false);
+            let report = run(&dir, &check, UNSETTLED, false);
+            assert!(report.passed(), "{test}: {:?}", report.failures());
+            assert!(report.screenshots.is_empty(), "{:?}", report.screenshots);
+            assert!(!dir.join("home-screen/.diagnostics").exists(), "{test}");
+        }
+    }
+
+    #[test]
+    fn a_failing_screenshot_after_a_passing_any_keeps_its_pictures() {
+        let home = || Check::screenshot("home");
+        let any = || Check::any([home(), !Check::shows("absent")]);
+        let dir = directory("any-before-mismatch");
+        run(&dir, &home(), [1, 2, 3, 255], false);
+        let scenario = home_screen(&dir)
+            .step(Step::check(any()))
+            .step(Step::wait(WAIT))
+            .step(Step::check(home()));
+        let report = run_scenario(&scenario, UNSETTLED, Some(SETTLED), false);
+        assert_mismatch_is_kept(&dir, &report, "any first");
+        assert_eq!(
+            first_pixel(&dir.join("home-screen/.diagnostics/home.actual.png")),
+            Some(SETTLED)
+        );
+        let failures = format!("{:?}", report.failures());
+        assert!(!failures.contains("first mismatch"), "{failures}");
+
+        let together = run_all(&dir, &[any(), home()], SETTLED, false);
+        assert_mismatch_is_kept(&dir, &together, "same frame");
+    }
+
+    #[test]
+    fn a_mismatch_of_a_waiting_check_that_then_passes_is_not_kept() {
+        let home = || Check::screenshot("home");
+        let other = || Check::screenshot("other");
+        let dir = directory("waited-any");
+        run(&dir, &home(), [1, 2, 3, 255], false);
+        run(&dir, &other(), SETTLED, false);
+        let check = Check::within(WAIT, Check::any([home(), other()]));
+        let report = run_settling(&dir, &[check], false);
+        assert!(report.passed(), "{:?}", report.failures());
+        assert_eq!(
+            report
+                .screenshots
+                .iter()
+                .map(|record| (record.name.as_str(), &record.result))
+                .collect::<Vec<_>>(),
+            vec![("other", &ScreenshotResult::Matched)]
+        );
+        assert!(!dir.join("home-screen/.diagnostics").exists());
     }
 
     #[test]
