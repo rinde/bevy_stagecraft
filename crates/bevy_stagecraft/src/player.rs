@@ -407,10 +407,7 @@ impl Running {
     /// The frames of each step to come that play whatever the app does and may share an update,
     /// up to the first that is not known to.
     fn frames_ahead(&self) -> impl Iterator<Item = u32> {
-        let ops = self
-            .ops
-            .iter()
-            .filter(|op| !matches!(op, Op::Caption(_)));
+        let ops = self.ops.iter().filter(|op| !matches!(op, Op::Caption(_)));
         let queued = ops
             .clone()
             .map_while(|op| match op {
