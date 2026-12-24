@@ -307,14 +307,19 @@ fn forgetting_the_cursor_ends_a_capture() {
 #[derive(Resource, Default)]
 struct Cancels(u32);
 
+fn count_cancels(app: &mut App) -> Entity {
+    app.init_resource::<Cancels>();
+    let button = button(app);
+    app.world_mut()
+        .entity_mut(button)
+        .observe(|_: On<PointerCancel>, mut cancels: ResMut<Cancels>| cancels.0 += 1);
+    button
+}
+
 #[test]
 fn releasing_a_button_after_forgetting_the_cursor_cancels_the_press() {
     let mut app = ui_app();
-    app.init_resource::<Cancels>();
-    let pressed = button(&mut app);
-    app.world_mut()
-        .entity_mut(pressed)
-        .observe(|_: On<PointerCancel>, mut cancels: ResMut<Cancels>| cancels.0 += 1);
+    let pressed = count_cancels(&mut app);
     app.world_mut()
         .resource_mut::<SyntheticInput>()
         .move_cursor(BUTTON_CENTER);
@@ -335,6 +340,41 @@ fn releasing_a_button_after_forgetting_the_cursor_cancels_the_press() {
     assert!(app.world().get::<Pressed>(pressed).is_none());
     assert_eq!(app.world().resource::<Cancels>().0, 1);
     assert_eq!(app.world().resource::<Activations>().0, 0);
+}
+
+#[derive(Resource, Default)]
+struct DragEnds(u32);
+
+#[test]
+fn releasing_a_dragged_button_after_forgetting_the_cursor_ends_the_drag_without_a_cancel() {
+    let mut app = ui_app();
+    let pressed = count_cancels(&mut app);
+    app.init_resource::<DragEnds>();
+    app.world_mut()
+        .entity_mut(pressed)
+        .observe(|_: On<PointerDragEnd>, mut ends: ResMut<DragEnds>| ends.0 += 1);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .press_button(MouseButton::Left);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(SCROLL_CENTER);
+    settle(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .forget_cursor();
+    app.update();
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .release_button(MouseButton::Left);
+    app.update();
+    assert_eq!(app.world().resource::<DragEnds>().0, 1);
+    assert_eq!(app.world().resource::<Cancels>().0, 0);
 }
 
 #[derive(Resource, Default)]
