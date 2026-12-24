@@ -29,6 +29,7 @@ impl Scenario {
     /// Gets [`ScenarioPlayerPlugin`] if the app lacks it, even after the app is finished.
     /// The window size and scale factor the scenario sets or changes stay on the primary window.
     /// Clears the player's [`ScenarioPlayer::pause_before`] point, so the run does not halt.
+    /// What an earlier run left down is released, in updates of its own, before the setup.
     /// On an app with `GalleryPlugin` nothing runs and the report is a failed setup.
     pub fn run_in(&self, app: &mut App) -> ScenarioReport {
         self.play_in(app, None).0
@@ -70,19 +71,20 @@ impl Scenario {
             // `add_plugins` refuses once the app is finished; build by hand.
             Plugin::build(&ScenarioPlayerPlugin, app);
         }
-        self.fit_primary_window(app.world_mut());
-        let rem_before = self.fit_rem_size(app.world_mut());
         // An earlier run's handler would take the panics of the frames below.
         if let Some(mut player) = app.world_mut().get_resource_mut::<ScenarioPlayer>() {
             player.drop_run();
         }
         sync_error_handler(app.world_mut());
-        let (setup, panics) = catch_panics(app, |app| {
+        let ((setup, rem_before), panics) = catch_panics(app, |app| {
+            release_earlier_input(app);
+            self.fit_primary_window(app.world_mut());
+            let rem_before = self.fit_rem_size(app.world_mut());
             let setup = self.run_setup(app.world_mut());
             for _ in 0..SETTLE_FRAMES {
                 app.update();
             }
-            setup
+            (setup, rem_before)
         });
         if let Some(mut player) = app.world_mut().get_resource_mut::<ScenarioPlayer>() {
             if let Some(filter) = filter {
@@ -160,5 +162,19 @@ impl Scenario {
         app.finish();
         app.cleanup();
         app
+    }
+}
+
+/// Run before the setup, so that what the app does on a release does not reach the new scenario.
+fn release_earlier_input(app: &mut App) {
+    let releases = app
+        .world()
+        .get_resource::<ScenarioPlayer>()
+        .is_some_and(ScenarioPlayer::has_releases);
+    if releases {
+        // A state or message set on the release takes effect only in the next update.
+        for _ in 0..SETTLE_FRAMES {
+            app.update();
+        }
     }
 }

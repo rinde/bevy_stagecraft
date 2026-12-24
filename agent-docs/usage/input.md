@@ -174,9 +174,14 @@ A run that finishes or fails between a press and its release leaves that input
 down, so that the app can still be looked at as the run left it. The next
 `ScenarioPlayer::start`, `ScenarioPlayer::stop` or `Scenario::run_in` releases
 it, as it does for a run it cuts short: buttons and keys are released where the
-pointer is, and fingers are canceled. It happens at the player's next update,
-before the new run's first one. A release over the widget that was pressed
+pointer is, and fingers are canceled. A release over the widget that was pressed
 clicks it, as a real one does.
+
+`run_in` releases in two updates of their own before the next setup, so what the
+app does on a release (a state change it sets there, too) comes before it. After
+`stop` or `start`, the release happens at the player's next update, before the
+new run's first one. `start` comes after your own setup, so to keep the release
+out of it, call `stop`, update the app twice, then set up and `start`.
 
 ## Several pointer moves in one frame
 
