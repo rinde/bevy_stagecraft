@@ -383,6 +383,36 @@ fn gpu_a_failed_scenario_gets_a_trace_page_with_snapshots_and_pictures_per_step(
     );
 }
 
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_keeping_only_failures_writes_no_folder_for_a_passed_scenario_and_no_broken_link() {
+    let dir = dir("recorder-keep-only-failed");
+    let recording = Recorder::new(|_app| {})
+        .keep_only_failed()
+        .scenario(click_pause("click the pause button", false))
+        .scenario(click_pause("click it twice", true))
+        .record(&dir)
+        .expect("recording works");
+
+    assert!(!dir.join("click-the-pause-button").exists());
+    assert!(dir.join("click-it-twice/scenario.gif").exists());
+    let index = fs::read_to_string(&recording.index).expect("an index");
+    assert!(index.contains("id=\"click-the-pause-button\""), "{index}");
+    let links: Vec<&str> = ["href=\"", "src=\""]
+        .iter()
+        .flat_map(|attribute| index.split(attribute).skip(1))
+        .filter_map(|rest| rest.split(['"', '#']).next())
+        .filter(|link| !link.is_empty())
+        .collect();
+    assert!(!links.is_empty(), "{index}");
+    for link in links {
+        assert!(dir.join(link).exists(), "broken link: {link}");
+    }
+    let report = fs::read_to_string(&recording.report).expect("a report");
+    assert!(!report.contains("click-the-pause-button/"), "{report}");
+    assert!(report.contains("click-it-twice/scenario.gif"), "{report}");
+}
+
 fn record_frames(
     dir: &str,
     shuffled: Vec<(Interned<dyn ScheduleLabel>, u64)>,
