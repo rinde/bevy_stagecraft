@@ -415,6 +415,10 @@ fn a_target_that_matches_nothing_suggests_close_matches() {
             "Nth(2, Text(\"Delete\")) counts from 0, but only 2 widgets match Text(\"Delete\")",
         ),
         (
+            Target::nth(1, Target::text("Pears")),
+            "Nth(1, Text(\"Pears\")) counts from 0, but only 1 widget matches Text(\"Pears\")",
+        ),
+        (
             Target::within(Target::name("first row"), Target::text("Pears")),
             "Text(\"Pears\") matches 1 widget, but none below Name(\"first row\")",
         ),
@@ -430,7 +434,7 @@ fn a_target_that_matches_nothing_suggests_close_matches() {
                 Target::name("first row"),
                 Target::nth(1, Target::text("Delete")),
             ),
-            "Nth(1, Text(\"Delete\")) counts from 0, but only 1 widget match Text(\"Delete\") \
+            "Nth(1, Text(\"Delete\")) counts from 0, but only 1 widget matches Text(\"Delete\") \
              below Name(\"first row\")",
         ),
         (
