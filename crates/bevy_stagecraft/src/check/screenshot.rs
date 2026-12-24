@@ -577,6 +577,13 @@ fn put(records: &mut Vec<ScreenshotRecord>, record: ScreenshotRecord) {
     records.push(record);
 }
 
+/// For a check polled again: asked in the update that judged it, or each poll costs two frames.
+pub(crate) fn request_next(world: &mut World) {
+    if let Some(mut pictures) = world.get_resource_mut::<Pictures>() {
+        pictures.want();
+    }
+}
+
 /// Takes what [`prepare`] found into the report, once `outcomes` says which
 /// checks settled. A pending one is asked again, so its mismatch may yet go.
 /// Diagnostics are written and removed only here, along with their record.

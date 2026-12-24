@@ -135,7 +135,8 @@ check using a name no step took is refused before the run.
 The player cannot take a picture and the recorder can, so they meet in the
 crate-private `Pictures` resource (`check::screenshot`). Before polling a
 check that holds a screenshot, the player asks for a picture and waits (one
-picture for all the expectations pending at the end); the
+picture for all the expectations pending at the end; for a check polled again,
+in the update that found it pending); the
 recorder answers it in `Last` (reusing the recording's own frame where it has
 one), hides the overlay for it and puts the overlay back. The app's clock stands
 still meanwhile ([determinism.md](determinism.md#waiting-for-a-picture)). A world without

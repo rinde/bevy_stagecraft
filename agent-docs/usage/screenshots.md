@@ -71,8 +71,9 @@ than the share `pixels` (default 0, so none) of the pixels differ.
   inputs that must be close, such as a double click. While the recorder waits
   for the picture the app's clock stands still and clicks do not age, but the
   app still updates: what counts updates rather than time sees more of them
-  than in a headless run. A `Within` that polls a screenshot again passes app
-  time per poll, which a headless run, skipping the check, does not.
+  than in a headless run. A `Within` that polls the check again takes one frame
+  per poll, not one more for each picture. One that waits for the screenshot
+  itself to hold passes that time in the recorder only: a headless run skips it.
 
 Pixels need the renderer, so only the recorder (feature `record`: the
 `Recorder`, or `Scenario::run_in` on an app with `RecorderPlugins`) takes

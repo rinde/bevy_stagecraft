@@ -408,3 +408,118 @@ fn gpu_input_after_a_screenshot_check_gets_the_same_app_time_as_headless() {
     let _ = scenario.run_in(&mut recorder_app(false));
     assert_eq!(held(&scenario, recorder_app(false)), headless);
 }
+
+fn missing_within_ten_frames() -> Check {
+    Check::Within(10, Box::new(Check::Visible(Target::name("Missing"))))
+}
+
+#[test]
+fn a_screenshot_takes_one_frame_in_total_however_often_its_check_is_polled() {
+    let dir = dir("screenshots-within-frames");
+    let visible = || Check::Visible(Target::name("Missing"));
+    let frames = |scenario: Scenario| scenario.run_headless().frames;
+    let pictured = [
+        Check::All(vec![Check::screenshot("home"), missing_within_ten_frames()]),
+        Check::Within(
+            10,
+            Box::new(Check::All(vec![Check::screenshot("home"), visible()])),
+        ),
+    ];
+    let step = |check: Check| frames(solid_colors(&dir, Color::WHITE).steps([Step::check(check)]));
+    let expect = |check: Check| {
+        frames(
+            solid_colors(&dir, Color::WHITE)
+                .steps([])
+                .expect_check(check),
+        )
+    };
+    for check in pictured {
+        assert_eq!(
+            step(check.clone()),
+            step(missing_within_ten_frames()) + 1,
+            "{check}"
+        );
+        assert_eq!(
+            expect(check.clone()),
+            expect(missing_within_ten_frames()) + 1,
+            "{check}"
+        );
+    }
+}
+
+/// The app time at each press of the space bar.
+#[derive(Resource, Default)]
+struct Pressed(Vec<Duration>);
+
+fn time_between_presses(scenario: &Scenario, mut app: App) -> Duration {
+    app.add_systems(
+        Update,
+        |keys: Res<ButtonInput<KeyCode>>, time: Res<Time>, pressed: Option<ResMut<Pressed>>| {
+            if keys.just_pressed(KeyCode::Space)
+                && let Some(mut pressed) = pressed
+            {
+                pressed.0.push(time.elapsed());
+            }
+        },
+    );
+    let _ = scenario.run_in(&mut app);
+    match app
+        .world()
+        .get_resource::<Pressed>()
+        .map(|pressed| pressed.0.as_slice())
+    {
+        Some([first, second]) => second.saturating_sub(*first),
+        pressed => panic!("expected two presses, got {pressed:?}"),
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_polling_a_screenshot_check_again_passes_the_same_app_time_as_headless() {
+    let dir = dir("recorder-screenshot-polls");
+    let press = || Step::Key {
+        key: KeyCode::Space,
+        modifiers: default(),
+    };
+    let release = || Step::KeyUp {
+        key: KeyCode::Space,
+        modifiers: default(),
+    };
+    let scenario = |check: Check| {
+        Scenario::new("Polled screenshot")
+            .window_size(320, 240)
+            .with_base_dir(&dir)
+            .setup(|world| {
+                world.init_resource::<Pressed>();
+                world.spawn(Camera2d);
+            })
+            .steps([press(), release(), Step::check(check), press()])
+    };
+    // The first run writes the baseline, so that later ones compare on every poll.
+    let _ = scenario(Check::screenshot("home")).run_in(&mut recorder_app(false));
+
+    // Each with the polls headless has no time for: it skips a lone screenshot at once.
+    let checks = [
+        (
+            Check::All(vec![Check::screenshot("home"), missing_within_ten_frames()]),
+            0,
+        ),
+        (
+            Check::Within(
+                10,
+                Box::new(Check::All(vec![
+                    Check::screenshot("home"),
+                    Check::Visible(Target::name("Missing")),
+                ])),
+            ),
+            0,
+        ),
+        (Check::Within(10, Box::new(!Check::screenshot("home"))), 10),
+    ];
+    for (check, unmatched) in checks {
+        let scenario = scenario(check.clone());
+        let headless = time_between_presses(&scenario, scenario.headless_app());
+        let recorded = time_between_presses(&scenario, recorder_app(false));
+        assert_eq!(recorded, headless + FRAME_STEP * unmatched, "{check}");
+    }
+}
