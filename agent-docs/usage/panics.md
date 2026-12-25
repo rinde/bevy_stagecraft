@@ -31,6 +31,9 @@ panic there still ends the gallery; for one between runs there, see
 [the gallery guide](gallery.md#a-panic-between-runs). One while
 **New from empty** releases the input held down is logged as a warning, and so is
 one while a selection settles, if another is made before its script starts.
+While you have taken over a selection that has not started its script, each
+distinct panic is logged as an error, up to 32, and held as before: **Resume
+script** fails the setup with them.
 
 The crate calls more of the app's code, and a panic directly inside it is caught too:
 

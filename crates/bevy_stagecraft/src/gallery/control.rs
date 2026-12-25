@@ -503,6 +503,10 @@ fn drive_state(world: &mut World, state: &mut GalleryState) {
         set_up(world, state, entry, drive);
     }
     if state.is_taken_over() {
+        // No script starts to report what is held.
+        if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
+            player.log_held_panics();
+        }
         return;
     }
     let Run::Active { entry, phase, .. } = state.run else {
