@@ -527,14 +527,61 @@ fn a_forced_scroll_past_the_end_of_both_areas_reaches_the_row() {
 }
 
 /// The border and the scrollbar gutter both move the far end of the list.
-fn a_bordered_list_with_a_gutter_past_its_end(world: &mut World) {
+fn a_bordered_list_with_a_gutter(world: &mut World) {
     a_list(world);
     let mut query = world.query_filtered::<&mut Node, With<List>>();
     let mut node = query.single_mut(world).expect("the list");
     node.border = px(10).all();
     node.scrollbar_width = 20.0;
     node.overflow = Overflow::scroll();
+}
+
+fn a_bordered_list_with_a_gutter_past_its_end(world: &mut World) {
+    a_bordered_list_with_a_gutter(world);
     set_offset::<List>(world, 9999.0);
+}
+
+fn a_bordered_list_that_clips_at_its_border_box(world: &mut World) {
+    a_bordered_list_with_a_gutter_past_its_end(world);
+    let mut query = world.query_filtered::<&mut Node, With<List>>();
+    let mut node = query.single_mut(world).expect("the list");
+    node.overflow_clip_margin = OverflowClipMargin::border_box();
+}
+
+/// A clip at the content box hides what scrolls into the padding too.
+fn a_list_that_clips_its_padding(world: &mut World) {
+    a_list(world);
+    let mut query = world.query_filtered::<&mut Node, With<List>>();
+    let mut node = query.single_mut(world).expect("the list");
+    node.padding = px(20).all();
+    node.overflow_clip_margin = OverflowClipMargin::content_box();
+}
+
+#[test]
+fn rows_at_both_ends_of_a_bordered_list_are_shown_clear_of_its_border_and_gutter() {
+    // The view starts 10 px down and ends 30 px above the bottom of the 200 px list.
+    let cases: [(fn(&mut World), &str, f32); 4] = [
+        (a_bordered_list_with_a_gutter, "Row 49", 1340.0),
+        (a_bordered_list_with_a_gutter_past_its_end, "Row 3", 90.0),
+        (a_bordered_list_with_a_gutter, "Row 20", 470.0),
+        (a_bordered_list_that_clips_at_its_border_box, "Row 3", 90.0),
+    ];
+    for (setup, row, expected) in cases {
+        let (report, mut app) = run(&click_row(setup, row));
+        assert!(report.passed(), "{row}: {:?}", report.failures());
+        assert_eq!(clicked(&app), [row]);
+        let offset = offset::<List>(&mut app);
+        assert!((offset - expected).abs() < 0.5, "{row}: {offset}");
+    }
+}
+
+#[test]
+fn every_row_of_a_list_that_clips_its_padding_is_reached() {
+    for row in ["Row 0", "Row 9", "Row 30", "Row 49"] {
+        let (report, app) = run(&click_row(a_list_that_clips_its_padding, row));
+        assert!(report.passed(), "{row}: {:?}", report.failures());
+        assert_eq!(clicked(&app), [row]);
+    }
 }
 
 #[test]
@@ -545,7 +592,7 @@ fn a_forced_scroll_finds_the_end_past_a_border_and_a_gutter() {
     ));
     assert!(report.passed(), "{:?}", report.failures());
     let offset = offset::<List>(&mut app);
-    assert!((offset - 100.0).abs() < 0.5, "{offset}");
+    assert!((offset - 90.0).abs() < 0.5, "{offset}");
 }
 
 #[test]
