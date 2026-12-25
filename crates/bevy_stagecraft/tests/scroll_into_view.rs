@@ -244,7 +244,7 @@ fn an_area_that_does_not_scroll_fails_naming_scroll_area() {
     let (report, _) = run(&scenario);
     assert_eq!(
         failure(&report, 0),
-        "Text(\"Row 40\") is not visible: its middle is clipped away; nothing scrolled: \
+        "Row 40 is not visible: its middle is clipped away; nothing scrolled: \
          the app does not use Bevy's `ScrollArea` there (still after 5 frames)"
     );
 }
@@ -257,7 +257,7 @@ fn a_scroll_area_that_cannot_show_the_widget_is_not_reported_as_missing() {
     let (report, _) = run(&scenario);
     assert_eq!(
         failure(&report, 0),
-        "Text(\"Row 80\") is not visible: its middle lies outside the window; \
+        "Row 80 is not visible: its middle lies outside the window; \
          the `ScrollArea`s around it cannot bring it into view (still after 5 frames)"
     );
 }
@@ -282,7 +282,7 @@ fn a_row_of_a_list_that_keeps_moving_is_not_scrolled_to() {
     let report = scenario.run_in(&mut app);
     assert_eq!(
         failure(&report, 0),
-        "Text(\"Row 40\") is not stable: it moved or changed size during the last frame \
+        "Row 40 is not stable: it moved or changed size during the last frame \
          (still after 5 frames)"
     );
     assert!(offset::<List>(&mut app).abs() < f32::EPSILON);

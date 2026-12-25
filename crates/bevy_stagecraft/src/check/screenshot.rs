@@ -16,7 +16,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{Check, Verdict, widget};
 use crate::outcome::Outcome;
-use crate::targets::{Detail, Lookup, PointerSpace, Target, require_ui_node};
+use crate::{
+    targets::{Detail, Lookup, PointerSpace, Target, require_ui_node},
+    wording::target_words,
+};
 
 pub(crate) const UPDATE_ENV: &str = "RIN_UPDATE_SNAPSHOTS";
 pub(crate) const DEFAULT_COLOR_TOLERANCE: u8 = 2;
@@ -774,13 +777,19 @@ fn judge(
         }
         let Some((left_top, size)) = node_rectangle(world, node) else {
             return (
-                Judgement::Fails(format!("{target:?} has no place on screen yet")),
+                Judgement::Fails(format!(
+                    "{} has no place on screen yet",
+                    target_words(world, target)
+                )),
                 None,
             );
         };
         let Some(part) = picture.crop(left_top, size) else {
             return (
-                Judgement::Fails(format!("{target:?} is outside the picture")),
+                Judgement::Fails(format!(
+                    "{} is outside the picture",
+                    target_words(world, target)
+                )),
                 None,
             );
         };

@@ -30,6 +30,7 @@ use crate::{
     },
     trace::{ScenarioTrace, TargetTrace, TraceCaptured, TraceCheck},
     window_change::WindowChange,
+    wording::target_words,
 };
 
 impl Running {
@@ -369,7 +370,10 @@ impl Running {
             Err(message) => self.abort(
                 report,
                 index,
-                format!("cannot capture {name:?} ({value}): {message}"),
+                format!(
+                    "cannot capture {name:?} ({}): {message}",
+                    value.words(&self.descriptions)
+                ),
             ),
         }
     }
@@ -405,13 +409,15 @@ impl Running {
         match step {
             Step::MoveTo(target) => {
                 let to = self.reach_traced(world, index, target, Action::Point, forced)?;
-                self.move_ops(index, core::iter::once(to.position), to, target, !forced);
-                self.aim_at(to, target, forced);
+                let label = target_words(world, target);
+                self.move_ops(index, core::iter::once(to.position), to, &label, !forced);
+                self.aim_at(to, label, forced);
             }
             Step::Glide { target, frames } => {
                 let to = self.reach_traced(world, index, target, Action::Point, forced)?;
-                self.glide_ops(index, to, *frames, target, !forced);
-                self.aim_at(to, target, forced);
+                let label = target_words(world, target);
+                self.glide_ops(index, to, *frames, &label, !forced);
+                self.aim_at(to, label, forced);
             }
             Step::Drag { from, to, frames } => {
                 // Check both ends on the same frame, before anything moves.
@@ -421,7 +427,7 @@ impl Running {
                     index,
                     core::iter::once(start.position),
                     start,
-                    from,
+                    &target_words(world, from),
                     !forced,
                 );
                 self.frame(
@@ -432,7 +438,7 @@ impl Running {
                     )],
                 );
                 self.cursor = start.position;
-                self.glide_ops(index, end, *frames, to, !forced);
+                self.glide_ops(index, end, *frames, &target_words(world, to), !forced);
                 self.frame(
                     index,
                     vec![SyntheticEvent::Button(
@@ -473,7 +479,7 @@ impl Running {
                     }
                     _ => None,
                 };
-                self.click_ops(index, to, target, forced);
+                self.click_ops(index, to, &target_words(world, target), forced);
                 if let Some(typing) = typing {
                     self.ops.push_back(Op::CheckTypable(typing));
                 }
@@ -486,7 +492,7 @@ impl Running {
                     select_all: true,
                     ..typing(world, index, field, into, forced)?
                 };
-                self.click_ops(index, to, into, forced);
+                self.click_ops(index, to, &target_words(world, into), forced);
                 self.ops.push_back(Op::CheckTypable(filling.clone()));
                 if text.is_empty() {
                     self.frame(index, backspace());
@@ -500,9 +506,9 @@ impl Running {
         Ok(())
     }
 
-    fn click_ops(&mut self, step: usize, to: ResolvedTarget, target: &Target, forced: bool) {
+    fn click_ops(&mut self, step: usize, to: ResolvedTarget, label: &str, forced: bool) {
         // Click on the frame after the move so a text field is focused before the first character.
-        self.move_ops(step, core::iter::once(to.position), to, target, !forced);
+        self.move_ops(step, core::iter::once(to.position), to, label, !forced);
         self.aim = None;
         self.frame(
             step,
@@ -665,11 +671,11 @@ impl Running {
             .extend(text.chars().map(|character| Op::Character(step, character)));
     }
 
-    fn aim_at(&mut self, to: ResolvedTarget, target: &Target, forced: bool) {
-        self.aim = to.widget.filter(|_| !forced).map(|widget| Aim {
-            widget,
-            label: format!("{target:?}"),
-        });
+    fn aim_at(&mut self, to: ResolvedTarget, label: String, forced: bool) {
+        self.aim = to
+            .widget
+            .filter(|_| !forced)
+            .map(|widget| Aim { widget, label });
     }
 
     pub(super) fn frame(&mut self, step: usize, events: Vec<SyntheticEvent>) {
@@ -681,7 +687,7 @@ impl Running {
         step: usize,
         positions: impl IntoIterator<Item = Vec2>,
         to: ResolvedTarget,
-        target: &Target,
+        label: &str,
         confirm: bool,
     ) {
         for position in positions {
@@ -691,7 +697,7 @@ impl Running {
             self.ops.push_back(Op::CheckHover {
                 step,
                 widget,
-                label: format!("{target:?}"),
+                label: label.to_owned(),
             });
         }
     }
@@ -701,7 +707,7 @@ impl Running {
         step: usize,
         to: ResolvedTarget,
         frames: u16,
-        target: &Target,
+        label: &str,
         confirm: bool,
     ) {
         let frames = frames.max(1);
@@ -709,7 +715,7 @@ impl Running {
         let positions: Vec<Vec2> = (1..=frames)
             .map(|frame| from.lerp(to.position, ease(f32::from(frame) / f32::from(frames))))
             .collect();
-        self.move_ops(step, positions, to, target, confirm);
+        self.move_ops(step, positions, to, label, confirm);
     }
 
     /// Returns whether it finished; otherwise a frame passes and it runs again.
@@ -837,7 +843,10 @@ fn text_field(world: &World, target: &Target) -> Result<Entity, NotActionable> {
         .map_err(NotActionable::Never)?
         .widget
         .filter(|widget| world.get::<EditableText>(*widget).is_some())
-        .ok_or_else(|| NotActionable::Never(format!("{target:?} is not a text field")))
+        .ok_or_else(|| {
+            let label = target_words(world, target);
+            NotActionable::Never(format!("{label} is not a text field"))
+        })
 }
 
 fn typing(
@@ -847,7 +856,7 @@ fn typing(
     target: &Target,
     forced: bool,
 ) -> Result<Typing, NotActionable> {
-    let label = format!("{target:?}");
+    let label = target_words(world, target);
     // A click may make a `Static` field editable, as on Feathers' number input.
     if !forced && read_write_mode(world, field) == TextReadWriteMode::ReadOnly {
         return Err(NotActionable::Yet(not_editable(&label)));

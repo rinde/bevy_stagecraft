@@ -387,6 +387,41 @@ fn checks_and_captures_word_their_targets_as_the_app_does() {
 }
 
 #[test]
+fn failure_reasons_word_their_targets_as_the_app_does() {
+    let pause = || Target::text("Pause");
+    let report = Scenario::new("described reasons")
+        .setup(|world| {
+            spawn_ui(world);
+            world
+                .get_resource_or_init::<TargetDescriptions>()
+                .add(|target| matches!(target, Target::Text(_)).then(|| "the button".to_owned()));
+        })
+        .step(Step::fill("a", pause()))
+        .run_headless();
+    assert_eq!(
+        report.failures(),
+        [r#"step 1 (Fill the button with "a"): the button is not a text field"#,]
+    );
+    let report = Scenario::new("described check reasons")
+        .setup(|world| {
+            spawn_ui(world);
+            world
+                .get_resource_or_init::<TargetDescriptions>()
+                .add(|target| matches!(target, Target::Text(_)).then(|| "the button".to_owned()));
+        })
+        .expect_check(!Check::exists(pause()))
+        .expect_check(Check::disabled(pause()))
+        .run_headless();
+    assert_eq!(
+        report.failures(),
+        [
+            "check `not: the button exists`: the button exists holds, but should not",
+            "check `the button is disabled`: the button is not disabled",
+        ]
+    );
+}
+
+#[test]
 fn a_failing_step_in_a_group_names_the_group_path() {
     let report = Scenario::new("grouped")
         .setup(spawn_ui)

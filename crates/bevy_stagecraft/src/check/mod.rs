@@ -41,7 +41,7 @@ use crate::{
     extension::AppCheckValue,
     problem::Problem,
     targets::{Detail, Lookup, Target, require_ui_node},
-    wording::TargetDescriptions,
+    wording::{TargetDescriptions, target_words},
 };
 
 /// What a check asks of the world.
@@ -408,14 +408,15 @@ impl Check {
             .any(|part| matches!(part, Self::Screenshot { .. }))
     }
 
-    fn subject(&self) -> String {
+    fn subject(&self, world: &World) -> String {
+        let name_of = |target: &Target| target_words(world, target);
         if let Some((reading, _)) = self.reading() {
-            return reading.to_string();
+            return reading.worded(&name_of);
         }
         if let Self::InState { state, .. } = self {
-            return format!("state `{state}`");
+            return state_subject(state);
         }
-        self.to_string()
+        self.worded(&name_of)
     }
 
     /// [`Display`](fmt::Display) with the targets in the app's words.
@@ -434,7 +435,7 @@ impl Check {
                     .map_or_else(String::new, |(reading, _)| reading.worded(name_of));
                 format!("{subject} {is}")
             }
-            Self::InState { value, .. } => format!("{} is {value}", self.subject()),
+            Self::InState { state, value } => format!("{} is {value}", state_subject(state)),
             Self::Disabled(_)
             | Self::Checked(_)
             | Self::Selected(_)
@@ -468,6 +469,10 @@ impl Check {
             }
         }
     }
+}
+
+fn state_subject(state: &str) -> String {
+    format!("state `{state}`")
 }
 
 pub(crate) type NameTarget<'a> = &'a dyn Fn(&Target) -> String;

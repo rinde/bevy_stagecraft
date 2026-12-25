@@ -157,7 +157,7 @@ fn dragging_from_a_name_on_a_camera_is_still_refused_as_not_a_ui_node() {
         panic!("the drag should fail: {:?}", report.steps[0].outcome);
     };
     assert!(
-        message.starts_with("Name(\"main camera\") names `main camera` (")
+        message.starts_with("main camera names `main camera` (")
             && message.ends_with("), which is not a UI node"),
         "{message}"
     );

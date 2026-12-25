@@ -21,7 +21,10 @@ use super::{
     Action, Detail, Lookup, NotActionable, PointerSpace, ResolvedTarget, Sighting, Target,
     is_tooling, locate_with,
 };
-use crate::probe::{describe_entity, is_within};
+use crate::{
+    probe::{describe_entity, is_within},
+    wording::target_words,
+};
 
 /// One second at 60 frames per second.
 pub const DEFAULT_ACTION_TIMEOUT: u16 = 60;
@@ -36,7 +39,7 @@ pub(super) fn actionable(
     let Some(widget) = resolved.widget else {
         return Ok(resolved);
     };
-    let label = format!("{target:?}");
+    let label = target_words(world, target);
     shown(world, widget, &label)?;
     in_view(world, widget, resolved.position).map_err(|why| {
         let hint = if why == CLIPPED {
@@ -113,7 +116,7 @@ pub(super) fn sight(
     forced: bool,
 ) -> Result<Sighting, NotActionable> {
     let found = find(world, target, detail)?;
-    let label = format!("{target:?}");
+    let label = target_words(world, target);
     let Some(widget) = found.widget else {
         return Err(NotActionable::Never(format!(
             "{label} names no widget to scroll to"
