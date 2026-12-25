@@ -12,7 +12,9 @@ checks are listed as skipped. One in a run
 while no step has started, as in a scenario with no steps, is the report's
 `run_error`, and the expected checks not yet finished are listed as skipped.
 In a recording, one after the last step, while its pictures
-arrive, fails that step, or is the `run_error` if there is none.
+arrive, fails that step, or is the `run_error` if there is none. So does one in
+a buffer map callback of the app that runs while the recorder waits for the GPU
+before it drops the app; a scenario that already errored keeps its error.
 
 The player calls [an app's own check or target](extension-points.md) itself, so
 a panic there is reported as that check's or target's failure, naming it and the
