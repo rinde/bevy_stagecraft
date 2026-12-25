@@ -123,9 +123,7 @@ fn scroll(world: &mut World, widget: Entity, areas: &[Entity]) -> bool {
         clamp_to_layout(world, area);
         let before = position(world, area);
         world.trigger(ScrollIntoView { entity: target });
-        if target != widget {
-            reveal(world, area, widget, shift);
-        }
+        reveal(world, area, widget, shift);
         moved |= position(world, area) != before;
         shift += pending_scroll(world, area);
         target = area;
@@ -204,36 +202,60 @@ fn pending_scroll(world: &World, area: Entity) -> Vec2 {
     )
 }
 
+/// From the top left: inside the clip, the border and the scrollbar gutter.
+fn view(node: &Node, computed: &ComputedNode) -> (Vec2, Vec2) {
+    let clip = computed.resolve_clip_rect(node.overflow, node.overflow_clip_margin);
+    let half = computed.size() * 0.5;
+    let min = clip.min.max(computed.border.min_inset - half);
+    let max = clip
+        .max
+        .min(half - computed.border.max_inset - computed.scrollbar_size);
+    (
+        (min + half) * computed.inverse_scale_factor,
+        (max + half) * computed.inverse_scale_factor,
+    )
+}
+
+// Bevy's `ScrollIntoView` takes the whole node as the view, so call this after it, also inside.
 /// Scrolls `area` as little as shows the widget where the areas inside it are about to put it.
 fn reveal(world: &mut World, area: Entity, widget: Entity, shift: Vec2) {
-    let (Some((at, size)), Some((area_at, view))) = (rect(world, widget), rect(world, area)) else {
+    let (Some((at, size)), Some((area_at, _))) = (rect(world, widget), rect(world, area)) else {
         return;
     };
     let (Some(node), Some(computed)) = (world.get::<Node>(area), world.get::<ComputedNode>(area))
     else {
         return;
     };
+    // A node that is not displayed has no layout; its end of zero would lose the position.
+    if computed.is_empty() {
+        return;
+    }
     let overflow = node.overflow;
-    let range = (computed.content_size() * computed.inverse_scale_factor - view).max(Vec2::ZERO);
+    let (min, max) = view(node, computed);
+    let range = layout_end(computed);
     let start = at - shift - area_at + computed.scroll_position * computed.inverse_scale_factor;
     let end = start + size;
     let Some(mut position) = world.get_mut::<ScrollPosition>(area) else {
         return;
     };
-    let along = |axis, position: f32, start: f32, end: f32, view: f32, range: f32| {
+    let along = |axis, position: f32, start: f32, end: f32, min: f32, max: f32, range: f32| {
         if axis != OverflowAxis::Scroll {
             position
-        } else if start < position {
-            start.clamp(0.0, range)
-        } else if end > position + view {
-            (end - view).clamp(0.0, range)
+        } else if start < position + min {
+            (start - min).clamp(0.0, range)
+        } else if end > position + max {
+            (end - max).clamp(0.0, range)
         } else {
             position
         }
     };
     let next = Vec2::new(
-        along(overflow.x, position.x, start.x, end.x, view.x, range.x),
-        along(overflow.y, position.y, start.y, end.y, view.y, range.y),
+        along(
+            overflow.x, position.x, start.x, end.x, min.x, max.x, range.x,
+        ),
+        along(
+            overflow.y, position.y, start.y, end.y, min.y, max.y, range.y,
+        ),
     );
     if position.0 != next {
         position.0 = next;
