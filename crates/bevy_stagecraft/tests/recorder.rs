@@ -10,7 +10,7 @@ mod app_types;
 mod common;
 mod responsive;
 
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::{fs, sync::Arc};
 
 use app_types::{UiSetup, UiView};
@@ -18,7 +18,12 @@ use bevy::{
     camera::RenderTarget,
     ecs::{intern::Interned, schedule::ScheduleLabel},
     prelude::*,
-    render::{render_resource::TextureFormat, view::window::screenshot::Screenshot},
+    render::{
+        Render, RenderApp, RenderSystems,
+        render_resource::{Buffer, BufferDescriptor, BufferUsages, MapMode, TextureFormat},
+        renderer::RenderDevice,
+        view::window::screenshot::Screenshot,
+    },
 };
 use bevy_stagecraft::{
     CaptureMeta, Captures, Check, Frame, RecordError, Recorder, RecorderPlugins, RecordingOutcome,
@@ -733,6 +738,57 @@ fn gpu_a_screenshot_the_app_takes_does_not_abort_the_thread_that_recorded_it() {
         let recording = recorded.expect("no panic").expect("recording works");
         assert_eq!(recording.any_failed(), errors);
     }
+}
+
+/// Keeps one buffer map pending after every frame; its callback panics if no frame is running
+/// when it fires, which leaves only the recorder's last wait.
+fn panic_in_a_map_callback_between_frames(app: &mut App) {
+    let in_frame = Arc::new(AtomicBool::new(false));
+    let entered = Arc::clone(&in_frame);
+    app.add_systems(First, move || entered.store(true, Ordering::SeqCst));
+    app.sub_app_mut(RenderApp).add_systems(
+        Render,
+        (move |device: Res<RenderDevice>, mut kept: Local<Vec<Buffer>>| {
+            let buffer = device.create_buffer(&BufferDescriptor {
+                label: None,
+                size: 4,
+                usage: BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let fired = Arc::clone(&in_frame);
+            buffer.slice(..).map_async(MapMode::Read, move |_| {
+                assert!(fired.load(Ordering::SeqCst), "map callback broke");
+            });
+            // Dropping a buffer would fire its callback here.
+            kept.push(buffer);
+            in_frame.store(false, Ordering::SeqCst);
+        })
+        .in_set(RenderSystems::PostCleanup),
+    );
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_panic_while_the_recorder_waits_for_the_gpu_fails_the_last_step() {
+    let checked = Recorder::new(panic_in_a_map_callback_between_frames)
+        .scenario(click_pause("late panic", false))
+        .check()
+        .expect("the recording goes on");
+
+    let report = checked
+        .scenarios
+        .first()
+        .and_then(|scenario| scenario.report())
+        .expect("played");
+    let last = report
+        .steps
+        .last()
+        .map(|step| format!("{:?}", step.outcome));
+    assert!(
+        last.as_deref()
+            .is_some_and(|last| last.contains("waiting for the GPU panicked: map callback broke")),
+        "{report:?}"
+    );
 }
 
 #[test]

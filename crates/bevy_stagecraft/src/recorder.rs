@@ -931,8 +931,13 @@ impl Recorder {
             app.finish();
             app.cleanup();
         })?;
-        let played = self.play_built(&mut app, scenario, refused, shared_name, capture);
-        finish_readbacks(&mut app);
+        let mut played = self.play_built(&mut app, scenario, refused, shared_name, capture);
+        // A scenario that errored keeps its own error.
+        if let Err(panic) = finish_readbacks(&app)
+            && let Ok((report, ..)) = &mut played
+        {
+            fail_with_panics(report, &[panic]);
+        }
         played
     }
 
@@ -1067,18 +1072,22 @@ impl Recorder {
 
 // A readback still pending when the thread ends aborts the process, the app's own included.
 // Updating the app until none is left would not end with one that takes a screenshot every frame.
-fn finish_readbacks(app: &mut App) {
-    // The scenario's outcome is already settled.
-    let _ = catch_panics(app, |app| {
-        if let Some(device) = app.world().get_resource::<RenderDevice>() {
-            // A timeout leaves nothing more to try.
-            let _ = device.poll(PollType::Wait {
-                submission_index: None,
-                timeout: Some(READBACK_TIMEOUT),
-            });
-        }
-        tick_global_task_pools_on_main_thread();
-    });
+fn finish_readbacks(app: &App) -> Result<(), String> {
+    // The app's map callbacks run in the poll. A task's panic stays in the task.
+    let waited = app
+        .world()
+        .get_resource::<RenderDevice>()
+        .map_or(Ok(()), |device| {
+            call_app(format_args!("waiting for the GPU"), || {
+                // A timeout leaves nothing more to try.
+                let _ = device.poll(PollType::Wait {
+                    submission_index: None,
+                    timeout: Some(READBACK_TIMEOUT),
+                });
+            })
+        });
+    tick_global_task_pools_on_main_thread();
+    waited
 }
 
 fn reduce_pictures(app: &mut App, pictures: &mut Reel) {
