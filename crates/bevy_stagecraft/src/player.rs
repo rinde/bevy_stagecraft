@@ -152,6 +152,8 @@ struct Running {
     /// The last `ScrollIntoView` step that moved a scroll area.
     scrolled: Option<usize>,
     aborted: bool,
+    /// Like the player's halt point, for one advance.
+    hold_before: Option<usize>,
     tracing: bool,
     /// For the step being tried this frame.
     detail: Detail,
@@ -419,6 +421,26 @@ impl ScenarioPlayer {
         self.run().is_some_and(|run| run.aborted)
     }
 
+    #[cfg(feature = "gallery")]
+    pub(crate) fn awaits_checks(&self) -> bool {
+        self.run().is_some_and(|run| {
+            !run.ops.is_empty()
+                && run
+                    .ops
+                    .iter()
+                    .all(|op| matches!(op, Op::CheckHover { .. } | Op::CheckFilled(..)))
+        })
+    }
+
+    #[cfg(feature = "gallery")]
+    pub(crate) fn hold_after_checks(&mut self) -> bool {
+        let holds = self.awaits_checks();
+        if let Some(run) = self.run_mut() {
+            run.hold_before = holds.then_some(run.next_step);
+        }
+        holds
+    }
+
     fn halt(&mut self) {
         self.phase = match core::mem::take(&mut self.phase) {
             Phase::Running(run) => Phase::Halted(run),
@@ -451,6 +473,13 @@ impl ScenarioPlayer {
 }
 
 impl Running {
+    fn halts_here(&mut self, before: Option<usize>) -> bool {
+        let held = self.hold_before.take();
+        held.into_iter()
+            .chain(before)
+            .any(|index| self.next_step >= index)
+    }
+
     /// The frames of each step to come that play whatever the app does and may share an update,
     /// up to the first that is not known to.
     fn frames_ahead(&self) -> impl Iterator<Item = u32> {
@@ -760,6 +789,7 @@ impl ScenarioPlayer {
             aim: None,
             scrolled: None,
             aborted: false,
+            hold_before: None,
             tracing: self.tracing.is_some(),
             detail: Detail::Full,
             resolved: Vec::new(),
@@ -803,7 +833,7 @@ impl ScenarioPlayer {
         }
         loop {
             let Some(op) = run.ops.pop_front() else {
-                if self.halt_before.is_some_and(|index| run.next_step >= index) {
+                if run.halts_here(self.halt_before) {
                     // This frame did not happen; the next call takes up from here.
                     report.frames -= 1;
                     self.halt();

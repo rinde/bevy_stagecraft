@@ -492,3 +492,35 @@ fn on_the_wall_clock_an_update_plays_a_frame_only_once_one_is_due() {
         assert_eq!(frames(app.world()) - before, 10);
     }
 }
+
+#[derive(Resource)]
+struct PressDelta(Duration);
+
+#[test]
+fn the_press_after_a_stepped_hover_check_still_comes_with_its_frame_of_time() {
+    let scenario = Scenario::new("press").setup(spawn_app).steps([
+        Step::move_to(Target::text("Add")),
+        Step::click(),
+        Step::wait(3),
+    ]);
+    let mut app =
+        app_with(GalleryPlugin::new(Gallery::new().group("All", [scenario])).with_reset(reset_app));
+    app.add_systems(
+        Update,
+        |buttons: Res<ButtonInput<MouseButton>>, time: Res<Time>, mut commands: Commands| {
+            if buttons.just_pressed(MouseButton::Left) {
+                commands.insert_resource(PressDelta(time.delta()));
+            }
+        },
+    );
+    ask(&mut app, GalleryAction::Select(0));
+
+    for _ in 0..2 {
+        ask(&mut app, GalleryAction::StepStep);
+        for _ in 0..20 {
+            app.update();
+        }
+    }
+
+    assert_eq!(app.world().resource::<PressDelta>().0, FRAME_STEP);
+}

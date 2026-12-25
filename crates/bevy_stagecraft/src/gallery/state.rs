@@ -1051,7 +1051,18 @@ impl GalleryState {
         match self.run.phase() {
             // The headless runner's settle updates move the clock too.
             GalleryPhase::Settling(_) => Some(1),
-            GalleryPhase::Running if player.is_some_and(ScenarioPlayer::halts_next) => Some(0),
+            // An advance that only halts, or only runs a step's last checks, takes no time.
+            GalleryPhase::Running
+                if player.is_some_and(|player| {
+                    player.halts_next()
+                        || (matches!(
+                            self.run.drive(),
+                            Some(Drive::Stepping(PendingStep::Step { .. }))
+                        ) && player.awaits_checks())
+                }) =>
+            {
+                Some(0)
+            }
             GalleryPhase::Running => {
                 let due = self.frames_due(player);
                 Some(due.saturating_sub(u8::from(self.clock_ahead)))
