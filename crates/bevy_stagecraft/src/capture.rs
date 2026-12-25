@@ -16,6 +16,8 @@ use image::{
     },
 };
 
+use crate::check::counted;
+
 const CHANNELS: usize = 4;
 const STRIP_BACKGROUND: [u8; 4] = [24, 24, 28, 255];
 const PASS_BAND: [u8; 4] = [36, 92, 52, 255];
@@ -112,8 +114,8 @@ impl Frame {
             TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb => true,
             other => {
                 return Err(CaptureError::UnsupportedImage(format!(
-                    "format {other:?} ({} bytes a pixel)",
-                    other.pixel_size().unwrap_or(0)
+                    "format {other:?} ({} a pixel)",
+                    counted(other.pixel_size().unwrap_or(0), "byte")
                 )));
             }
         };
@@ -540,12 +542,19 @@ mod tests {
 
     #[test]
     fn an_image_of_another_format_is_unsupported() {
-        let read = Frame::from_image(&image(TextureFormat::Rg16Uint));
-        assert!(
-            matches!(&read, Err(CaptureError::UnsupportedImage(why))
-                if why == "format Rg16Uint (4 bytes a pixel)"),
-            "{read:?}"
-        );
+        for (format, size) in [
+            (TextureFormat::R8Unorm, "1 byte"),
+            (TextureFormat::Rg16Uint, "4 bytes"),
+        ] {
+            let mut image = image(TextureFormat::Rgba8Unorm);
+            image.texture_descriptor.format = format;
+            let read = Frame::from_image(&image);
+            assert!(
+                matches!(&read, Err(CaptureError::UnsupportedImage(why))
+                    if *why == alloc::format!("format {format:?} ({size} a pixel)")),
+                "{read:?}"
+            );
+        }
     }
 
     #[test]
