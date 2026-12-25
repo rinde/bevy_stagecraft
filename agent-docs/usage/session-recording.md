@@ -18,7 +18,8 @@ In an app with `SessionPlugin` and `CursorOverlayPlugin`, the checkpoint flash
 and caption, the press rings, the touch marks and the trail age in real time, so
 they pass as fast on a 144 Hz monitor as on a 60 Hz one. With `HeadlessPlugins`
 or `RecorderPlugins`, and while a script plays, they age by one frame per update
-instead. The gallery [paces them itself](gallery.md).
+instead. A run halted by `ScenarioPlayer::pause_before` plays no script, so they
+age in real time there. The gallery [paces them itself](gallery.md).
 
 ## Resizing the window
 
