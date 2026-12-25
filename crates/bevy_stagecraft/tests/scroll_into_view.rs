@@ -577,3 +577,27 @@ fn a_forced_scroll_to_a_widget_that_is_not_displayed_scrolls_nothing_around_it()
     assert!(report.passed(), "{:?}", report.failures());
     assert!((offset::<Page>(&mut app) - 300.0).abs() < 0.5);
 }
+
+#[test]
+fn a_forced_scroll_keeps_the_position_of_a_list_that_is_not_laid_out_yet() {
+    fn show(mut list: Single<&mut Node, With<List>>) {
+        list.display = Display::Flex;
+    }
+    fn hide(mut list: Single<&mut Node, With<List>>) {
+        list.display = Display::None;
+    }
+    let scenario = Scenario::new("shown just now")
+        .setup(|world: &mut World| {
+            a_list(world);
+            set_offset::<List>(world, 600.0);
+            let mut query = world.query_filtered::<&mut Node, With<List>>();
+            query.single_mut(world).expect("the list").display = Display::None;
+        })
+        .step(Step::scroll_into_view(Target::text("Row 3")).forced());
+    let mut app = scenario.headless_app();
+    // Shown before the player plays and hidden again before layout.
+    app.add_systems(First, show).add_systems(Update, hide);
+    let report = scenario.run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert!((offset::<List>(&mut app) - 600.0).abs() < 0.5);
+}
