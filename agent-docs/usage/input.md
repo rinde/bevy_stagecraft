@@ -36,8 +36,9 @@ otherwise shows from its start. An outer area counts only what the areas inside
 it show of the widget. No area is scrolled along an axis on which the widget
 stays put (`IgnoreScroll`, `FixedNode`). It needs a target that names a widget,
 not a position. `Timeout(..)` and `Force(..)` wrap it; forced, it asks once and
-waits for nothing, also for a widget that already shows. Forced or not, nothing
-scrolls for a widget that is not displayed (`Display::None` on it or above it).
+waits for nothing, also for a widget that already shows. A forced step goes by
+the last layout: it scrolls nothing for a widget that has no size there, such as
+one under `Display::None` or one not laid out yet.
 
 Only Bevy's `ScrollArea` answers the event. A step that cannot bring the widget
 into view fails, saying whether there is no `ScrollArea` around it or the ones
