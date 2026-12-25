@@ -23,7 +23,7 @@ pub(super) fn follow_a_person(
         .map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
     *pace = pace.in_real_time(paced.map_or(real, |paced| paced.0));
     // A playing script advances one frame per update.
-    *effects = if player.is_some_and(|player| player.is_active()) {
+    *effects = if player.is_some_and(|player| player.is_active() && !player.halted()) {
         EffectFrames::default()
     } else {
         EffectFrames {
@@ -214,6 +214,30 @@ mod tests {
         app.world_mut()
             .resource_mut::<ScenarioPlayer>()
             .start(scenario);
+        app.update();
+        let (flash, _) = notice_updates(&mut app);
+        assert_eq!(flash, u32::from(CHECKPOINT_FLASH_FRAMES));
+    }
+
+    #[test]
+    fn a_halted_run_ages_the_effects_in_real_time_until_it_resumes() {
+        let dir = TestDir::new("pace-halted");
+        let mut app = app(&dir, Driver::Person);
+        let scenario = Scenario::new("wait").steps([Step::wait(1000)]);
+        let mut player = app.world_mut().resource_mut::<ScenarioPlayer>();
+        player.pause_before(Some(0));
+        player.start(scenario);
+        app.update();
+        assert!(app.world().resource::<ScenarioPlayer>().halted());
+        let (flash, _) = notice_updates(&mut app);
+        assert!(
+            flash.abs_diff(at_144_hz(CHECKPOINT_FLASH_FRAMES)) <= 3,
+            "{flash}"
+        );
+
+        app.world_mut()
+            .resource_mut::<ScenarioPlayer>()
+            .pause_before(None);
         app.update();
         let (flash, _) = notice_updates(&mut app);
         assert_eq!(flash, u32::from(CHECKPOINT_FLASH_FRAMES));
