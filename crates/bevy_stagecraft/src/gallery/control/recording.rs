@@ -7,8 +7,8 @@ use bevy::ecs::world::World;
 use super::{
     RECORDING_NAME, Verdict,
     playback::{
-        cancel_mouse_presses, drop_held_panics, give_to_user, release_held, reset_app, set_drive,
-        stop_player,
+        cancel_mouse_presses, drop_held_panics, give_to_user, hold_panics, release_held, reset_app,
+        set_drive, stop_player,
     },
 };
 use crate::{
@@ -122,10 +122,16 @@ pub(super) fn new_empty(world: &mut World, state: &mut GalleryState) -> Verdict 
         .run
         .releasing()
         .or_else(|| let_go(world).then_some(RELEASE_UPDATES));
+    // `stop_player` forgets the held panics, so log them first.
+    drop_held_panics(world);
     stop_player(world);
     state.run = Run::None;
     match releasing {
-        Some(left) => wait_for_release(state, left, RecordFrom::EmptyWorld),
+        Some(left) => {
+            // Until `clear` logs them: else they go to the report it replaces.
+            hold_panics(world);
+            wait_for_release(state, left, RecordFrom::EmptyWorld);
+        }
         None => record_emptied(world, state),
     }
     Verdict::Accepted
