@@ -811,27 +811,42 @@ fn a_forced_scroll_to_a_widget_that_is_not_displayed_scrolls_nothing_around_it()
     assert!((offset::<Page>(&mut app) - 300.0).abs() < 0.5);
 }
 
-#[test]
-fn a_forced_scroll_keeps_the_position_of_a_list_that_is_not_laid_out_yet() {
-    fn show(mut list: Single<&mut Node, With<List>>) {
-        list.display = Display::Flex;
+fn show_list(mut list: Single<&mut Node, With<List>>) {
+    list.display = Display::Flex;
+}
+
+fn hide_list(mut list: Single<&mut Node, With<List>>) {
+    list.display = Display::None;
+}
+
+fn hidden(setup: fn(&mut World)) -> impl Fn(&mut World) {
+    move |world: &mut World| {
+        setup(world);
+        let mut query = world.query_filtered::<&mut Node, With<List>>();
+        query.single_mut(world).expect("the list").display = Display::None;
     }
-    fn hide(mut list: Single<&mut Node, With<List>>) {
-        list.display = Display::None;
-    }
+}
+
+/// The player sees the list as displayed, but the layout does not show it.
+fn force_scroll_a_list_shown_just_now(setup: fn(&mut World)) -> App {
     let scenario = Scenario::new("shown just now")
-        .setup(|world: &mut World| {
-            a_list(world);
-            set_offset::<List>(world, 600.0);
-            let mut query = world.query_filtered::<&mut Node, With<List>>();
-            query.single_mut(world).expect("the list").display = Display::None;
-        })
+        .setup(hidden(setup))
         .step(Step::scroll_into_view(Target::text("Row 3")).forced());
     let mut app = scenario.headless_app();
     // Shown before the player plays and hidden again before layout.
-    app.add_systems(First, show).add_systems(Update, hide);
+    app.add_systems(First, show_list)
+        .add_systems(Update, hide_list);
     let report = scenario.run_in(&mut app);
     assert!(report.passed(), "{:?}", report.failures());
+    app
+}
+
+#[test]
+fn a_forced_scroll_keeps_the_position_of_a_list_that_is_not_laid_out_yet() {
+    let mut app = force_scroll_a_list_shown_just_now(|world| {
+        a_list(world);
+        set_offset::<List>(world, 600.0);
+    });
     assert!((offset::<List>(&mut app) - 600.0).abs() < 0.5);
 }
 
@@ -1004,4 +1019,83 @@ fn an_outer_area_shows_all_of_a_pinned_widget_that_reaches_into_a_gutter() {
     assert!(report.passed(), "{:?}", report.failures());
     let offset = offset::<Page>(&mut app);
     assert!((offset - 80.0).abs() < 0.5, "{offset}");
+}
+
+#[test]
+fn a_forced_scroll_to_a_widget_that_is_not_laid_out_yet_scrolls_nothing_around_it() {
+    let mut app = force_scroll_a_list_shown_just_now(|world| {
+        a_list_in_a_page(world);
+        set_offset::<Page>(world, 300.0);
+    });
+    assert!((offset::<Page>(&mut app) - 300.0).abs() < 0.5);
+}
+
+#[test]
+fn a_forced_scroll_goes_by_the_layout_where_it_still_shows_a_hidden_widget() {
+    let scenario = Scenario::new("hidden just now")
+        .setup(a_list_in_a_page)
+        .step(Step::scroll_into_view(Target::text("Row 3")).forced());
+    let mut app = scenario.headless_app();
+    // Hidden before the player plays and shown again before layout.
+    app.add_systems(First, hide_list)
+        .add_systems(Update, show_list);
+    let report = scenario.run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    let offset = offset::<Page>(&mut app);
+    assert!((offset - 400.0).abs() < 0.5, "{offset}");
+}
+
+#[test]
+fn a_forced_scroll_to_a_widget_hidden_after_it_was_laid_out_scrolls_nothing() {
+    let setup = |world: &mut World| {
+        a_list_in_a_page(world);
+        set_offset::<Page>(world, 300.0);
+        let beside = Node {
+            position_type: PositionType::Absolute,
+            left: px(300),
+            ..Node::default()
+        };
+        world
+            .spawn((Button, beside, children![Text::new("Hide")]))
+            .observe(|_: On<Activate>, mut list: Single<&mut Node, With<List>>| {
+                list.display = Display::None;
+            });
+    };
+    let scenario = Scenario::new("hidden by a click").setup(setup).steps([
+        Step::move_to(Target::text("Hide")),
+        Step::click(),
+        Step::wait(2),
+        Step::scroll_into_view(Target::text("Row 3")).forced(),
+    ]);
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    let offset = offset::<Page>(&mut app);
+    assert!((offset - 300.0).abs() < 0.5, "{offset}");
+}
+
+/// A button without height at the end of the list.
+fn a_list_with_an_end_marker(world: &mut World) {
+    a_list(world);
+    let list = the_list(world);
+    world.spawn((
+        Name::new("End"),
+        Node {
+            width: px(100),
+            height: px(0),
+            flex_shrink: 0.0,
+            ..Node::default()
+        },
+        ChildOf(list),
+    ));
+}
+
+#[test]
+fn a_forced_scroll_still_reaches_a_laid_out_widget_without_height() {
+    let scenario = Scenario::new("end marker")
+        .setup(a_list_with_an_end_marker)
+        .step(Step::scroll_into_view(Target::name("End")).forced());
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    let offset = offset::<List>(&mut app);
+    assert!((offset - 1300.0).abs() < 0.5, "{offset}");
 }

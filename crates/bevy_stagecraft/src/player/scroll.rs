@@ -4,7 +4,7 @@ use bevy::{
     ecs::{entity::Entity, hierarchy::ChildOf, world::World},
     math::{BVec2, Vec2},
     ui::{
-        ComputedNode, Display, FixedNode, IgnoreScroll, Node, OverflowAxis, ScrollPosition,
+        ComputedNode, FixedNode, IgnoreScroll, Node, OverflowAxis, ScrollPosition,
         UiGlobalTransform,
     },
     ui_widgets::{ScrollArea, ScrollIntoView},
@@ -77,7 +77,7 @@ impl Running {
         } = sight(world, target, self.detail, forced)?;
         let areas = areas_around(world, widget);
         if forced {
-            if displayed(world, widget) {
+            if laid_out(world, widget) {
                 scroll(world, widget, &areas);
             }
             return Ok(found);
@@ -114,20 +114,12 @@ impl Running {
     }
 }
 
-fn displayed(world: &World, widget: Entity) -> bool {
-    let mut current = widget;
-    loop {
-        if world
-            .get::<Node>(current)
-            .is_some_and(|node| node.display == Display::None)
-        {
-            return false;
-        }
-        match world.get::<ChildOf>(current) {
-            Some(parent) => current = parent.parent(),
-            None => return true,
-        }
-    }
+// Not by `Node::display`, which may have changed since the layout that a scroll goes by.
+fn laid_out(world: &World, widget: Entity) -> bool {
+    // Not `is_empty`, which also holds for a laid out widget without height or width.
+    world
+        .get::<ComputedNode>(widget)
+        .is_some_and(|computed| computed.size() != Vec2::ZERO)
 }
 
 /// From the inside out.
