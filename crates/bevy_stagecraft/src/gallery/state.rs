@@ -13,7 +13,7 @@ use bevy::{ecs::resource::Resource, text::RemSize};
 use super::{
     Gallery,
     catalog::{FileStamp, stamp_of},
-    run::{Drive, Run},
+    run::{Drive, PendingRecording, Run},
 };
 use crate::{
     check::{Check, pick::Picked, suggest::NoiseFilter},
@@ -610,6 +610,7 @@ pub struct GalleryState {
     /// The files the gallery wrote, as it left them: the watcher says nothing of those.
     written: BTreeMap<PathBuf, FileStamp>,
     pub(crate) recording: Recording,
+    pub(super) pending_recording: Option<PendingRecording>,
     pub(crate) suggestions: Option<Suggestions>,
     pub(crate) picking: Picking,
     pub(crate) revision: u32,
@@ -666,6 +667,7 @@ impl GalleryState {
             playback_status: String::new(),
             written: BTreeMap::new(),
             recording: Recording::Off,
+            pending_recording: None,
             suggestions: None,
             picking: Picking::Off,
             revision: 0,

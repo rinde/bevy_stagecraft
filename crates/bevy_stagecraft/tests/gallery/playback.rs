@@ -606,3 +606,19 @@ fn step_over_a_queued_check_runs_the_check_alone() {
     let started = app.world().resource::<ScenarioPlayer>().steps_started();
     assert_eq!((started, frames(app.world())), (1, 1));
 }
+
+#[test]
+fn a_new_empty_world_during_a_selections_release_releases_once() {
+    let mut app = app_holding_a();
+    ask(&mut app, GalleryAction::Select(1));
+    ask(&mut app, GalleryAction::NewEmpty);
+    for _ in 0..5 {
+        app.update();
+    }
+    assert_eq!(
+        app.world().resource::<Heard>().0,
+        [("released", 1), ("shortcut", 1)]
+    );
+    assert!(app.world().resource::<GalleryState>().is_recording());
+    assert_eq!(app.world().resource::<Resets>().0, 2);
+}

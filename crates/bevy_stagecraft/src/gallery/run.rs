@@ -2,6 +2,9 @@
 
 use super::state::{GalleryPhase, PendingStep};
 
+/// A state or message set on a release takes effect only in the next update.
+pub(super) const RELEASE_UPDATES: u8 = 2;
+
 /// Updates before the script starts, so layout and picking have seen the new
 /// UI. Matches the headless runner.
 pub(super) const SETTLE_UPDATES: u8 = 2;
@@ -27,6 +30,22 @@ pub(super) enum RunPhase {
     Settling(u8),
     Running,
     Finished(u16),
+}
+
+/// A recording that waits for the app to act on a release, so that the recording does not see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PendingRecording {
+    /// Updates the app has left to act on the release.
+    pub(super) left: u8,
+    pub(super) from: RecordFrom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RecordFrom {
+    /// The session is on already, and starts over.
+    CurrentState,
+    /// The app is reset and the session started.
+    EmptyWorld,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,13 +94,18 @@ impl Run {
     }
 
     pub(super) const fn is_releasing(self) -> bool {
-        matches!(
-            self,
+        self.releasing().is_some()
+    }
+
+    /// The updates left of [`RunPhase::Releasing`].
+    pub(super) const fn releasing(self) -> Option<u8> {
+        match self {
             Self::Active {
-                phase: RunPhase::Releasing(_),
+                phase: RunPhase::Releasing(left),
                 ..
-            }
-        )
+            } => Some(left),
+            _ => None,
+        }
     }
 
     pub(super) const fn is_taken_over(self) -> bool {

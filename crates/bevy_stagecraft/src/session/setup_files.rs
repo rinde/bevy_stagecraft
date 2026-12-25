@@ -45,6 +45,17 @@ impl SetupFiles {
         })
     }
 
+    /// Removes what the capture wrote, so that another one starts from a free stem.
+    #[cfg(feature = "gallery")]
+    pub(super) fn remove(&self) {
+        for (name, _) in self.files.iter() {
+            let path = self.dir.join(name);
+            if let Err(error) = fs::remove_file(&path) {
+                bevy::log::warn!("cannot remove {}: {error}", path.display());
+            }
+        }
+    }
+
     /// Writes the missing files where the capture wrote them, as the setup may name them there,
     /// and copies them into `to`, the script's directory. No file is replaced.
     pub(super) fn restore(&self, to: &Path) -> Result<(), String> {
@@ -132,6 +143,22 @@ fn write_missing(dir: &Path, files: &[(OsString, Vec<u8>)]) -> Result<(), String
 mod tests {
     use super::*;
     use crate::test_dir::TestDir;
+
+    #[cfg(feature = "gallery")]
+    #[test]
+    fn removing_leaves_the_stem_free_and_the_scenario_in_place() {
+        let dir = TestDir::new("setup-files-remove");
+        for name in ["a.sav", "a.ron"] {
+            assert!(fs::write(dir.join(name), "x").is_ok());
+        }
+        assert!(
+            SetupFiles::read(&dir, "a")
+                .map(|files| files.remove())
+                .is_ok()
+        );
+        assert!(!dir.join("a.sav").exists());
+        assert!(dir.join("a.ron").exists());
+    }
 
     #[test]
     fn a_setup_file_that_cannot_be_created_is_an_error_and_not_taken_for_there() {

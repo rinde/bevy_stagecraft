@@ -30,7 +30,10 @@ use self::{
         chosen_variant, jump_to, restart, resume, select, set_drive, set_up, step, take_over,
         toggle_play,
     },
-    recording::{name_recording, new_empty, record, retry_save, stop_recording, toggle_suggestion},
+    recording::{
+        name_recording, new_empty, record, retry_save, start_pending, stop_recording,
+        toggle_suggestion,
+    },
     run_all::{record_outcome, run_next},
 };
 use super::{
@@ -334,6 +337,13 @@ fn apply(world: &mut World, state: &mut GalleryState, action: GalleryAction) {
         .get_resource::<SessionRecorder>()
         .is_some_and(SessionRecorder::is_recording);
     let (forgets, while_recording) = rule(&action);
+    if state.pending_recording.is_some()
+        && (while_recording == WhileRecording::Refused
+            || matches!(action, GalleryAction::StopRecording))
+    {
+        "Wait for the recording to start".clone_into(&mut state.status);
+        return;
+    }
     if recording && while_recording == WhileRecording::Refused {
         "Stop recording first".clone_into(&mut state.status);
         return;
@@ -476,6 +486,9 @@ pub(super) fn drive(world: &mut World) {
 }
 
 fn drive_state(world: &mut World, state: &mut GalleryState) {
+    if start_pending(world, state) {
+        return;
+    }
     // Taking over does not stop the setup of what was selected.
     if let Run::Active {
         entry,

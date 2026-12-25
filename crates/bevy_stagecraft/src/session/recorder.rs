@@ -106,6 +106,25 @@ struct Cursors {
 }
 
 impl SessionRecorder {
+    /// Starts the session that is on over from the world as it is now, under the same file name,
+    /// dropping all of it so far; where that fails, no session is on.
+    #[cfg(feature = "gallery")]
+    pub(crate) fn restart(world: &mut World) -> Result<(), SessionError> {
+        with_recorder(world, |world, recorder, config| {
+            let Active {
+                name,
+                stem,
+                setup_files,
+                ..
+            } = recorder
+                .active
+                .take()
+                .ok_or_else(|| SessionError::new("no session is being recorded"))?;
+            setup_files.remove();
+            recorder.capture(world, config, &name, stem)
+        })
+    }
+
     #[must_use]
     pub const fn is_recording(&self) -> bool {
         self.active.is_some()
@@ -591,6 +610,16 @@ impl SessionRecorder {
         })?;
         let stem = free_stem(&config.dir, name, &self.unsaved_stems)
             .map_err(|error| SessionError::new(format!("no file name could be chosen: {error}")))?;
+        self.capture(world, config, name, stem)
+    }
+
+    fn capture(
+        &mut self,
+        world: &mut World,
+        config: &SessionConfig,
+        name: &str,
+        stem: String,
+    ) -> Result<(), SessionError> {
         let setup = capture_setup(world, &config.dir, &stem).map_err(|error| {
             SessionError::new(format!("the app's setup could not be captured: {error}"))
         })?;

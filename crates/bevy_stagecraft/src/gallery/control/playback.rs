@@ -20,7 +20,7 @@ use crate::{
     gallery::{
         GalleryReset,
         catalog::Gallery,
-        run::{Drive, Run, RunPhase, SETTLE_UPDATES},
+        run::{Drive, RELEASE_UPDATES, Run, RunPhase, SETTLE_UPDATES},
         state::{GalleryState, PendingStep, ScenarioResult},
     },
     input::SyntheticInput,
@@ -30,9 +30,6 @@ use crate::{
     variant::Variant,
     window_change::set_window,
 };
-
-/// A state or message set on a release takes effect only in the next update.
-const RELEASE_UPDATES: u8 = 2;
 
 /// Every change of drive goes through here, so a jump left behind never halts the player.
 pub(super) fn set_drive(world: &mut World, state: &mut GalleryState, to: Drive) {
@@ -231,20 +228,11 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
         state.status = format!("{name} does not load: {first}");
         return Verdict::Refused;
     }
-    let releasing = if let Run::Active {
-        phase: RunPhase::Releasing(left),
-        ..
-    } = state.run
-    {
-        Some(left)
-    } else {
+    let releasing = state.run.releasing().or_else(|| {
         let held = release_held(world);
-        if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
-            player.stop();
-            drop(player.take_trace());
-        }
+        stop_player(world);
         held.then_some(RELEASE_UPDATES)
-    };
+    });
     state.begin_run(index);
     state.clock_ahead = false;
     state.status.clear();
@@ -269,8 +257,15 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
     Verdict::Accepted
 }
 
+pub(super) fn stop_player(world: &mut World) {
+    if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
+        player.stop();
+        drop(player.take_trace());
+    }
+}
+
 /// Where no script starts, nothing else would hand the app its error handler back.
-fn drop_held_panics(world: &mut World) {
+pub(super) fn drop_held_panics(world: &mut World) {
     if let Some(mut player) = world.remove_resource::<ScenarioPlayer>() {
         if player.holds_panics() {
             for panic in player.release_panics(world) {
