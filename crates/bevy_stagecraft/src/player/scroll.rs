@@ -2,8 +2,11 @@
 
 use bevy::{
     ecs::{entity::Entity, hierarchy::ChildOf, world::World},
-    math::Vec2,
-    ui::{ComputedNode, Display, Node, OverflowAxis, ScrollPosition, UiGlobalTransform},
+    math::{BVec2, Vec2},
+    ui::{
+        ComputedNode, Display, FixedNode, IgnoreScroll, Node, OverflowAxis, ScrollPosition,
+        UiGlobalTransform,
+    },
     ui_widgets::{ScrollArea, ScrollIntoView},
 };
 
@@ -42,7 +45,8 @@ impl Running {
         }
     }
 
-    /// `Ok` once the widget's middle is in view, or at once if `forced`.
+    /// `Ok` once the widget's middle is in view and no scroll would move it out from under a
+    /// border or scrollbar gutter, or at once if `forced`.
     pub(super) fn scroll_into_view(
         &mut self,
         world: &mut World,
@@ -78,14 +82,23 @@ impl Running {
             }
             return Ok(found);
         }
-        let Some(reason) = out_of_view else {
-            return Ok(found);
+        let clipped = out_of_view.is_some();
+        let reason = match out_of_view {
+            Some(reason) => reason,
+            None if clear_of_edges(world, widget, &areas) => return Ok(found),
+            None => format!(
+                "{} is not clear of a `ScrollArea`'s border or scrollbar gutter",
+                target_words(world, target)
+            ),
         };
         // Bevy scrolls by the last layout, so asking again before the next one misses.
         match stable(world, widget, &target_words(world, target)) {
             Ok(()) => {
                 if scroll(world, widget, &areas) {
                     self.scrolled = Some(index);
+                } else if !clipped {
+                    // Failing would refuse a widget that is meant to sit there.
+                    return Ok(found);
                 }
             }
             Err(moving) if self.scrolled != Some(index) => return Err(moving),
@@ -145,16 +158,20 @@ fn scroll(world: &mut World, widget: Entity, areas: &[Entity]) -> bool {
         if let Some(seen) = seen {
             reveal(world, area, seen, before.unwrap_or_default());
         }
+        // Scrolling an axis the widget does not follow walks the area to its end.
+        let held = held_axes(world, widget, area);
+        hold(world, area, before, held);
         moved |= position(world, area) != before;
         let shift = pending_scroll(world, area);
-        seen = seen.map(|(start, end)| clipped(world, area, (start - shift, end - shift)));
+        seen = seen.map(|(start, end)| clipped(world, area, held, (start - shift, end - shift)));
         target = area;
     }
     moved
 }
 
-/// The part of `start` to `end` that `area` does not clip, or all of it on an axis where none is.
-fn clipped(world: &World, area: Entity, (start, end): (Vec2, Vec2)) -> (Vec2, Vec2) {
+/// The part of `start` to `end` in the view of `area`, or all of it on an axis where none is.
+/// A `held` axis keeps all: what sits there may show in a gutter, out of the view.
+fn clipped(world: &World, area: Entity, held: BVec2, (start, end): (Vec2, Vec2)) -> (Vec2, Vec2) {
     let (Some(node), Some(computed), Some((at, _))) = (
         world.get::<Node>(area),
         world.get::<ComputedNode>(area),
@@ -163,18 +180,48 @@ fn clipped(world: &World, area: Entity, (start, end): (Vec2, Vec2)) -> (Vec2, Ve
         return (start, end);
     };
     let (min, max) = view(node, computed);
-    let along = |axis, start: f32, end: f32, min: f32, max: f32| {
+    let along = |axis, held, start: f32, end: f32, min: f32, max: f32| {
         let (low, high) = (start.max(min), end.min(max));
-        if axis == OverflowAxis::Visible || low >= high {
+        if held || axis == OverflowAxis::Visible || low >= high {
             (start, end)
         } else {
             (low, high)
         }
     };
     let (min, max) = (at + min, at + max);
-    let x = along(node.overflow.x, start.x, end.x, min.x, max.x);
-    let y = along(node.overflow.y, start.y, end.y, min.y, max.y);
+    let x = along(node.overflow.x, held.x, start.x, end.x, min.x, max.x);
+    let y = along(node.overflow.y, held.y, start.y, end.y, min.y, max.y);
     (Vec2::new(x.0, y.0), Vec2::new(x.1, y.1))
+}
+
+/// The axes on which scrolling `area` leaves the widget where it is.
+fn held_axes(world: &World, widget: Entity, area: Entity) -> BVec2 {
+    let mut current = widget;
+    loop {
+        if world.get::<FixedNode>(current).is_some() {
+            return BVec2::TRUE;
+        }
+        match world.get::<ChildOf>(current).map(ChildOf::parent) {
+            // Bevy's `IgnoreScroll` ignores the parent's scroll only.
+            Some(parent) if parent == area => {
+                return world
+                    .get::<IgnoreScroll>(current)
+                    .map_or(BVec2::FALSE, |ignored| ignored.0);
+            }
+            Some(parent) => current = parent,
+            None => return BVec2::FALSE,
+        }
+    }
+}
+
+fn hold(world: &mut World, area: Entity, before: Option<Vec2>, held: BVec2) {
+    let (Some(before), Some(mut position)) = (before, world.get_mut::<ScrollPosition>(area)) else {
+        return;
+    };
+    let next = Vec2::select(held, before, position.0);
+    if position.0 != next {
+        position.0 = next;
+    }
 }
 
 // Stop where Bevy's layout does: past the content by the border and the scrollbar gutter.
@@ -260,6 +307,24 @@ fn view(node: &Node, computed: &ComputedNode) -> (Vec2, Vec2) {
         (min + half) * computed.inverse_scale_factor,
         (max + half) * computed.inverse_scale_factor,
     )
+}
+
+fn clear_of_edges(world: &World, widget: Entity, areas: &[Entity]) -> bool {
+    let Some((at, size)) = rect(world, widget) else {
+        return true;
+    };
+    areas.iter().all(|&area| {
+        let (Some(node), Some(computed), Some((area_at, _))) = (
+            world.get::<Node>(area),
+            world.get::<ComputedNode>(area),
+            rect(world, area),
+        ) else {
+            return true;
+        };
+        let (min, max) = view(node, computed);
+        let middle = at + size * 0.5 - area_at;
+        middle.cmpge(min).all() && middle.cmplt(max).all()
+    })
 }
 
 // Bevy's `ScrollIntoView` takes the whole node as the view, so call this after it, also inside.
