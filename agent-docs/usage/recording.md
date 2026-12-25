@@ -30,6 +30,8 @@ captures name their targets with them too (`Save is disabled`), as does the
 reason after a failed step's or check's name (`Save is not visible: it is
 hidden`). The gallery's suggested checks still write targets as RON
 (`Text("Save")`).
+Add describers before the first step, in the app or the setup: names are worded
+as the run starts, reasons when they fail.
 
 The overlay draws through Bevy's default UI camera, which is never a camera
 that renders to an image. If your cameras have custom targets, set the

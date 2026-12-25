@@ -7,7 +7,10 @@ use bevy::{
 };
 
 use super::{AppValue, TargetPoint, call_app};
-use crate::targets::ResolvedTarget;
+use crate::{
+    targets::{ResolvedTarget, Target},
+    wording::target_words,
+};
 
 /// A target the app defines, on one reflected enum marked `#[reflect(AppTarget)]`.
 ///
@@ -105,7 +108,9 @@ impl AppValue<TargetPoint> {
     /// The outer error means the app's code panicked, which must not read as a missing target.
     pub(crate) fn resolve(&self, world: &World) -> Result<Result<ResolvedTarget, String>, String> {
         self.typed_in(world, |target, world| {
-            call_app(format_args!("the app target `{self}`"), || {
+            let name =
+                fmt::from_fn(|f| f.write_str(&target_words(world, &Target::App(self.clone()))));
+            call_app(format_args!("the app target `{name}`"), || {
                 target.resolve(world)
             })
         })

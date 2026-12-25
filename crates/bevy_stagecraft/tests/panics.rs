@@ -24,7 +24,7 @@ use bevy::{
 use bevy_stagecraft::{
     AppCheck, AppTarget, Check, CheckKind, CheckResult, Outcome, Probe, ReflectAppCheck,
     ReflectAppTarget, Registry, ResolvedTarget, Scenario, ScenarioPlayer, ScenarioReport,
-    ScenarioStatus, Step, Target, files::run_ron_files,
+    ScenarioStatus, Step, Target, TargetDescriptions, files::run_ron_files,
 };
 use common::TestDir;
 
@@ -512,6 +512,23 @@ fn a_panicking_app_target_fails_the_step_at_once() {
             "{report:?}"
         );
     }
+}
+
+#[test]
+fn a_panicking_app_target_is_named_as_the_app_describes_it() {
+    let report = Scenario::new("described exploding target")
+        .setup(|world| {
+            world
+                .get_resource_or_init::<TargetDescriptions>()
+                .add(|target| matches!(target, Target::App(_)).then(|| "the station".to_owned()));
+        })
+        .step(Step::move_to(Target::app(ExplodingTarget::Now)))
+        .run_headless();
+
+    assert_eq!(
+        report.failures(),
+        ["step 1 (Move to the station): the app target `the station` panicked: the target blew up"]
+    );
 }
 
 #[test]
