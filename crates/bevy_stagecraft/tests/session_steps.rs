@@ -1302,10 +1302,13 @@ fn a_pause_in_the_moves_is_a_wait_between_two_glides_and_not_one_slow_glide() {
         moved(500, 100.0, 0.0),
     ];
     let steps = convert(&events);
+    let expected = [
+        Step::glide(at_point(50.0, 0.0), 1),
+        Step::Wait(30),
+        Step::glide(at_point(100.0, 0.0), 1),
+    ];
     assert!(
-        steps
-            .iter()
-            .all(|step| !matches!(step, Step::Glide { frames, .. } if *frames > 1)),
+        steps.windows(expected.len()).any(|three| three == expected),
         "{steps:?}"
     );
 }
