@@ -28,7 +28,8 @@ A panic directly inside a setup or view, whether a closure, an `AppSetup` or an
 `AppView`, is a setup failure naming it and the message, in every runner. In the
 gallery, the app's own `Startup` systems run before any scenario is picked, so a
 panic there still ends the gallery; for one between runs there, see
-[the gallery guide](gallery.md#a-panic-between-runs).
+[the gallery guide](gallery.md#a-panic-between-runs). One while
+**New from empty** releases the input held down is logged as a warning.
 
 The crate calls more of the app's code, and a panic directly inside it is caught too:
 

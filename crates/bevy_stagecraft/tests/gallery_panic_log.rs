@@ -109,3 +109,48 @@ fn a_panic_on_a_release_made_by_selecting_what_does_not_run_is_logged() {
         assert!(text.contains("the release broke"), "{name}: {text}");
     }
 }
+
+#[test]
+fn a_panic_on_a_release_made_for_new_from_empty_is_logged() {
+    for selects_first in [true, false] {
+        let text = logged_during(|| {
+            let held = Scenario::new("held").steps([Step::wait(1000)]);
+            let mut app = App::new();
+            app.add_plugins((
+                HeadlessPlugins::default(),
+                GalleryPlugin::new(Gallery::new().group("All", [held, Scenario::new("next")])),
+            ))
+            .insert_resource(PacedUpdate(FRAME_STEP))
+            .add_systems(Update, explode_on_release);
+            app.finish();
+            app.cleanup();
+            app.update();
+            app.world_mut()
+                .resource_mut::<GalleryState>()
+                .request(GalleryAction::Select(0));
+            app.update();
+            app.world_mut()
+                .resource_mut::<SyntheticInput>()
+                .press_key(KeyCode::KeyA);
+            app.update();
+            if selects_first {
+                app.world_mut()
+                    .resource_mut::<GalleryState>()
+                    .request(GalleryAction::Select(1));
+                app.update();
+                app.update();
+            }
+            app.world_mut()
+                .resource_mut::<GalleryState>()
+                .request(GalleryAction::NewEmpty);
+            for _ in 0..8 {
+                app.update();
+            }
+        });
+
+        assert!(
+            text.contains("the release broke"),
+            "selects first: {selects_first}: {text}"
+        );
+    }
+}

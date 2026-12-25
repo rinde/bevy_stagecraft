@@ -275,7 +275,7 @@ pub(super) fn drop_held_panics(world: &mut World) {
     sync_error_handler(world);
 }
 
-fn hold_panics(world: &mut World) {
+pub(super) fn hold_panics(world: &mut World) {
     if let Some(mut player) = world.remove_resource::<ScenarioPlayer>() {
         player.hold_panics(world);
         world.insert_resource(player);
