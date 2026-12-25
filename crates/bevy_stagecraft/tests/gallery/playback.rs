@@ -1,9 +1,13 @@
 use crate::common::*;
 use crate::support::*;
-use bevy::{app::AppExit, prelude::*};
+use bevy::{
+    app::AppExit, input_focus::tab_navigation::TabIndex, picking::PickingSystems, prelude::*,
+    text::EditableText, ui_widgets::TextInput, window::CursorMoved,
+};
 use bevy_stagecraft::{
-    AppAction, Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, NoiseFilter,
-    ReflectAppAction, Scenario, ScenarioResult, Speed, Step, SyntheticInput,
+    AppAction, Check, Gallery, GalleryAction, GalleryPlugin, GalleryState, NoiseFilter, Outcome,
+    ReflectAppAction, Scenario, ScenarioPlayer, ScenarioResult, Speed, Step, SyntheticInput,
+    SyntheticInputSystems, Target,
     player::{ScenarioReport, ScenarioStatus},
 };
 
@@ -458,4 +462,127 @@ fn a_panic_on_the_release_fails_the_next_setup() {
             .is_some_and(|failure| failure.contains("the release broke")),
         "{report:?}"
     );
+}
+
+fn step_once(app: &mut App) {
+    ask(app, GalleryAction::StepStep);
+    for _ in 0..20 {
+        app.update();
+    }
+}
+
+fn spawn_short_field(world: &mut World) {
+    let mut text = EditableText::new("");
+    text.max_characters = Some(3);
+    world.spawn((
+        AppRoot,
+        Name::new("Short"),
+        TextInput,
+        TabIndex(0),
+        text,
+        Node {
+            width: px(200),
+            height: px(40),
+            ..Node::default()
+        },
+    ));
+}
+
+fn spawn_pad(world: &mut World) {
+    world.spawn((
+        AppRoot,
+        Name::new("Pad"),
+        Node {
+            width: px(100),
+            height: px(50),
+            ..Node::default()
+        },
+    ));
+}
+
+fn selected(scenario: Scenario) -> App {
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().group("Steps", [scenario])).with_reset(reset_app),
+    );
+    ask(&mut app, GalleryAction::Select(0));
+    app
+}
+
+fn first_outcome(app: &App) -> Outcome {
+    app.world().resource::<ScenarioReport>().steps[0]
+        .outcome
+        .clone()
+}
+
+#[test]
+fn step_pauses_only_after_a_fill_has_been_checked() {
+    let scenario = Scenario::new("short")
+        .setup(spawn_short_field)
+        .steps([Step::fill("3456", Target::name("Short")), Step::wait(3)]);
+    let mut app = selected(scenario);
+
+    step_once(&mut app);
+
+    let outcome = first_outcome(&app);
+    assert!(matches!(outcome, Outcome::Fail(_)), "{outcome:?}");
+    assert!(finished(app.world()), "a failure ends the run");
+}
+
+#[test]
+fn step_pauses_only_after_a_hover_has_been_checked() {
+    let scenario = Scenario::new("dodge")
+        .setup(spawn_pad)
+        .steps([Step::move_to(Target::name("Pad")), Step::wait(3)]);
+    let mut app = selected(scenario);
+    app.add_systems(
+        PreUpdate,
+        ignore_picking_once_moved
+            .after(SyntheticInputSystems::Drain)
+            .before(PickingSystems::Backend),
+    );
+
+    step_once(&mut app);
+
+    let outcome = first_outcome(&app);
+    assert!(matches!(outcome, Outcome::Fail(_)), "{outcome:?}");
+    assert!(finished(app.world()), "a failure ends the run");
+}
+
+fn ignore_picking_once_moved(
+    mut moves: MessageReader<CursorMoved>,
+    pads: Query<(Entity, &Name), With<AppRoot>>,
+    mut commands: Commands,
+) {
+    if moves.read().count() > 0 {
+        for (pad, _) in pads.iter().filter(|(_, name)| name.as_str() == "Pad") {
+            commands.entity(pad).insert(Pickable::IGNORE);
+        }
+    }
+}
+
+#[test]
+fn step_checking_a_hover_leaves_the_next_step_unstarted_and_the_frames_as_they_are() {
+    let scenario = || {
+        Scenario::new("hover")
+            .setup(spawn_pad)
+            .steps([Step::move_to(Target::name("Pad")), Step::wait(3)])
+    };
+    let mut app = selected(scenario());
+    let progress = |app: &App| {
+        let player = app.world().resource::<ScenarioPlayer>();
+        (player.steps_started(), frames(app.world()))
+    };
+
+    step_once(&mut app);
+    assert_eq!(progress(&app), (1, 1), "only the move has played");
+    step_once(&mut app);
+    assert_eq!(progress(&app), (2, 4));
+
+    ask(&mut app, GalleryAction::TogglePlay);
+    run_until(&mut app, 400, finished);
+    let mut straight = selected(scenario());
+    run_until(&mut straight, 400, finished);
+    let played = app.world().resource::<ScenarioReport>();
+    assert!(played.passed(), "{:?}", played.failures());
+    assert_eq!(played, straight.world().resource::<ScenarioReport>());
 }

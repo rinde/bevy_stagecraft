@@ -109,8 +109,9 @@ tolerance.
 Frames are fixed at 1/60 s and stability is told by Bevy's change detection
 over frames, not by a clock, so the wait takes the same frames on every run
 and in every runner. A step waiting for its target is in the middle of its
-step, so the gallery's **Step** runs until it has acted. `Check` steps do not
-wait unless they say so with `Within(..)`.
+step, so the gallery's **Step** runs until it has acted. **Step** also runs a
+step's last hover or fill check before it pauses, so the outcome shown is final.
+`Check` steps do not wait unless they say so with `Within(..)`.
 
 A setup that spawns a BSN scene with assets (`World::queue_spawn_scene`, whose
 dependencies may still be loading) needs no `Within` either: before the first

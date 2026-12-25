@@ -558,6 +558,13 @@ fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
     let halts = player.is_some_and(ScenarioPlayer::halts_next);
     let counted = |world: &World| world.get_resource::<ScenarioReport>().map(|r| r.frames);
     let before = counted(world);
+    // **Step** ends on a final outcome: the step's last checks run before it pauses.
+    let checking = matches!(
+        state.run.drive(),
+        Some(Drive::Stepping(PendingStep::Step { .. }))
+    ) && world
+        .get_resource_mut::<ScenarioPlayer>()
+        .is_some_and(|mut player| player.hold_after_checks());
     for index in 0..frames {
         // Only the first frame of an update sees fresh layout and picking.
         advance_world(world, index == 0);
@@ -575,13 +582,17 @@ fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
     if halted {
         arrive(world, state);
     }
+    let checked = checking && halted;
+    if checked && let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
+        player.pause_before(None);
+    }
     let (active, boundary, started) =
         world
             .get_resource::<ScenarioPlayer>()
             .map_or((false, true, 0), |player| {
                 (
                     player.is_active(),
-                    player.at_step_boundary(),
+                    player.at_step_boundary() && !player.awaits_checks(),
                     player.steps_started(),
                 )
             });
@@ -592,7 +603,7 @@ fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
         Some(Drive::Stepping(PendingStep::Step {
             from_started,
             from_boundary,
-        })) if !active || (boundary && (started != from_started || !from_boundary)) => {
+        })) if !active || checked || (boundary && (started != from_started || !from_boundary)) => {
             set_drive(world, state, Drive::Paused);
         }
         _ => {}

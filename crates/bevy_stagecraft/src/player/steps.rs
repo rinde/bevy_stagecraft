@@ -155,6 +155,8 @@ impl Running {
         self.ops.clear();
         self.next_step = self.plan.len();
         self.aborted = true;
+        // A failure ends the run, so it is not held.
+        self.hold_before = None;
         self.picture_frame = PictureFrame::NotPlaying;
     }
 
