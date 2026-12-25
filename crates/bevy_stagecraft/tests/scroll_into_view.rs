@@ -752,3 +752,56 @@ fn an_outer_area_leaves_a_row_that_fills_its_view_from_the_start() {
     let offset = offset::<Page>(&mut app);
     assert!(offset.abs() < 0.5, "{offset}");
 }
+
+/// A 100 px page holding a spacer, a 200 px list of one long row and another spacer.
+fn a_long_row_in_a_list_in_a_short_page(world: &mut World, above: f32, height: f32) {
+    root(world);
+    let page = world.spawn((Page, ScrollArea, scrolling(100.0))).id();
+    let spacer = |height| {
+        (
+            Node {
+                height: px(height),
+                flex_shrink: 0.0,
+                ..Node::default()
+            },
+            ChildOf(page),
+        )
+    };
+    world.spawn(spacer(above));
+    let list = world
+        .spawn((List, ScrollArea, scrolling(200.0), ChildOf(page)))
+        .id();
+    spawn_rows(world, list, 1);
+    world.spawn(spacer(600.0));
+    let mut rows = world.query_filtered::<&mut Node, With<Button>>();
+    for mut row in rows.iter_mut(world) {
+        row.height = px(height);
+    }
+}
+
+#[test]
+fn an_outer_area_counts_only_what_the_list_inside_shows_of_a_long_row() {
+    // Spacer above, row height, list offset, page offset, where the page ends up.
+    let cases = [
+        // The row's rect covers the page's view, but the list above it clips all of that.
+        (0.0, 300.0, 0.0, 200.0, 0.0),
+        // Scrolled within the list, the row shows from the list's top, not from its own start.
+        (150.0, 500.0, 100.0, 500.0, 150.0),
+        // What the list shows covers the page's view.
+        (150.0, 500.0, 100.0, 200.0, 200.0),
+    ];
+    for (above, height, list, page, expected) in cases {
+        let scenario = Scenario::new("long in a list in a page")
+            .setup(move |world: &mut World| {
+                a_long_row_in_a_list_in_a_short_page(world, above, height);
+                set_offset::<List>(world, list);
+                set_offset::<Page>(world, page);
+            })
+            .step(Step::scroll_into_view(Target::text("Row 0")).forced());
+        let (report, mut app) = run(&scenario);
+        assert!(report.passed(), "{:?}", report.failures());
+        let (inner, outer) = (offset::<List>(&mut app), offset::<Page>(&mut app));
+        assert!((inner - list).abs() < 0.5, "{above} {page}: list {inner}");
+        assert!((outer - expected).abs() < 0.5, "{above} {page}: {outer}");
+    }
+}

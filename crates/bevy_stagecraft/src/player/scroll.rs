@@ -135,19 +135,46 @@ fn areas_around(world: &World, widget: Entity) -> Vec<Entity> {
 fn scroll(world: &mut World, widget: Entity, areas: &[Entity]) -> bool {
     let position = |world: &World, area| world.get::<ScrollPosition>(area).map(|it| it.0);
     let mut moved = false;
-    // The layout does not show these scrolls yet.
-    let mut shift = Vec2::ZERO;
+    // What the areas passed so far show of the widget, at the scrolls not laid out yet.
+    let mut seen = rect(world, widget).map(|(at, size)| (at, at + size));
     let mut target = widget;
     for &area in areas {
         clamp_to_layout(world, area);
         let before = position(world, area);
         world.trigger(ScrollIntoView { entity: target });
-        reveal(world, area, widget, shift, before.unwrap_or_default());
+        if let Some(seen) = seen {
+            reveal(world, area, seen, before.unwrap_or_default());
+        }
         moved |= position(world, area) != before;
-        shift += pending_scroll(world, area);
+        let shift = pending_scroll(world, area);
+        seen = seen.map(|(start, end)| clipped(world, area, (start - shift, end - shift)));
         target = area;
     }
     moved
+}
+
+/// The part of `start` to `end` that `area` does not clip, or all of it on an axis where none is.
+fn clipped(world: &World, area: Entity, (start, end): (Vec2, Vec2)) -> (Vec2, Vec2) {
+    let (Some(node), Some(computed), Some((at, _))) = (
+        world.get::<Node>(area),
+        world.get::<ComputedNode>(area),
+        rect(world, area),
+    ) else {
+        return (start, end);
+    };
+    let (min, max) = view(node, computed);
+    let along = |axis, start: f32, end: f32, min: f32, max: f32| {
+        let (low, high) = (start.max(min), end.min(max));
+        if axis == OverflowAxis::Visible || low >= high {
+            (start, end)
+        } else {
+            (low, high)
+        }
+    };
+    let (min, max) = (at + min, at + max);
+    let x = along(node.overflow.x, start.x, end.x, min.x, max.x);
+    let y = along(node.overflow.y, start.y, end.y, min.y, max.y);
+    (Vec2::new(x.0, y.0), Vec2::new(x.1, y.1))
 }
 
 // Stop where Bevy's layout does: past the content by the border and the scrollbar gutter.
@@ -236,9 +263,9 @@ fn view(node: &Node, computed: &ComputedNode) -> (Vec2, Vec2) {
 }
 
 // Bevy's `ScrollIntoView` takes the whole node as the view, so call this after it, also inside.
-/// Scrolls `area` as little as shows the widget where the areas inside it are about to put it.
-fn reveal(world: &mut World, area: Entity, widget: Entity, shift: Vec2, before: Vec2) {
-    let (Some((at, size)), Some((area_at, _))) = (rect(world, widget), rect(world, area)) else {
+/// Scrolls `area` as little as shows `start` to `end`.
+fn reveal(world: &mut World, area: Entity, (start, end): (Vec2, Vec2), before: Vec2) {
+    let Some((area_at, _)) = rect(world, area) else {
         return;
     };
     let (Some(node), Some(computed)) = (world.get::<Node>(area), world.get::<ComputedNode>(area))
@@ -252,8 +279,8 @@ fn reveal(world: &mut World, area: Entity, widget: Entity, shift: Vec2, before: 
     let overflow = node.overflow;
     let (min, max) = view(node, computed);
     let range = layout_end(computed);
-    let start = at - shift - area_at + computed.scroll_position * computed.inverse_scale_factor;
-    let end = start + size;
+    let to_content = computed.scroll_position * computed.inverse_scale_factor - area_at;
+    let (start, end) = (start + to_content, end + to_content);
     let Some(mut position) = world.get_mut::<ScrollPosition>(area) else {
         return;
     };

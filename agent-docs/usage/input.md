@@ -31,6 +31,7 @@ in a file) triggers Bevy's `ScrollIntoView` event for it, and for each
 visible. A widget that already is stays where it is. A scroll puts the widget
 clear of the area's border, scrollbar gutter and clip. A widget longer than that
 view stays where it is if it covers the view, and otherwise shows from its start.
+An outer area counts only what the areas inside it show of the widget.
 It needs a target that names a widget, not a position. `Timeout(..)` and
 `Force(..)` wrap it; forced, it asks once and waits for nothing, also for a
 widget that already shows. Forced or not, nothing scrolls for a widget that is
