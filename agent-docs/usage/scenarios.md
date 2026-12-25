@@ -78,14 +78,15 @@ The wait lasts at most 60 frames (`DEFAULT_ACTION_TIMEOUT`), or what the
 scenario says with `Scenario::action_timeout(frames)` (`action_timeout: 120`
 in a file), or what one step says with `step.with_timeout(frames)`
 (`Timeout(120, MoveTo(Text("Go")))`). When it runs out the step fails, naming
-the first condition that did not hold and how long it waited:
+the first condition that did not hold and how long it waited. It names targets
+in [the step names' words](recording.md):
 
 ```text
 no widget shows "Goo"; did you mean "Go"? (still after 60 frames)
-Text("Go") is not visible: it is hidden (still after 60 frames)
-Text("Go") is not stable: it moved or changed size during the last frame (still after 60 frames)
-Text("Save") is disabled (still after 60 frames)
-Text("Go") does not receive the pointer: it is covered by `Curtain` (still after 60 frames)
+Go is not visible: it is hidden (still after 60 frames)
+Go is not stable: it moved or changed size during the last frame (still after 60 frames)
+Save is disabled (still after 60 frames)
+Go does not receive the pointer: it is covered by `Curtain` (still after 60 frames)
 ```
 
 A target that matches several widgets, or names something that is not a UI
@@ -133,7 +134,7 @@ label stands for its widget) is painted topmost at its middle, walking the UI
 stack in paint order and ignoring `Pickable`. Only nodes that paint something
 cover (a background that is not transparent, an image or text), so an empty
 full-window container does not, and the widget's own nodes always count. A
-failure says what covers it (`Text("Go") is not on top: it is covered by
+failure says what covers it (`Go is not on top: it is covered by
 `Popup``). It is a check, not a condition of the wait, so `Within(..)` polls it
 like any other.
 

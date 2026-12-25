@@ -19,6 +19,7 @@ use crate::{
     check::TextMatch,
     probe::{describe_entity, label_of, node_text},
     type_lookup::{close_names, component_id},
+    wording::target_words,
 };
 
 const MESSAGE_PRECISION: f32 = 10.0;
@@ -54,12 +55,10 @@ fn matches_among(
     among: &dyn Fn(Entity) -> bool,
 ) -> Matches {
     let found = match target {
-        Target::Screen(_) | Target::World(_) => {
-            Matches::NotANode(format!("{target:?} is a position, not a widget"))
-        }
+        Target::Screen(_) | Target::World(_) => Matches::NotANode(position_named(world, target)),
         Target::App(value) => match value.resolve(world) {
             Ok(Ok(resolved)) => resolved.widget.map_or_else(
-                || Matches::NotANode(format!("{target:?} is a position, not a widget")),
+                || Matches::NotANode(position_named(world, target)),
                 |widget| Matches::Nodes(vec![widget]),
             ),
             Ok(Err(message)) => Matches::Missing(message),
@@ -129,6 +128,13 @@ fn showing(
     app_nodes(world, |entity| {
         among(entity.id()) && entity.get::<Text>().is_some_and(|first| wanted(&first.0))
     })
+}
+
+fn position_named(world: &World, target: &Target) -> String {
+    format!(
+        "{} is a position, not a widget",
+        target_words(world, target)
+    )
 }
 
 fn missing(world: &World, target: &Target, detail: Detail) -> String {
@@ -236,13 +242,15 @@ fn nothing_matches(world: &World, target: &Target) -> String {
         Target::Within(outer, inner) => nothing_below(world, outer, inner),
         Target::Nth(_, inner) => match matches(world, inner, Detail::Full) {
             Matches::Nodes(nodes) if !nodes.is_empty() => format!(
-                "{target:?} counts from 0, but only {} {inner:?}",
-                counted_matching(nodes.len())
+                "{} counts from 0, but only {} {}",
+                target_words(world, target),
+                counted_matching(nodes.len()),
+                target_words(world, inner)
             ),
             _ => nothing_matches(world, inner),
         },
         Target::Screen(_) | Target::World(_) | Target::App(_) => {
-            format!("nothing matches {target:?}")
+            format!("nothing matches {}", target_words(world, target))
         }
     }
 }
@@ -252,20 +260,26 @@ fn nothing_below(world: &World, outer: &Target, inner: &Target) -> String {
         let narrowed = Target::within(outer.clone(), (**counted).clone());
         return match matches(world, &narrowed, Detail::Omitted) {
             Matches::Nodes(nodes) if !nodes.is_empty() => format!(
-                "{inner:?} counts from 0, but only {} {counted:?} below {outer:?}",
-                counted_matching(nodes.len())
+                "{} counts from 0, but only {} {} below {}",
+                target_words(world, inner),
+                counted_matching(nodes.len()),
+                target_words(world, counted),
+                target_words(world, outer)
             ),
             _ => nothing_below(world, outer, counted),
         };
     }
     match matches(world, inner, Detail::Full) {
         Matches::Nodes(nodes) if !nodes.is_empty() => format!(
-            "{inner:?} matches {}, but none below {outer:?}",
-            count_of(nodes.len())
+            "{} matches {}, but none below {}",
+            target_words(world, inner),
+            count_of(nodes.len()),
+            target_words(world, outer)
         ),
         _ => format!(
-            "{}, below {outer:?} or anywhere",
-            nothing_matches(world, inner)
+            "{}, below {} or anywhere",
+            nothing_matches(world, inner),
+            target_words(world, outer)
         ),
     }
 }
@@ -305,7 +319,8 @@ fn ambiguous(world: &World, target: &Target, nodes: &[Entity]) -> String {
         .map(|node| describe_match(world, *node))
         .collect();
     format!(
-        "{target:?} is ambiguous: it matches {}: {}; pick one with Nth(..) or narrow it with Within(..)",
+        "{} is ambiguous: it matches {}: {}; pick one with Nth(..) or narrow it with Within(..)",
+        target_words(world, target),
         count_of(nodes.len()),
         listed.join(", ")
     )

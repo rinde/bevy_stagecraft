@@ -221,8 +221,8 @@ fn a_component_field_is_read_on_the_node_or_the_nearest_one_above_it() {
         outcomes(&report),
         [
             Outcome::Pass,
-            Outcome::Fail("`Gauge.value` of Text(\"Speed\") is 0.75, expected 0.5".into()),
-            Outcome::Fail("neither Text(\"Lay\") nor anything above it has a `Gauge`".into()),
+            Outcome::Fail("`Gauge.value` of Speed is 0.75, expected 0.5".into()),
+            Outcome::Fail("neither Lay nor anything above it has a `Gauge`".into()),
         ]
     );
 }
@@ -278,7 +278,7 @@ fn widget_states_read_bevys_interaction_components() {
         ])
         .run_in(&mut app());
     let mut expected = vec![Outcome::Pass; 13];
-    expected.push(Outcome::Fail("Text(\"Lay\") is not checked".into()));
+    expected.push(Outcome::Fail("Lay is not checked".into()));
     assert_eq!(outcomes(&report), expected);
 }
 
@@ -290,9 +290,7 @@ fn a_widget_state_of_a_bare_position_cannot_run_even_inside_not() {
         .run_in(&mut app());
     assert_eq!(
         outcomes(&report),
-        [Outcome::Fail(
-            "Screen(Vec2(0.0, 0.0)) is a position, not a widget".into()
-        )]
+        [Outcome::Fail("(0, 0) is a position, not a widget".into())]
     );
 }
 
@@ -325,7 +323,7 @@ fn text_of_matches_the_text_the_widget_shows_spans_included() {
             Outcome::Pass,
             Outcome::Pass,
             Outcome::Pass,
-            Outcome::Fail("Text(\"Score: 3\") shows \"Score: 3\"".into()),
+            Outcome::Fail("Score: 3 shows \"Score: 3\"".into()),
         ]
     );
     assert_eq!(report.checks[3].name, "text of Score: 3 contains \"4\"");

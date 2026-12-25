@@ -7,7 +7,7 @@ use core::{
 };
 
 use bevy::{
-    ecs::resource::Resource,
+    ecs::{resource::Resource, world::World},
     input::{keyboard::KeyCode, mouse::MouseButton},
     log::warn,
 };
@@ -58,6 +58,10 @@ impl fmt::Debug for TargetDescriptions {
 }
 
 impl TargetDescriptions {
+    pub(crate) fn of(world: &World) -> Self {
+        world.get_resource::<Self>().cloned().unwrap_or_default()
+    }
+
     pub fn add(
         &mut self,
         describer: impl Fn(&Target) -> Option<String> + Send + Sync + 'static,
@@ -102,6 +106,10 @@ impl TargetDescriptions {
             Target::Nth(index, inner) => format!("{} #{index}", self.describe(inner)),
         }
     }
+}
+
+pub(crate) fn target_words(world: &World, target: &Target) -> String {
+    TargetDescriptions::of(world).describe(target)
 }
 
 #[must_use]

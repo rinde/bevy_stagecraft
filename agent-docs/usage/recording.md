@@ -26,9 +26,10 @@ otherwise, also inside `Within` and `Nth`. The step titles in `index.html` and
 gallery's Trace tab. So does the step named in a failure line
 (`ScenarioReport::failures`), as shown by the RON runner, a recording's
 `index.html` and `report.json`, and the gallery's run-all. Checks and
-captures name their targets with them too (`Save is disabled`); the reason
-after a failed step's or check's name still writes a target as RON
-(`Text("Save")`), as do the gallery's suggested checks.
+captures name their targets with them too (`Save is disabled`), as does the
+reason after a failed step's or check's name (`Save is not visible: it is
+hidden`). The gallery's suggested checks still write targets as RON
+(`Text("Save")`).
 
 The overlay draws through Bevy's default UI camera, which is never a camera
 that renders to an image. If your cameras have custom targets, set the

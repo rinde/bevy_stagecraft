@@ -181,7 +181,7 @@ fn a_disabled_button_fails_saying_it_is_disabled() {
         "a disabled button can still be hovered"
     );
     let message = failure(&report, 1);
-    assert!(message.starts_with("Text(\"Go\") is disabled"), "{message}");
+    assert!(message.starts_with("Go is disabled"), "{message}");
     assert_eq!(activations, 0);
 }
 
@@ -227,7 +227,7 @@ fn the_disabled_check_counts_a_disabled_parent_or_grandparent() {
         assert_eq!(report.steps[0].outcome, Outcome::Pass, "depth {depth}");
         assert_eq!(
             failure(&report, 1),
-            "Text(\"Go\") is disabled holds, but should not: `Panel` above it is"
+            "Go is disabled holds, but should not: `Panel` above it is"
         );
     }
 }
@@ -275,7 +275,7 @@ fn a_hidden_button_fails_saying_it_is_not_visible() {
     let (report, _) = play(&scenario);
     let message = failure(&report, 0);
     assert!(
-        message.starts_with("Text(\"Go\") is not visible: it is hidden"),
+        message.starts_with("Go is not visible: it is hidden"),
         "{message}"
     );
 }
@@ -292,7 +292,7 @@ fn a_button_whose_middle_is_off_one_side_of_the_window_is_not_visible() {
     let (report, _) = play(&scenario);
     let message = failure(&report, 0);
     assert!(
-        message.starts_with("Text(\"Go\") is not visible: its middle lies outside the window"),
+        message.starts_with("Go is not visible: its middle lies outside the window"),
         "{message}"
     );
 }
@@ -401,10 +401,7 @@ fn a_sliding_button_is_acted_on_only_once_it_stops() {
         .setup(spawn_go);
     let (report, _) = play_with(&impatient, 20, slide);
     let message = failure(&report, 0);
-    assert!(
-        message.starts_with("Text(\"Go\") is not stable"),
-        "{message}"
-    );
+    assert!(message.starts_with("Go is not stable"), "{message}");
 }
 
 #[test]

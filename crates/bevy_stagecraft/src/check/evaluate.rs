@@ -19,6 +19,7 @@ use crate::{
     outcome::{CheckResult, Outcome},
     probe::{Probe, check_hover, text_of},
     targets::{Detail, Lookup, NotActionable, Target, find, require_ui_node},
+    wording::{TargetDescriptions, target_words},
 };
 
 impl Check {
@@ -53,6 +54,7 @@ impl Check {
                         _ => None,
                     };
                     let why = above.map_or_default(|why| format!(": {why}"));
+                    let inner = inner.words(&TargetDescriptions::of(world));
                     Verdict::Fails(format!("{inner} holds, but should not{why}"))
                 }
                 Verdict::Fails(_) => Verdict::Holds,
@@ -165,9 +167,10 @@ impl Check {
                     Err(NotActionable::Never(message)) => return Err(message),
                 };
                 let widget = resolved.widget.ok_or_else(|| {
-                    format!("{target:?} is a position, not a widget, so it cannot be hovered")
+                    let label = target_words(world, target);
+                    format!("{label} is a position, not a widget, so it cannot be hovered")
                 })?;
-                Ok(check_hover(world, widget, &format!("{target:?}")))
+                Ok(check_hover(world, widget, &target_words(world, target)))
             }
             Self::Count { .. }
             | Self::Resource { .. }
@@ -199,7 +202,7 @@ impl Check {
                 Ok(if matching.matches(&text) {
                     Ok(())
                 } else {
-                    Err(format!("{target:?} shows \"{text}\""))
+                    Err(format!("{} shows \"{text}\"", target_words(world, target)))
                 })
             }
             Self::Tree { of, matches } => {
@@ -211,7 +214,8 @@ impl Check {
                 require_ui_node(world, of, node)?;
                 let expected = tree::parse(matches)?;
                 Ok(expected.compare(world, node).map_err(|diff| {
-                    format!("the tree of {of:?} differs (- expected, + actual):\n{diff}")
+                    let of = target_words(world, of);
+                    format!("the tree of {of} differs (- expected, + actual):\n{diff}")
                 }))
             }
             Self::Screenshot { .. } => {
@@ -233,7 +237,7 @@ impl Check {
         if let Self::InState { state, value } = self {
             let value = value
                 .resolve(captures)
-                .map_err(|message| format!("{}: {message}", self.subject()))?;
+                .map_err(|message| format!("{}: {message}", self.subject(world)))?;
             let registration =
                 find_type(types, state, Role::State).map_err(|problem| problem.message())?;
             let Some(current) = reflect::state(world, registration) else {
@@ -249,7 +253,7 @@ impl Check {
             } else {
                 Err(format!(
                     "{} is {}, expected {value}",
-                    self.subject(),
+                    self.subject(world),
                     measured.describe()
                 ))
             });
@@ -257,26 +261,31 @@ impl Check {
         let Some((reading, is)) = self.reading() else {
             return Err("this check does not read through reflection".into());
         };
-        let is = self.resolve_is(is, captures)?;
+        let is = self.resolve_is(world, is, captures)?;
         match reading.read(world, types, detail)? {
             Err(message) => Ok(Err(message)),
-            Ok(Read::Count(count)) => {
-                compare(&is, &Counted(count), &count.to_string(), || self.subject())
-            }
+            Ok(Read::Count(count)) => compare(&is, &Counted(count), &count.to_string(), || {
+                self.subject(world)
+            }),
             Ok(Read::Field {
                 root,
                 path,
                 field,
                 unit,
             }) => compare_field(world, types, root, path, field, &is, unit, || {
-                self.subject()
+                self.subject(world)
             }),
         }
     }
 
-    fn resolve_is(&self, is: &Comparison, captures: &CapturedValues) -> Result<Comparison, String> {
+    fn resolve_is(
+        &self,
+        world: &World,
+        is: &Comparison,
+        captures: &CapturedValues,
+    ) -> Result<Comparison, String> {
         is.resolve(captures)
-            .map_err(|message| format!("{}: {message}", self.subject()))
+            .map_err(|message| format!("{}: {message}", self.subject(world)))
     }
 }
 
@@ -311,7 +320,10 @@ pub(super) fn root_of<'w, 'p>(
         .into_iter()
         .find_map(|entity| reflect::component(world, registration, entity))
         .map(|component| (component, field))
-        .ok_or_else(|| format!("neither {target:?} nor anything above it has a `{type_name}`")))
+        .ok_or_else(|| {
+            let target = target_words(world, target);
+            format!("neither {target} nor anything above it has a `{type_name}`")
+        }))
 }
 
 fn compare_field(
@@ -395,7 +407,7 @@ fn widget_state(
         world,
         subject,
         state,
-        &format!("{target:?}"),
+        &target_words(world, target),
     ))
 }
 

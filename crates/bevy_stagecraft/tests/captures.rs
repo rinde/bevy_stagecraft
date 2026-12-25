@@ -174,7 +174,7 @@ fn a_field_equals_the_captured_one_plus_an_offset() {
         .run_in(&mut app());
     let outcomes = outcomes(&report);
     assert_eq!(&outcomes[5..8], [Outcome::Pass, Outcome::Pass, Outcome::Fail(
-        "`Gauge.value` of Text(\"Speed\") is 0.75, expected Captured(name: \"value\", plus: 0.5) = 1.0".into()
+        "`Gauge.value` of Speed is 0.75, expected Captured(name: \"value\", plus: 0.5) = 1.0".into()
     )]);
 }
 

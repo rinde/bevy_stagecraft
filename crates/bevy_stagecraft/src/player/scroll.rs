@@ -11,6 +11,7 @@ use super::{Op, Running, ScenarioReport};
 use crate::{
     scenario::Step,
     targets::{NotActionable, ResolvedTarget, Sighting, Target, sight, stable},
+    wording::target_words,
 };
 
 impl Running {
@@ -81,7 +82,7 @@ impl Running {
             return Ok(found);
         };
         // Bevy scrolls by the last layout, so asking again before the next one misses.
-        match stable(world, widget, &format!("{target:?}")) {
+        match stable(world, widget, &target_words(world, target)) {
             Ok(()) => {
                 if scroll(world, widget, &areas) {
                     self.scrolled = Some(index);

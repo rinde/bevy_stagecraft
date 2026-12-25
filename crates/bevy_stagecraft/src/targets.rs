@@ -31,6 +31,7 @@ use crate::{
     probe::describe_entity,
     problem::Problem,
     type_lookup::check_component_type,
+    wording::target_words,
 };
 
 /// Where a step acts: a position, or a widget named the way Playwright's locators do.
@@ -473,7 +474,8 @@ fn resolve_node(
         world.get::<UiGlobalTransform>(widget),
     ) else {
         return Err(NotActionable::Yet(format!(
-            "{target:?} has not been laid out yet"
+            "{} has not been laid out yet",
+            target_words(world, target)
         )));
     };
     let position =
@@ -490,7 +492,8 @@ pub(crate) fn require_ui_node(
         Ok(())
     } else {
         Err(format!(
-            "{target:?} names {} ({entity}), which is not a UI node",
+            "{} names {} ({entity}), which is not a UI node",
+            target_words(world, target),
             describe_entity(world, entity)
         ))
     }

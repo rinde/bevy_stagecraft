@@ -178,7 +178,7 @@ fn a_target_that_matches_several_fails_the_step_and_lists_them() {
         panic!("{outcomes:?}");
     };
     assert!(
-        rows.starts_with("Component(\"Row\") is ambiguous: it matches 2 widgets: `first row` (")
+        rows.starts_with("Row is ambiguous: it matches 2 widgets: `first row` (")
             && rows.contains("`second row` (")
             && rows.ends_with("; pick one with Nth(..) or narrow it with Within(..)"),
         "{rows}"
@@ -187,7 +187,7 @@ fn a_target_that_matches_several_fails_the_step_and_lists_them() {
         panic!("{outcomes:?}");
     };
     assert!(
-        deletes.starts_with("Text(\"Delete\") is ambiguous: it matches 2 widgets: ")
+        deletes.starts_with("Delete is ambiguous: it matches 2 widgets: ")
             && deletes.matches("a node showing \"Delete\" (").count() == 2
             && deletes.contains(") at ("),
         "each match is listed with where it is: {deletes}"
@@ -363,7 +363,7 @@ fn a_target_that_names_an_entity_outside_the_ui_says_it_is_not_a_ui_node() {
         panic!("{outcomes:?}");
     };
     assert!(
-        message.starts_with("Name(\"spare camera\") names `spare camera` (")
+        message.starts_with("spare camera names `spare camera` (")
             && message.ends_with("), which is not a UI node"),
         "{message}"
     );
@@ -412,34 +412,33 @@ fn a_target_that_matches_nothing_suggests_close_matches() {
         (Target::of_role(WidgetRole::Slider), "there is no Slider"),
         (
             Target::nth(2, Target::text("Delete")),
-            "Nth(2, Text(\"Delete\")) counts from 0, but only 2 widgets match Text(\"Delete\")",
+            "Delete #2 counts from 0, but only 2 widgets match Delete",
         ),
         (
             Target::nth(1, Target::text("Pears")),
-            "Nth(1, Text(\"Pears\")) counts from 0, but only 1 widget matches Text(\"Pears\")",
+            "Pears #1 counts from 0, but only 1 widget matches Pears",
         ),
         (
             Target::within(Target::name("first row"), Target::text("Pears")),
-            "Text(\"Pears\") matches 1 widget, but none below Name(\"first row\")",
+            "Pears matches 1 widget, but none below first row",
         ),
         (
             Target::within(
                 Target::name("first row"),
                 Target::nth(0, Target::text("Pears")),
             ),
-            "Text(\"Pears\") matches 1 widget, but none below Name(\"first row\")",
+            "Pears matches 1 widget, but none below first row",
         ),
         (
             Target::within(
                 Target::name("first row"),
                 Target::nth(1, Target::text("Delete")),
             ),
-            "Nth(1, Text(\"Delete\")) counts from 0, but only 1 widget matches Text(\"Delete\") \
-             below Name(\"first row\")",
+            "Delete #1 counts from 0, but only 1 widget matches Delete below first row",
         ),
         (
             Target::within(Target::name("first row"), Target::text("Pasue")),
-            "no widget shows \"Pasue\"; did you mean \"Pause\"?, below Name(\"first row\") or anywhere",
+            "no widget shows \"Pasue\"; did you mean \"Pause\"?, below first row or anywhere",
         ),
         (
             Target::within(Target::name("frist row"), Target::text("Pears")),
@@ -725,7 +724,7 @@ fn a_part_that_several_texts_share_is_ambiguous_until_narrowed() {
     .run_headless();
     let message = failure(&report, 4);
     assert!(
-        message.starts_with("TextLike(Contains(\"unread\")) is ambiguous: it matches 2 widgets: "),
+        message.starts_with("text containing \"unread\" is ambiguous: it matches 2 widgets: "),
         "{message}"
     );
     assert_eq!(report.failures().len(), 1, "{:?}", report.failures());

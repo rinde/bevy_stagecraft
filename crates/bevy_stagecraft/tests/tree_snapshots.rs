@@ -150,7 +150,7 @@ fn a_changed_label_fails_with_a_line_diff() {
     };
     assert_eq!(
         message,
-        "the tree of Name(\"Toolbar\") differs (- expected, + actual):\n\
+        "the tree of Toolbar differs (- expected, + actual):\n\
          \x20 - panel:\n\
          \x20   - button \"Pause\"\n\
          -   - button \"Lie\"\n\
@@ -361,11 +361,11 @@ fn the_selected_check_holds_only_for_the_selected_item() {
     );
     assert_eq!(
         countries_outcome(!Check::selected(canada)),
-        Outcome::Fail("Text(\"Canada\") is selected holds, but should not".into())
+        Outcome::Fail("Canada is selected holds, but should not".into())
     );
     assert_eq!(
         countries_outcome(Check::selected(Target::text("Denmark"))),
-        Outcome::Fail("Text(\"Denmark\") is not selected".into())
+        Outcome::Fail("Denmark is not selected".into())
     );
     assert_eq!(
         Check::selected(Target::text("Canada")).to_string(),
