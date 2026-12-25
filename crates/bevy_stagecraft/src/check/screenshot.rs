@@ -598,6 +598,8 @@ pub(crate) fn conclude(
         return;
     };
     pictures.judgements.clear();
+    // Per check of this call: the mismatch wordings whose files were written.
+    let mut written: Vec<(usize, String)> = Vec::new();
     for (
         index,
         Finding {
@@ -619,7 +621,10 @@ pub(crate) fn conclude(
             {
                 // These pictures are not written, so the message may not name them.
                 if let Some((named, unnamed)) = &wordings {
-                    *message = message.replace(named, unnamed);
+                    let kept = written
+                        .iter()
+                        .find(|(check, kept)| *check == index && kept.contains(named.as_str()));
+                    *message = unname(message, named, unnamed, kept.map(|(_, kept)| kept.as_str()));
                 }
                 let note = format!(
                     "; `{}` keeps the pictures of its first mismatch",
@@ -639,9 +644,23 @@ pub(crate) fn conclude(
         }
         if mismatch && failed {
             pictures.mismatched.push(record.name.clone());
+            written.extend(wordings.map(|(named, _)| (index, named)));
         }
         put(records, record);
     }
+}
+
+/// `kept` holds `named` as a part or as a whole: replacing inside it would
+/// drop the names of files that were written.
+fn unname(message: &str, named: &str, unnamed: &str, kept: Option<&str>) -> String {
+    let Some(kept) = kept else {
+        return message.replace(named, unnamed);
+    };
+    message
+        .split(kept)
+        .map(|part| part.replace(named, unnamed))
+        .collect::<Vec<_>>()
+        .join(kept)
 }
 
 fn write_diagnostics(
@@ -1184,6 +1203,47 @@ mod tests {
             Some(viewport_at_300_60(UVec2::new(60, 75))),
         );
         assert_eq!(outside, Some((UVec2::new(360, 120), UVec2::new(0, 15))));
+    }
+
+    fn mismatch(differing: u32) -> (Finding, String, String) {
+        let unnamed = format!("{differing} of 1200 pixels differ");
+        let named = format!("{unnamed}; the picture is in `home.actual.png`");
+        let finding = Finding {
+            record: ScreenshotRecord {
+                name: "home".into(),
+                baseline: "home.png".into(),
+                result: ScreenshotResult::Mismatch {
+                    actual: "home.actual.png".into(),
+                    diff: None,
+                    summary: unnamed.clone(),
+                },
+            },
+            pictures: None,
+            wordings: Some((named.clone(), unnamed.clone())),
+        };
+        (finding, named, unnamed)
+    }
+
+    #[test]
+    fn a_later_wording_that_ends_the_first_or_holds_it_leaves_the_names_of_the_first() {
+        for (first, later) in [(11, 1), (1, 11)] {
+            let (first, first_named, _) = mismatch(first);
+            let (later, later_named, later_unnamed) = mismatch(later);
+            let mut world = World::new();
+            world.insert_resource(Pictures {
+                found: vec![(0, first), (0, later)],
+                ..Pictures::default()
+            });
+            let mut outcomes = [Some(Outcome::Fail(format!("{first_named}; {later_named}")))];
+            conclude(&mut world, &mut outcomes, &mut Vec::new());
+            assert_eq!(
+                outcomes,
+                [Some(Outcome::Fail(format!(
+                    "{first_named}; {later_unnamed}; `home` keeps the pictures of its first \
+                     mismatch"
+                )))]
+            );
+        }
     }
 
     #[test]
@@ -1855,6 +1915,7 @@ mod flow {
             ("pixels-first", vec![home(), bar()]),
             ("within", vec![bar(), Check::within(WAIT, home())]),
             ("any", vec![bar(), Check::any([home()])]),
+            ("same-wording", vec![home(), home()]),
         ];
         for (test, checks) in cases {
             let dir = directory(&format!("unnamed-{test}"));
@@ -1885,6 +1946,26 @@ mod flow {
                 if message.contains("home.actual.png") && !message.contains("diff.png")),
             "{outcome:?}"
         );
+    }
+
+    #[test]
+    fn two_mismatches_worded_the_same_in_one_check_leave_the_file_names() {
+        let home = || Check::screenshot("home");
+        let cases = [
+            ("any", Check::any([home(), home()])),
+            ("all", Check::all([home(), home()])),
+        ];
+        for (test, check) in cases {
+            let dir = directory(&format!("same-wording-{test}"));
+            run(&dir, &home(), [10, 20, 30, 255], false);
+            let report = run(&dir, &check, [10, 20, 90, 255], false);
+            let outcome = report.checks.first().map(|check| &check.outcome);
+            assert!(
+                matches!(outcome, Some(Outcome::Fail(message))
+                    if message.contains("home.actual.png") && message.contains("home.diff.png")),
+                "{test}: {outcome:?}"
+            );
+        }
     }
 
     #[test]
