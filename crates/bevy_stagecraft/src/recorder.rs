@@ -34,10 +34,12 @@ use bevy::{
     picking::{input::PointerInputSettings, pointer::PointerLocation},
     render::{
         RenderPlugin,
-        render_resource::TextureFormat,
+        render_resource::{PollType, TextureFormat},
+        renderer::RenderDevice,
         view::window::screenshot::{Screenshot, ScreenshotCaptured},
     },
     sprite_render::SpriteRenderPlugin,
+    tasks::tick_global_task_pools_on_main_thread,
     time::{TimeSystems, TimeUpdateStrategy},
     ui::{
         ComputedUiRenderTargetInfo, ComputedUiTargetCamera, DefaultUiCamera, IsDefaultUiCamera,
@@ -83,6 +85,7 @@ pub const DEFAULT_EVERY: u32 = 10;
 pub const MIN_SETTLE_FRAMES: u32 = 4;
 pub const MAX_SETTLE_FRAMES: u32 = 1200;
 pub const MAX_DRAIN_FRAMES: u32 = 240;
+const READBACK_TIMEOUT: Duration = Duration::from_secs(10);
 /// A script that never ends is an error, not a hang.
 pub const MAX_SCENARIO_FRAMES: u32 = 1_000_000;
 pub const DEFAULT_GROUP: &str = "Scenarios";
@@ -929,9 +932,7 @@ impl Recorder {
             app.cleanup();
         })?;
         let played = self.play_built(&mut app, scenario, refused, shared_name, capture);
-        if played.is_err() {
-            discard_pictures(&mut app);
-        }
+        finish_readbacks(&mut app);
         played
     }
 
@@ -1064,13 +1065,20 @@ impl Recorder {
     }
 }
 
-// A readback still pending when the thread ends aborts the process.
-fn discard_pictures(app: &mut App) {
-    if let Some(mut captures) = app.world_mut().get_resource_mut::<Captures>() {
-        captures.enabled = false;
-    }
-    // The scenario's own error is the one to report.
-    let _ = catch_panics(app, |app| Recorder::drain(app, &mut Reel::default()));
+// A readback still pending when the thread ends aborts the process, the app's own included.
+// Updating the app until none is left would not end with one that takes a screenshot every frame.
+fn finish_readbacks(app: &mut App) {
+    // The scenario's outcome is already settled.
+    let _ = catch_panics(app, |app| {
+        if let Some(device) = app.world().get_resource::<RenderDevice>() {
+            // A timeout leaves nothing more to try.
+            let _ = device.poll(PollType::Wait {
+                submission_index: None,
+                timeout: Some(READBACK_TIMEOUT),
+            });
+        }
+        tick_global_task_pools_on_main_thread();
+    });
 }
 
 fn reduce_pictures(app: &mut App, pictures: &mut Reel) {
