@@ -663,8 +663,9 @@ fn forget_mouse_pointer(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
     input.forgot_this_update = false;
-    // Events queued before the forget still need the pointer where it is.
-    if !matches!(input.queue.front(), Some(None)) {
+    // Events queued before the forget need the pointer where it is, unless they are to be dropped.
+    let dropped_with_forget = windows.is_empty() && input.queue.contains(&None);
+    if !matches!(input.queue.front(), Some(None)) && !dropped_with_forget {
         return;
     }
     if let Some(mut captures) = captures {

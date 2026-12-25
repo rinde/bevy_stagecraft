@@ -651,6 +651,28 @@ fn a_move_queued_before_forgetting_the_cursor_is_forgotten_too() {
     assert_eq!(app.world().resource::<Activations>().0, 0);
 }
 
+#[test]
+fn forgetting_the_cursor_still_happens_when_the_events_before_it_are_dropped() {
+    let mut app = ui_app();
+    count_departures(&mut app);
+    app.world_mut()
+        .resource_mut::<SyntheticInput>()
+        .move_cursor(BUTTON_CENTER);
+    settle(&mut app);
+    let mut windows = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>();
+    let window = windows.single(app.world()).expect("one primary window");
+    app.world_mut().entity_mut(window).remove::<PrimaryWindow>();
+    let mut input = app.world_mut().resource_mut::<SyntheticInput>();
+    input.tap_key(KeyCode::KeyA);
+    input.forget_cursor();
+    settle(&mut app);
+    let seen = app.world().resource::<Departures>();
+    assert_eq!((seen.out, seen.leave), (1, 1));
+    assert_eq!(mouse_location(&mut app), None);
+}
+
 #[derive(Resource, Default)]
 struct SeenLocations {
     while_lent: Vec<Option<Vec2>>,
