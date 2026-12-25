@@ -30,7 +30,7 @@ use bevy_stagecraft::{
         OverlayTheme, OverlayTouchMark, OverlayTrailDot, PickHighlight,
     },
 };
-use common::{Activations, spawn_ui};
+use common::{Activations, logged_during, spawn_ui};
 
 #[derive(Reflect, Debug, Clone, PartialEq, Eq)]
 #[reflect(AppCheck)]
@@ -284,6 +284,22 @@ fn an_apps_target_reads_as_its_ron_unless_the_app_words_it() {
         describe_step(&Step::glide(within, 5), None, &words),
         "Glide to lattice point 3, 4 in Rail"
     );
+}
+
+#[test]
+#[expect(clippy::panic, reason = "the describer under test panics")]
+fn a_panicking_describer_is_warned_about_only_once() {
+    let mut words = TargetDescriptions::default();
+    words.add(|_| panic!("the describer blew up"));
+    let target = Target::name("save");
+    let text = logged_during(|| {
+        for _ in 0..3 {
+            let _ = words.describe(&target);
+        }
+        let _ = words.clone().describe(&target);
+    });
+    let warnings = text.matches("a target describer panicked").count();
+    assert_eq!(warnings, 1, "{text}");
 }
 
 #[test]
