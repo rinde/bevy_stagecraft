@@ -150,6 +150,23 @@ fn a_button_covered_by_another_node_fails_saying_it_is_covered() {
 }
 
 #[test]
+fn a_one_frame_wait_that_runs_out_is_worded_in_the_singular() {
+    let scenario = Scenario::new("one frame")
+        .setup(spawn_go)
+        .steps([Step::move_to(Target::text("Missing")).with_timeout(1)]);
+    let (report, _) = play(&scenario);
+    let message = failure(&report, 0);
+    assert!(message.ends_with("(still after 1 frame)"), "{message}");
+
+    let scenario = Scenario::new("within one frame")
+        .setup(spawn_go)
+        .steps([Step::check(Check::within(1, Check::shows("Missing")))]);
+    let (report, _) = play(&scenario);
+    let message = failure(&report, 0);
+    assert!(message.ends_with("(still after 1 frame)"), "{message}");
+}
+
+#[test]
 fn a_disabled_button_fails_saying_it_is_disabled() {
     let scenario = click_go("disabled").action_timeout(5).setup(|world| {
         spawn_go(world);

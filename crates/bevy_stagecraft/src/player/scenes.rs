@@ -7,6 +7,7 @@ use bevy::{
 };
 
 use super::{Running, ScenarioReport};
+use crate::check::frame_count;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SceneWait {
@@ -29,8 +30,8 @@ impl Running {
             SceneWait::Waiting
         } else {
             report.setup_failure = Some(format!(
-                "scenes not ready after {} frames: {}",
-                self.scenes_waited,
+                "scenes not ready after {}: {}",
+                frame_count(self.scenario.action_timeout_frames()),
                 unready.join(", ")
             ));
             report.finished = true;

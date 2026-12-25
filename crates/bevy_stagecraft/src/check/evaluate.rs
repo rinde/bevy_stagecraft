@@ -6,7 +6,7 @@ use bevy::{
 };
 
 use super::{
-    CapturedValues, Check, Comparison, Unit,
+    CapturedValues, Check, Comparison, Unit, frame_count,
     reading::Read,
     reflect::{self, Reflected, Role, find_type},
     screenshot,
@@ -108,7 +108,8 @@ impl Check {
                 match inner.verdict(world, captures, waited, detail, negated) {
                     Verdict::Fails(message) if waits => Verdict::Pending(message),
                     Verdict::Fails(message) => {
-                        Verdict::Fails(format!("{message} (still after {frames} frames)"))
+                        let frames = frame_count(*frames);
+                        Verdict::Fails(format!("{message} (still after {frames})"))
                     }
                     other => other,
                 }

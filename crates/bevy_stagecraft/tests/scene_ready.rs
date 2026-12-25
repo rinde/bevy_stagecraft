@@ -164,6 +164,17 @@ fn a_scene_that_never_loads_is_a_setup_failure_naming_its_asset() {
 }
 
 #[test]
+fn a_one_frame_wait_for_scenes_is_worded_in_the_singular() {
+    let mut app = app(u32::MAX);
+    let report = Scenario::new("stuck scene")
+        .setup(spawn_outer)
+        .action_timeout(1)
+        .run_in(&mut app);
+    let failure = report.setup_failure.expect("a setup failure");
+    assert!(failure.contains("after 1 frame: "), "{failure}");
+}
+
+#[test]
 fn an_error_while_scenes_load_is_a_run_error_and_plays_no_step() {
     let mut app = app(30);
     // The third update is the player's first, after the two settle frames.
