@@ -219,7 +219,8 @@ pub enum Step {
         modifiers: Modifiers,
     },
     /// One character a frame; where the US layout needs Shift it goes down and up in that same
-    /// frame. With `into`, the target is clicked first, waiting as a [`Step::Click`] would.
+    /// frame. With `into`, the target is clicked first, waiting as a [`Step::Click`] would; a text
+    /// field must then be able to take the text.
     Type {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

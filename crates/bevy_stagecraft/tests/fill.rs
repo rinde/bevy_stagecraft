@@ -399,3 +399,89 @@ fn an_app_may_reformat_the_text_of_a_field_that_takes_every_character() {
     assert!(report.passed(), "{:?}", report.failures());
     assert_eq!(value_of(&mut app, "Line"), "ab!");
 }
+
+fn type_odd(text: &str) -> Step {
+    Step::type_into(text, Target::name("Odd"))
+}
+
+#[test]
+fn typing_into_a_field_that_is_not_editable_fails_and_leaves_it_alone() {
+    for (mode, expected) in [
+        (
+            TextReadWriteMode::ReadOnly,
+            "is not editable (still after 3 frames)",
+        ),
+        (TextReadWriteMode::Static, "is not editable"),
+    ] {
+        let (report, mut app) = run_on(
+            move || (TextInput, TabIndex(0), mode),
+            [type_odd("34").with_timeout(3)],
+        );
+        assert_fill_fails(&report, expected);
+        assert_eq!(value_of(&mut app, "Odd"), "12");
+    }
+}
+
+#[test]
+fn typing_into_a_text_field_the_click_does_not_focus_fails() {
+    for step in [type_odd("34"), type_odd("34").forced()] {
+        let (report, mut app) = run_on(|| TextInput, [step]);
+        assert_fill_fails(&report, "does not have focus: nothing has");
+        assert_eq!(value_of(&mut app, "Odd"), "12");
+    }
+}
+
+#[test]
+fn typing_into_a_field_that_the_click_despawns_fails() {
+    let mut app = headless_app();
+    app.add_observer(|release: On<PointerRelease>, mut commands: Commands| {
+        commands.entity(release.event_target()).try_despawn();
+    });
+    let report = Scenario::new("gone")
+        .setup(spawn_fields)
+        .steps([Step::type_into("x", Target::name("Line"))])
+        .run_in(&mut app);
+    assert_fill_fails(&report, "the text field is gone");
+}
+
+#[test]
+fn a_forced_type_does_not_ask_whether_the_field_is_editable() {
+    let (report, mut app) = run_on(
+        || (TextInput, TabIndex(0), TextReadWriteMode::ReadOnly),
+        [type_odd("34").forced()],
+    );
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(value_of(&mut app, "Odd"), "12");
+}
+
+#[test]
+fn typing_no_text_into_a_read_only_field_passes() {
+    let (report, _) = run_on(
+        || (TextInput, TabIndex(0), TextReadWriteMode::ReadOnly),
+        [type_odd("")],
+    );
+    assert!(report.passed(), "{:?}", report.failures());
+}
+
+#[test]
+fn typing_that_a_field_filter_drops_passes() {
+    let (report, mut app) = run_on(
+        || {
+            (
+                TextInput,
+                TabIndex(0),
+                EditableTextFilter::new(|c| c.is_ascii_digit()),
+            )
+        },
+        [type_odd("ab")],
+    );
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(value_of(&mut app, "Odd"), "12");
+}
+
+#[test]
+fn typing_into_a_widget_that_is_no_text_field_passes_without_focus() {
+    let (report, app) = run([Step::type_into("x", Target::name("Save"))]);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(app.world().resource::<Presses>().0, 1);
+}

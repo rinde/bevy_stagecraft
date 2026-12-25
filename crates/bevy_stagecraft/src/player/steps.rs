@@ -15,7 +15,7 @@ use bevy::{
 };
 
 use super::{
-    Aim, CheckKind, Filling, Op, Outcome, PictureFrame, Running, ScenarioReport, pressed::Pressed,
+    Aim, CheckKind, Op, Outcome, PictureFrame, Running, ScenarioReport, Typing, pressed::Pressed,
 };
 use crate::{
     check::{
@@ -448,24 +448,28 @@ impl Running {
                 into: Some(target),
             } => {
                 let to = self.reach_traced(world, index, target, Action::Press, forced)?;
+                // An app's own widget may read the keys itself, so only a text field is checked.
+                let typing = match text_field(world, target) {
+                    Ok(field) if !text.is_empty() => {
+                        Some(typing(world, index, field, target, forced)?)
+                    }
+                    _ => None,
+                };
                 self.click_ops(index, to, target, forced);
+                if let Some(typing) = typing {
+                    self.ops.push_back(Op::CheckTypable(typing));
+                }
                 self.type_frames(world, index, text);
             }
             Step::Fill { text, into } => {
                 let to = self.reach_traced(world, index, into, Action::Press, forced)?;
                 let field = text_field(world, into)?;
-                let filling = Filling {
-                    step: index,
-                    field,
-                    label: format!("{into:?}"),
-                    forced,
+                let filling = Typing {
+                    select_all: true,
+                    ..typing(world, index, field, into, forced)?
                 };
-                // A click may make a `Static` field editable, as on Feathers' number input.
-                if !forced && read_write_mode(world, field) == TextReadWriteMode::ReadOnly {
-                    return Err(NotActionable::Yet(not_editable(&filling.label)));
-                }
                 self.click_ops(index, to, into, forced);
-                self.ops.push_back(Op::SelectAll(filling.clone()));
+                self.ops.push_back(Op::CheckTypable(filling.clone()));
                 if text.is_empty() {
                     self.frame(index, backspace());
                 } else {
@@ -491,19 +495,21 @@ impl Running {
         );
     }
 
-    /// Takes no frame: the edit is applied together with the input of the next one.
-    pub(super) fn select_all(
+    /// Aborts unless the click left the field able to take what is typed. Selecting takes no
+    /// frame: the edit is applied together with the input of the next one.
+    pub(super) fn check_typable(
         &mut self,
         world: &mut World,
         report: &mut ScenarioReport,
-        filling: &Filling,
+        typing: &Typing,
     ) {
-        let Filling {
+        let Typing {
             step,
             field,
             label,
             forced,
-        } = filling;
+            select_all,
+        } = typing;
         if world.get::<EditableText>(*field).is_none() {
             self.abort(
                 report,
@@ -514,7 +520,7 @@ impl Running {
             self.abort(report, *step, message);
         } else if !forced && read_write_mode(world, *field) != TextReadWriteMode::Editable {
             self.abort(report, *step, not_editable(label));
-        } else if let Some(mut text) = world.get_mut::<EditableText>(*field) {
+        } else if *select_all && let Some(mut text) = world.get_mut::<EditableText>(*field) {
             text.queue_edit(TextEdit::SelectAll);
         }
     }
@@ -524,10 +530,10 @@ impl Running {
         &mut self,
         world: &World,
         report: &mut ScenarioReport,
-        filling: &Filling,
+        filling: &Typing,
         text: &str,
     ) {
-        let Filling {
+        let Typing {
             step, field, label, ..
         } = filling;
         let Some(editable) = world.get::<EditableText>(*field) else {
@@ -818,6 +824,27 @@ fn text_field(world: &World, target: &Target) -> Result<Entity, NotActionable> {
         .widget
         .filter(|widget| world.get::<EditableText>(*widget).is_some())
         .ok_or_else(|| NotActionable::Never(format!("{target:?} is not a text field")))
+}
+
+fn typing(
+    world: &World,
+    step: usize,
+    field: Entity,
+    target: &Target,
+    forced: bool,
+) -> Result<Typing, NotActionable> {
+    let label = format!("{target:?}");
+    // A click may make a `Static` field editable, as on Feathers' number input.
+    if !forced && read_write_mode(world, field) == TextReadWriteMode::ReadOnly {
+        return Err(NotActionable::Yet(not_editable(&label)));
+    }
+    Ok(Typing {
+        step,
+        field,
+        label,
+        forced,
+        select_all: false,
+    })
 }
 
 fn read_write_mode(world: &World, field: Entity) -> TextReadWriteMode {
