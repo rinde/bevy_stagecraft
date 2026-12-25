@@ -3,7 +3,7 @@
 use bevy::{
     ecs::{entity::Entity, hierarchy::ChildOf, world::World},
     math::Vec2,
-    ui::{ComputedNode, Node, OverflowAxis, ScrollPosition, UiGlobalTransform},
+    ui::{ComputedNode, Display, Node, OverflowAxis, ScrollPosition, UiGlobalTransform},
     ui_widgets::{ScrollArea, ScrollIntoView},
 };
 
@@ -72,7 +72,9 @@ impl Running {
         } = sight(world, target, self.detail, forced)?;
         let areas = areas_around(world, widget);
         if forced {
-            scroll(world, widget, &areas);
+            if displayed(world, widget) {
+                scroll(world, widget, &areas);
+            }
             return Ok(found);
         }
         let Some(reason) = out_of_view else {
@@ -95,6 +97,22 @@ impl Running {
         } else {
             format!("{reason}; the `ScrollArea`s around it cannot bring it into view")
         }))
+    }
+}
+
+fn displayed(world: &World, widget: Entity) -> bool {
+    let mut current = widget;
+    loop {
+        if world
+            .get::<Node>(current)
+            .is_some_and(|node| node.display == Display::None)
+        {
+            return false;
+        }
+        match world.get::<ChildOf>(current) {
+            Some(parent) => current = parent.parent(),
+            None => return true,
+        }
     }
 }
 
@@ -146,7 +164,7 @@ fn clamp_to_layout(world: &mut World, area: Entity) {
     else {
         return;
     };
-    // A node that is not displayed has no layout; clamping to it loses the position it keeps.
+    // An area not laid out yet is empty; clamping to it loses the position it keeps.
     if computed.is_empty() {
         return;
     }
