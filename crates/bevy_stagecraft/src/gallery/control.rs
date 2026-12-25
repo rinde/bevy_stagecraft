@@ -575,7 +575,8 @@ fn run_frames(world: &mut World, state: &mut GalleryState, entry: usize) {
     let halted = world
         .get_resource::<ScenarioPlayer>()
         .is_some_and(ScenarioPlayer::halted);
-    if frames > 0 {
+    // The clock gave the check-only advance no time, so there is none to take back.
+    if frames > 0 && !checking {
         // Instant steps before the target ran in a frame the player has not counted.
         state.clock_ahead = halted && !halts && counted(world) == before;
     }

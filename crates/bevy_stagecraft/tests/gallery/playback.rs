@@ -586,3 +586,23 @@ fn step_checking_a_hover_leaves_the_next_step_unstarted_and_the_frames_as_they_a
     assert!(played.passed(), "{:?}", played.failures());
     assert_eq!(played, straight.world().resource::<ScenarioReport>());
 }
+
+#[test]
+fn step_over_a_queued_check_runs_the_check_alone() {
+    let scenario = Scenario::new("hover")
+        .setup(spawn_pad)
+        .steps([Step::move_to(Target::name("Pad")), Step::wait(3)]);
+    let mut app = selected(scenario);
+    ask(&mut app, GalleryAction::TogglePlay);
+    for _ in 0..20 {
+        if frames(app.world()) == 0 {
+            ask(&mut app, GalleryAction::StepFrame);
+        }
+    }
+    assert_eq!(frames(app.world()), 1, "the move has played, unchecked");
+
+    step_once(&mut app);
+
+    let started = app.world().resource::<ScenarioPlayer>().steps_started();
+    assert_eq!((started, frames(app.world())), (1, 1));
+}
