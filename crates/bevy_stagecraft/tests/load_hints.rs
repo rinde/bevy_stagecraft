@@ -1,6 +1,8 @@
 //! Common mistakes in a script say what to write instead.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "tests may panic")]
 
+use std::collections::BTreeMap;
+
 use bevy::prelude::*;
 use bevy_stagecraft::{AppCheck, CheckResult, LoadError, Probe, ReflectAppCheck, Scenario, Target};
 
@@ -12,6 +14,7 @@ enum StationCheck {
     Maybe { target: Option<Target> },
     Every { targets: Vec<Target> },
     Aim(Target),
+    Legs { targets: BTreeMap<String, Target> },
     Spot { spot: Spot },
     Route(Route),
     Facing { side: Side },
@@ -214,7 +217,7 @@ fn a_mistake_in_an_apps_value_says_what_to_write() {
         (
             "Nmaed(\"a\")",
             "unknown variant `Nmaed`; did you mean `Named`? Expected one of `Named`, `At`, \
-             `Maybe`, `Every`, `Aim`, `Spot`, `Route`, `Facing`, `Branch`, `Idle`",
+             `Maybe`, `Every`, `Aim`, `Legs`, `Spot`, `Route`, `Facing`, `Branch`, `Idle`",
         ),
         (
             "At(platfrm: 1, target: Text(\"a\"))",
@@ -227,6 +230,7 @@ fn a_mistake_in_an_apps_value_says_what_to_write() {
         ("Maybe(target: Some(\"a\"))", target),
         ("Every(targets: [\"a\"])", target),
         ("Aim(\"a\")", target),
+        ("Legs(targets: {\"a\": \"b\"})", target),
         ("Spot(spot: (target: \"a\"))", target),
         ("Route(([(Left, Some(To((\"a\",))))]))", target),
         ("Branch((side: \"Left\", branches: []))", within),
