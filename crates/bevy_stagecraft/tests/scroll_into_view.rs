@@ -1012,6 +1012,34 @@ fn an_outer_area_counts_only_what_the_list_inside_shows_of_a_long_row() {
     }
 }
 
+#[test]
+fn an_outer_area_goes_by_where_the_middle_lands_after_the_list_inside_scrolls() {
+    let scenario = Scenario::new("long in a list in a page")
+        .setup(|world: &mut World| a_long_row_in_a_list_in_a_short_page(world, 150.0, 500.0))
+        .step(Step::scroll_into_view(Target::text("Row 0")).forced());
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    let (inner, outer) = (offset::<List>(&mut app), offset::<Page>(&mut app));
+    assert!((inner - 150.0).abs() < 0.5, "list {inner}");
+    assert!((outer - 200.0).abs() < 0.5, "{outer}");
+}
+
+#[test]
+fn an_outer_area_does_not_center_a_middle_that_the_list_inside_clips_away() {
+    let scenario = Scenario::new("clipped in a page")
+        .setup(|world: &mut World| {
+            a_long_row_in_a_list_in_a_short_page(world, 150.0, 500.0);
+            let list = the_list(world);
+            let mut node = world.get_mut::<Node>(list).expect("the list");
+            node.overflow.y = OverflowAxis::Clip;
+        })
+        .step(Step::scroll_into_view(Target::text("Row 0")).forced());
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    let offset = offset::<Page>(&mut app);
+    assert!((offset - 150.0).abs() < 0.5, "{offset}");
+}
+
 /// A bordered list with a pinned button that reaches into its bottom gutter, in a short page.
 fn a_pinned_button_reaching_into_a_gutter_in_a_short_page(world: &mut World) {
     root(world);

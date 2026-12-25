@@ -323,7 +323,7 @@ fn clear_of_edges(world: &World, widget: Entity, areas: &[Entity]) -> bool {
 
 // Bevy's `ScrollIntoView` takes the whole node as the view, so call this after it, also inside.
 /// Scrolls `area` as little as shows `start` to `end`. Where that is longer than the view, shows
-/// its start, or centers `middle` if the start leaves it out.
+/// its start, or centers `middle` if the start leaves it out and it lies between the two.
 fn reveal(world: &mut World, area: Entity, (start, end): (Vec2, Vec2), middle: Vec2, before: Vec2) {
     let Some((area_at, _)) = rect(world, area) else {
         return;
@@ -356,10 +356,12 @@ fn reveal(world: &mut World, area: Entity, (start, end): (Vec2, Vec2), middle: V
         } else if end - start > max - min {
             // As `clear_of_edges`: a middle on the far edge does not show.
             let shows = |at: f32| middle >= at + min && middle < at + max;
+            // Centering a middle that an inner area clips away can show nothing of the widget.
+            let cut = !(start..end).contains(&middle);
             let from_start = (start - min).clamp(0.0, range);
-            if start <= before + min && end >= before + max && shows(before) {
+            if start <= before + min && end >= before + max && (cut || shows(before)) {
                 before
-            } else if shows(from_start) {
+            } else if cut || shows(from_start) {
                 from_start
             } else {
                 (middle - f32::midpoint(min, max)).clamp(0.0, range)
