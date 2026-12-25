@@ -562,3 +562,18 @@ fn a_forced_scroll_keeps_the_position_of_a_list_that_is_not_displayed() {
     assert!(report.passed(), "{:?}", report.failures());
     assert!((offset::<List>(&mut app) - 600.0).abs() < 0.5);
 }
+
+#[test]
+fn a_forced_scroll_to_a_widget_that_is_not_displayed_scrolls_nothing_around_it() {
+    let scenario = Scenario::new("hidden in a page")
+        .setup(|world: &mut World| {
+            a_list_in_a_page(world);
+            set_offset::<Page>(world, 300.0);
+            let mut query = world.query_filtered::<&mut Node, With<List>>();
+            query.single_mut(world).expect("the list").display = Display::None;
+        })
+        .step(Step::scroll_into_view(Target::text("Row 3")).forced());
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert!((offset::<Page>(&mut app) - 300.0).abs() < 0.5);
+}
