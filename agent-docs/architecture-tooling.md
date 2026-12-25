@@ -99,8 +99,10 @@ the one before into a `Step::Group`. The checkpoint key is taken out of the
 primary window's keyboard messages before `InputSystems` while recording
 (`SessionSystems::Checkpoint`), so the app never sees it.
 
-The gallery's **Record** button drives the session; its ticking of suggested
-checks rewrites the file through `SavedSession::save_checks` and `save_expect`,
+The gallery's **Record** button drives the session. Where the script holds input,
+it starts the session (so that a refusal releases nothing), releases, and two
+updates later starts it over under the same name (`SessionRecorder::restart`). Its ticking
+of suggested checks rewrites the file through `SavedSession::save_checks` and `save_expect`,
 which leave a file alone that was edited since it was written. After a stop it
 opens the recorder's name prompt: the file is already written, so nothing is
 lost, and the name is a rewrite of it. While the prompt is open the gallery

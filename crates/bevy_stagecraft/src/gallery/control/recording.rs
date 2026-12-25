@@ -6,16 +6,19 @@ use bevy::ecs::world::World;
 
 use super::{
     RECORDING_NAME, Verdict,
-    playback::{cancel_mouse_presses, give_to_user, release_held, reset_app, set_drive},
+    playback::{
+        cancel_mouse_presses, drop_held_panics, give_to_user, release_held, reset_app, set_drive,
+        stop_player,
+    },
 };
 use crate::{
     gallery::{
         pick::spelled,
-        run::{Drive, Run},
-        state::{GalleryState, GalleryTab, Suggestions},
+        run::{Drive, PendingRecording, RELEASE_UPDATES, RecordFrom, Run},
+        state::{GalleryState, GalleryTab, Recording, Suggestions},
     },
     input::SyntheticInput,
-    player::{ScenarioPlayer, ScenarioReport},
+    player::ScenarioReport,
     session::{
         self, DEFAULT_CHECKPOINT_KEY, SavedSession, SessionConfig, SessionError, SessionRecorder,
     },
@@ -33,46 +36,97 @@ pub(super) fn record(world: &mut World, state: &mut GalleryState) -> Verdict {
     }
     give_to_user(world, state);
     // After `start`: a refused recording leaves the script holding what it holds.
-    if state.selected().is_some() {
-        let_go(world);
+    if state.selected().is_some() && let_go(world) {
+        wait_for_release(state, RELEASE_UPDATES, RecordFrom::CurrentState);
+    } else {
+        say_recording(world, state);
     }
+    Verdict::Accepted
+}
+
+fn say_recording(world: &World, state: &mut GalleryState) {
     let key = world
         .get_resource::<SessionConfig>()
         .map_or(DEFAULT_CHECKPOINT_KEY, |config| config.hooks.checkpoint());
     state.status =
         format!("Recording: use the app ({key:?} takes a checkpoint), then press Stop recording");
-    Verdict::Accepted
 }
 
-/// The release is played after the recording has captured the world, so it must not click.
-fn let_go(world: &mut World) {
+/// Returns whether the app has a release to act on.
+fn let_go(world: &mut World) -> bool {
     cancel_mouse_presses(world);
-    release_held(world);
+    release_held(world)
+}
+
+fn wait_for_release(state: &mut GalleryState, left: u8, from: RecordFrom) {
+    state.pending_recording = Some(PendingRecording { left, from });
+    "Releasing what the script holds before the recording starts".clone_into(&mut state.status);
+}
+
+/// Returns whether a recording was waiting, in which case this update is its own.
+pub(super) fn start_pending(world: &mut World, state: &mut GalleryState) -> bool {
+    let Some(PendingRecording { left, from }) = state.pending_recording.take() else {
+        return false;
+    };
+    if left > 0 {
+        state.pending_recording = Some(PendingRecording {
+            left: left - 1,
+            from,
+        });
+        return true;
+    }
+    match from {
+        RecordFrom::EmptyWorld => record_emptied(world, state),
+        RecordFrom::CurrentState => {
+            // The app's own code may have stopped the session meanwhile.
+            if world
+                .get_resource::<SessionRecorder>()
+                .is_some_and(SessionRecorder::is_recording)
+            {
+                match SessionRecorder::restart(world) {
+                    Ok(()) => say_recording(world, state),
+                    Err(error) => state.status = format!("Cannot record: {error}"),
+                }
+            }
+        }
+    }
+    true
 }
 
 fn clear(world: &mut World, state: &mut GalleryState) -> Result<(), String> {
-    let_go(world);
-    if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
-        player.stop();
-        drop(player.take_trace());
-    }
+    drop_held_panics(world);
     let reset = reset_app(world);
     if let Some(mut input) = world.get_resource_mut::<SyntheticInput>() {
         input.forget_cursor();
     }
     world.insert_resource(ScenarioReport::default());
-    state.run = Run::None;
     state.setup = Ok(());
     reset
 }
 
-/// Accepted even where the reset or the recording fails: the old run is dropped by then.
-pub(super) fn new_empty(world: &mut World, state: &mut GalleryState) -> Verdict {
+fn record_emptied(world: &mut World, state: &mut GalleryState) {
     match clear(world, state) {
         Ok(()) => {
-            record(world, state);
+            // This update's requests, which note whether a recording is on, are behind.
+            if record(world, state) == Verdict::Accepted {
+                state.recording = Recording::On;
+            }
         }
         Err(error) => state.status = format!("Reset failed: {error}"),
+    }
+}
+
+/// Accepted even where the reset or the recording fails: the old run is dropped by then.
+pub(super) fn new_empty(world: &mut World, state: &mut GalleryState) -> Verdict {
+    let releasing = state
+        .run
+        .releasing()
+        .or_else(|| let_go(world).then_some(RELEASE_UPDATES));
+    stop_player(world);
+    state.run = Run::None;
+    match releasing {
+        Some(left) => wait_for_release(state, left, RecordFrom::EmptyWorld),
+        None => record_emptied(world, state),
     }
     Verdict::Accepted
 }

@@ -6,7 +6,7 @@ use bevy::{
         ButtonInput, ButtonState,
         keyboard::{Key, KeyCode, KeyboardInput, NativeKey},
         mouse::MouseButton,
-        touch::Touches,
+        touch::{TouchInput, TouchPhase, Touches},
     },
     prelude::*,
     ui::{Pressed, ScrollPosition},
@@ -956,6 +956,7 @@ fn only_a_recording_that_starts_releases_what_the_script_holds() {
     app.world_mut().remove_resource::<CaptureFails>();
     ask(&mut app, GalleryAction::Record);
     app.update();
+    app.update();
     assert!(app.world().resource::<GalleryState>().is_recording());
     assert_eq!(holding(&app), [false; 3]);
 
@@ -1003,6 +1004,7 @@ fn a_recording_started_while_the_script_holds_a_widget_replays() {
         ask(&mut app, GalleryAction::Record);
         app.update();
         app.update();
+        assert!(status(&app).contains("Recording:"), "{}", status(&app));
         assert_eq!(count(app.world()), 0, "{name}: nothing was clicked");
         ask(&mut app, GalleryAction::StopRecording);
 
@@ -1583,4 +1585,131 @@ fn a_name_for_a_file_edited_meanwhile_is_shown_to_paste_instead() {
     let line = status(&app);
     assert!(line.starts_with("Name not saved: "), "{line}");
     assert!(line.ends_with("Paste into `name`: \"late\""), "{line}");
+}
+
+/// Counts each way the app can learn of a release.
+fn count_releases(
+    keys: Res<ButtonInput<KeyCode>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    mut touches: MessageReader<TouchInput>,
+    mut count: ResMut<Count>,
+) {
+    let fingers = touches
+        .read()
+        .filter(|touch| matches!(touch.phase, TouchPhase::Canceled))
+        .count();
+    let released = usize::from(keys.just_released(KeyCode::KeyA))
+        + usize::from(buttons.just_released(MouseButton::Left))
+        + fingers;
+    if released > 0 {
+        count.0 += u32::try_from(released).expect("a few");
+    }
+}
+
+fn holding_app(name: &str, holds: Vec<Step>) -> (App, std::path::PathBuf) {
+    let mut steps = vec![Step::move_to(Target::text("Add"))];
+    steps.extend(holds);
+    steps.push(Step::wait(100));
+    let held = Scenario::new("held")
+        .setup(spawn_app)
+        .window_size(640, 480)
+        .steps(steps);
+    let dir = dir(name);
+    let mut app = app_with(
+        GalleryPlugin::new(Gallery::new().group("Held", [held]))
+            .with_reset(reset_app)
+            .with_export_dir(&dir),
+    );
+    app.add_systems(Update, count_releases)
+        .add_observer(|_: On<PointerCancel>, mut count: ResMut<Count>| count.0 += 1);
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 8);
+    (app, dir)
+}
+
+const fn key_a_down() -> Step {
+    Step::Key {
+        key: KeyCode::KeyA,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn a_recording_starts_after_the_app_has_acted_on_the_release() {
+    for (name, holds) in [
+        ("key", key_a_down()),
+        ("button", Step::press()),
+        ("finger", Step::touch_down(Target::text("Add"))),
+    ] {
+        let (mut app, dir) = holding_app(&format!("gallery-record-release-{name}"), vec![holds]);
+        assert_eq!(count(app.world()), 0, "{name}");
+
+        ask(&mut app, GalleryAction::Record);
+        app.update();
+        app.update();
+        let released = count(app.world());
+        assert!(released > 0, "{name}: the app acted on the release");
+        app.update();
+        ask(&mut app, GalleryAction::StopRecording);
+        assert_eq!(count(app.world()), released, "{name}");
+
+        let text = std::fs::read_to_string(dir.join("recording.ron")).expect("written");
+        assert!(
+            text.contains(&format!("count:{released},")),
+            "{name}: {text}"
+        );
+        let replay = Scenario::from_ron(&text).expect("it loads again");
+        let report = replay.run_in(&mut replay.headless_app());
+        assert!(report.passed(), "{name}: {report:?}\n{text}");
+    }
+}
+
+#[test]
+fn a_recording_that_waits_for_a_release_cannot_be_stopped_yet() {
+    let (mut app, _) = holding_app("gallery-record-release-stop", vec![key_a_down()]);
+    ask(&mut app, GalleryAction::Record);
+    ask(&mut app, GalleryAction::StopRecording);
+    assert_eq!(status(&app), "Wait for the recording to start");
+    app.update();
+    assert!(app.world().resource::<GalleryState>().is_recording());
+    assert!(status(&app).contains("Recording:"), "{}", status(&app));
+}
+
+#[test]
+fn a_release_that_leaves_the_app_without_a_setup_ends_the_recording() {
+    let (mut app, _) = holding_app("gallery-record-release-fails", vec![key_a_down()]);
+    app.add_systems(
+        Update,
+        |keys: Res<ButtonInput<KeyCode>>, mut commands: Commands| {
+            if keys.just_released(KeyCode::KeyA) {
+                commands.insert_resource(CaptureFails);
+            }
+        },
+    );
+    ask(&mut app, GalleryAction::Record);
+    app.update();
+    app.update();
+    assert!(!app.world().resource::<SessionRecorder>().is_recording());
+    assert!(status(&app).contains("Cannot record"), "{}", status(&app));
+}
+
+#[test]
+fn an_empty_world_is_reset_after_the_app_has_acted_on_the_release() {
+    let (mut app, _) = holding_app("gallery-new-release", vec![key_a_down()]);
+    let resets = app.world().resource::<Resets>().0;
+
+    ask(&mut app, GalleryAction::NewEmpty);
+    app.update();
+    assert_eq!(app.world().resource::<Resets>().0, resets);
+    assert_eq!(count(app.world()), 1, "released in the scenario's world");
+    app.update();
+    assert_eq!(app.world().resource::<Resets>().0, resets + 1);
+    assert!(app.world().resource::<GalleryState>().is_recording());
+    app.update();
+    app.update();
+    assert_eq!(
+        count(app.world()),
+        0,
+        "nothing was released after the reset"
+    );
 }

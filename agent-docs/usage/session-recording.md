@@ -41,6 +41,15 @@ In the gallery, a mouse button that a script holds when **Record** or **New:
 empty world** is pressed is canceled, not just released: each widget it pressed
 gets `Pointer<Cancel>`, and nothing is clicked, dragged to an end or dropped.
 
+The app can still act on that cancel, and on the release of any held key, button
+or finger. So the recording starts two updates later, from the state those leave
+behind, and **New: empty world** resets the app only then. Until the recording
+has started, **Stop recording** and the controls that are off while recording
+are refused. A **Record** that cannot capture the setup is refused at once and
+releases nothing; should the capture fail only after the release, nothing is
+recorded and the status line says why. `AppSetup::capture` therefore runs twice
+where something was held, and the files of the first run are removed.
+
 An `AppExit` during a recording (closing the window writes one) stops it, saves
 it as a stop does and logs the path, or the error if it cannot be written; the
 app then exits, so nothing can retry an unwritten one. An exit that writes no
