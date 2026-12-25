@@ -98,7 +98,8 @@ Frames outside a run use `player::catch_panics`, which wraps a closure. The
 gallery's are ordinary app updates, so it has the player hold the handler from
 `select` (`ScenarioPlayer::hold_panics`), the updates that release held input
 (`RunPhase::Releasing`) included, until it starts the script
-(`release_panics`). **New from empty** holds it over its release too and logs
+(`release_panics`). **Take over** before that stops the script from starting, so
+`drive` logs what is held meanwhile (`log_held_panics`). **New from empty** holds it over its release too and logs
 what it caught before the reset. Its app also updates between runs, so from the first
 `hold_panics` on the handler stays: between runs it calls the app's handler
 with every error, on any thread, and a panic out of that is only logged.

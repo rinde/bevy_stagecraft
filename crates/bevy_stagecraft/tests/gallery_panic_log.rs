@@ -188,3 +188,82 @@ fn a_panic_while_a_selection_settles_is_logged_when_another_is_selected() {
 
     assert!(text.contains("the same every frame"), "{text}");
 }
+
+fn taken_over_while_settling(app: &mut App) {
+    app.finish();
+    app.cleanup();
+    app.update();
+    app.world_mut()
+        .resource_mut::<GalleryState>()
+        .request(GalleryAction::Select(0));
+    app.update();
+    app.world_mut()
+        .resource_mut::<GalleryState>()
+        .request(GalleryAction::TakeOver);
+    for _ in 0..50 {
+        app.update();
+    }
+}
+
+fn armed_gallery() -> App {
+    let armed = Scenario::new("armed")
+        .setup(|world| world.insert_resource(Armed))
+        .steps([Step::wait(1000)]);
+    let mut app = App::new();
+    app.add_plugins((
+        HeadlessPlugins::default(),
+        GalleryPlugin::new(Gallery::new().group("All", [armed])),
+    ))
+    .insert_resource(PacedUpdate(FRAME_STEP));
+    app
+}
+
+#[test]
+fn a_panic_held_by_a_taken_over_selection_is_logged_once_and_still_fails_the_setup() {
+    let text = logged_during(|| {
+        let mut app = armed_gallery();
+        app.add_systems(Update, explode_the_same_way);
+        taken_over_while_settling(&mut app);
+        assert_eq!(app.world().resource::<ScenarioReport>().setup_failure, None);
+
+        app.world_mut()
+            .resource_mut::<GalleryState>()
+            .request(GalleryAction::Resume);
+        for _ in 0..8 {
+            app.update();
+        }
+        let failure = app
+            .world()
+            .resource::<ScenarioReport>()
+            .setup_failure
+            .clone();
+        assert!(
+            failure
+                .as_deref()
+                .is_some_and(|f| f.contains("the same every frame")),
+            "{failure:?}"
+        );
+    });
+
+    let logged = text
+        .lines()
+        .filter(|line| line.contains("held until the script starts"))
+        .filter(|line| line.contains("the same every frame"))
+        .count();
+    assert_eq!(logged, 1, "{text}");
+}
+
+#[test]
+fn a_taken_over_selection_holds_and_logs_only_a_limited_number_of_panics() {
+    let text = logged_during(|| {
+        let mut app = armed_gallery();
+        app.add_systems(Update, explode_differently);
+        taken_over_while_settling(&mut app);
+    });
+
+    let logged = text
+        .lines()
+        .filter(|line| line.contains("held until the script starts"))
+        .count();
+    assert_eq!(logged, 32, "{text}");
+}

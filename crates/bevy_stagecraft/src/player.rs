@@ -198,6 +198,9 @@ pub struct ScenarioPlayer {
     catching: Option<catch::Catching>,
     /// The panics so far of frames that run before a `start` still to come.
     held: Option<Vec<String>>,
+    /// How many of `held` are logged already.
+    #[cfg(feature = "gallery")]
+    held_logged: usize,
     /// Set by the gallery, whose app keeps updating between runs: a panic then would end it.
     keeps_catching: bool,
     /// The panics logged since the last run; `None` during one.
@@ -299,6 +302,7 @@ impl ScenarioPlayer {
         } else {
             log_panics(self.between_runs.get_or_insert_default(), caught);
             self.held = Some(Vec::new());
+            self.held_logged = 0;
         }
         self.restore_handler(world);
         self.keeps_catching = true;
@@ -308,6 +312,16 @@ impl ScenarioPlayer {
     #[cfg(feature = "gallery")]
     pub(crate) const fn holds_panics(&self) -> bool {
         self.held.is_some()
+    }
+
+    /// Logs what is held and not logged yet, and goes on holding it for the start.
+    #[cfg(feature = "gallery")]
+    pub(crate) fn log_held_panics(&mut self) {
+        let held = self.held.as_deref().unwrap_or_default();
+        for panic in held.iter().skip(self.held_logged) {
+            error!("held until the script starts: {panic}");
+        }
+        self.held_logged = held.len();
     }
 
     /// Returns what was held. Call [`sync_error_handler`] after the start that follows.
@@ -660,6 +674,8 @@ fn fail_caught_errors(world: &mut World) {
     }
     if let Some(held) = player.held.as_mut() {
         keep_new(held, caught);
+        // A gallery taken over can hold for long, and a message may differ every frame.
+        held.truncate(LOGGED_PANICS_LIMIT);
     } else if let Some(logged) = player.between_runs.as_mut() {
         log_panics(logged, caught);
     } else if let Phase::Pending { setup, .. } = &mut player.phase {
