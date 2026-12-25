@@ -307,6 +307,45 @@ fn typing_a_capital_leaves_a_held_shift_down() {
 }
 
 #[derive(Resource, Default)]
+struct ShiftAtLetters(Vec<bool>);
+
+#[test]
+fn a_type_step_presses_a_shift_bevy_released_while_it_ran() {
+    let mut app = headless_app();
+    app.init_resource::<ShiftAtLetters>().add_systems(
+        Update,
+        |keys: Res<ButtonInput<KeyCode>>,
+         mut seen: ResMut<ShiftAtLetters>,
+         mut lost: MessageWriter<KeyboardFocusLost>| {
+            let letters = [KeyCode::KeyA, KeyCode::KeyB, KeyCode::KeyC, KeyCode::KeyD];
+            if keys.any_just_pressed(letters) {
+                let shift = KeyCode::ShiftLeft;
+                // A Shift that `Type` presses is up again within the same frame.
+                seen.0.push(keys.pressed(shift) || keys.just_pressed(shift));
+            }
+            if keys.just_pressed(KeyCode::KeyB) {
+                lost.write(KeyboardFocusLost);
+            }
+        },
+    );
+    let report = Scenario::new("released shift")
+        .setup(spawn_fields)
+        .steps([
+            down(KeyCode::ShiftLeft, Modifiers::NONE),
+            Step::type_into("ABCD", Target::name("First")),
+            Step::wait(2),
+        ])
+        .run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    // `C` arrives in the frame that releases every key.
+    assert_eq!(
+        app.world().resource::<ShiftAtLetters>().0,
+        [true, true, false, true]
+    );
+    assert_eq!(value_of(&mut app, "First"), "ABCD");
+}
+
+#[derive(Resource, Default)]
 struct ModifiersAtEnter(Vec<Vec<KeyCode>>);
 
 /// The modifiers down at each press of Enter.

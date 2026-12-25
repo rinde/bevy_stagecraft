@@ -211,6 +211,21 @@ impl Running {
         }
     }
 
+    pub(super) fn play_character(
+        &mut self,
+        world: &mut World,
+        report: &mut ScenarioReport,
+        pressed: &mut Pressed,
+        step: usize,
+        character: char,
+    ) {
+        let shift_held = world
+            .get_resource::<SyntheticInput>()
+            .is_some_and(SyntheticInput::holds_shift_left);
+        let events = character_events(character, shift_held);
+        self.apply(world, report, pressed, step, events);
+    }
+
     pub(super) fn expand(&mut self, world: &mut World, report: &mut ScenarioReport, index: usize) {
         let Some(step) = self.plan.get(index).cloned() else {
             return;
@@ -269,7 +284,7 @@ impl Running {
                     .collect();
                 self.frame(index, events);
             }
-            Step::Type { text, into: None } => self.type_frames(world, index, &text),
+            Step::Type { text, into: None } => self.type_frames(index, &text),
             Step::Wait(frames) => {
                 for _ in 0..frames {
                     self.frame(index, Vec::new());
@@ -462,7 +477,7 @@ impl Running {
                 if let Some(typing) = typing {
                     self.ops.push_back(Op::CheckTypable(typing));
                 }
-                self.type_frames(world, index, text);
+                self.type_frames(index, text);
             }
             Step::Fill { text, into } => {
                 let to = self.reach_traced(world, index, into, Action::Press, forced)?;
@@ -476,7 +491,7 @@ impl Running {
                 if text.is_empty() {
                     self.frame(index, backspace());
                 } else {
-                    self.type_frames(world, index, text);
+                    self.type_frames(index, text);
                 }
                 self.ops.push_back(Op::CheckFilled(filling, text.clone()));
             }
@@ -645,13 +660,9 @@ impl Running {
         }
     }
 
-    fn type_frames(&mut self, world: &World, step: usize, text: &str) {
-        let shift_held = world
-            .get_resource::<SyntheticInput>()
-            .is_some_and(SyntheticInput::holds_shift_left);
-        for character in text.chars() {
-            self.frame(step, character_events(character, shift_held));
-        }
+    fn type_frames(&mut self, step: usize, text: &str) {
+        self.ops
+            .extend(text.chars().map(|character| Op::Character(step, character)));
     }
 
     fn aim_at(&mut self, to: ResolvedTarget, target: &Target, forced: bool) {
