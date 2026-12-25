@@ -29,7 +29,7 @@ use bevy::{
     math::Vec2,
     reflect::{
         CreateTypeData, GetTypeRegistration, PartialReflect, Reflect, ReflectDeserialize,
-        ReflectFromReflect, ReflectMut, ReflectSerialize, TypeData, TypeInfo, TypePath,
+        ReflectFromReflect, ReflectMut, ReflectRef, ReflectSerialize, TypeData, TypeInfo, TypePath,
         TypeRegistration, TypeRegistry,
         enums::VariantInfo,
         serde::{TypedReflectDeserializer, TypedReflectSerializer},
@@ -440,10 +440,74 @@ fn type_targets_within(
                 }
             }
         }
-        // Map keys cannot change, and an app has no reason to key by target.
-        _ => {}
+        ReflectMut::Map(entries) => {
+            let mut wrong = Vec::new();
+            entries.retain(&mut |key, value| {
+                wrong.extend(check_targets(key, types).err());
+                wrong.extend(type_targets_within(value, types).err());
+                true
+            });
+            first_by_message(wrong)?;
+        }
+        ReflectMut::Set(items) => first_by_message(
+            items
+                .iter()
+                .filter_map(|item| check_targets(item, types).err()),
+        )?,
+        ReflectMut::Opaque(_) => {}
     }
     Ok(())
+}
+
+/// For map keys and set items, which cannot change in place. Copy only a `Target`: Bevy panics
+/// on a `to_dynamic` copy of a set or map that holds one.
+fn check_targets(value: &dyn PartialReflect, types: &TypeRegistry) -> Result<(), Problem> {
+    if let Some(target) = value.try_downcast_ref::<Target>() {
+        return target.clone().type_against(types);
+    }
+    let parts: Vec<&dyn PartialReflect> = match value.reflect_ref() {
+        ReflectRef::Struct(fields) => (0..fields.field_len())
+            .filter_map(|index| fields.field_at(index))
+            .collect(),
+        ReflectRef::TupleStruct(fields) => (0..fields.field_len())
+            .filter_map(|index| fields.field(index))
+            .collect(),
+        ReflectRef::Tuple(fields) => (0..fields.field_len())
+            .filter_map(|index| fields.field(index))
+            .collect(),
+        ReflectRef::Enum(variant) => (0..variant.field_len())
+            .filter_map(|index| variant.field_at(index))
+            .collect(),
+        ReflectRef::List(items) => items.iter().collect(),
+        ReflectRef::Array(items) => items.iter().collect(),
+        ReflectRef::Map(entries) => {
+            return first_by_message(
+                entries
+                    .iter()
+                    .flat_map(<[_; 2]>::from)
+                    .filter_map(|part| check_targets(part, types).err()),
+            );
+        }
+        ReflectRef::Set(items) => {
+            return first_by_message(
+                items
+                    .iter()
+                    .filter_map(|item| check_targets(item, types).err()),
+            );
+        }
+        ReflectRef::Opaque(_) => Vec::new(),
+    };
+    parts
+        .into_iter()
+        .try_for_each(|part| check_targets(part, types))
+}
+
+/// Never hash order.
+fn first_by_message(problems: impl IntoIterator<Item = Problem>) -> Result<(), Problem> {
+    problems
+        .into_iter()
+        .min_by_key(Problem::message)
+        .map_or(Ok(()), Err)
 }
 
 /// `at_name`: the mistake is where the name of the whole value goes.
@@ -526,7 +590,7 @@ fn holds_target(info: Option<&TypeInfo>, seen: &mut Vec<TypeId>) -> bool {
         TypeInfo::Enum(variants) => variants
             .iter()
             .any(|variant| variant_holds_target(variant, seen)),
-        // A `Target` cannot be a set's item: it is not `Hash`.
+        // `SetInfo` has no item `TypeInfo`: a `Target` inside a set item goes unseen.
         TypeInfo::Set(_) | TypeInfo::Opaque(_) => false,
     }
 }
