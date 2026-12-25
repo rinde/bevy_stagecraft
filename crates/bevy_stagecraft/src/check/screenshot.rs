@@ -1915,6 +1915,7 @@ mod flow {
             ("pixels-first", vec![home(), bar()]),
             ("within", vec![bar(), Check::within(WAIT, home())]),
             ("any", vec![bar(), Check::any([home()])]),
+            ("same-wording", vec![home(), home()]),
         ];
         for (test, checks) in cases {
             let dir = directory(&format!("unnamed-{test}"));
