@@ -140,7 +140,7 @@ fn listing_names_the_files_without_playing_them() {
 fn an_exact_name_plays_only_that_file() {
     let dir = directory("exact", &[("passing", PASSING), ("passing_too", FAILING)]);
     let result = run(&dir, &["--exact", "passing"]);
-    assert_run(&result, 0, &["running 1 tests", "test passing ... ok"]);
+    assert_run(&result, 0, &["running 1 test\n", "test passing ... ok"]);
     assert!(!result.out.contains("passing_too"), "{}", result.out);
 }
 
@@ -150,7 +150,7 @@ fn a_file_in_a_subfolder_is_played_under_its_path() {
         &run(&dir, &[]),
         1,
         &[
-            "running 1 tests",
+            "running 1 test\n",
             "test shop/cart/buy ... FAILED",
             "---- shop/cart/buy (",
         ],
@@ -163,7 +163,7 @@ fn a_name_filter_matches_the_path_of_a_file_in_a_subfolder() {
         &[("shop/buy", PASSING), ("bank/buy", FAILING)],
     );
     let result = run(&dir, &["shop/"]);
-    assert_run(&result, 0, &["running 1 tests", "test shop/buy ... ok"]);
+    assert_run(&result, 0, &["running 1 test\n", "test shop/buy ... ok"]);
 }
 
 fn an_exact_path_plays_only_that_file_in_a_subfolder() {
@@ -176,5 +176,5 @@ fn an_exact_path_plays_only_that_file_in_a_subfolder() {
         ],
     );
     let result = run(&dir, &["--exact", "shop/buy"]);
-    assert_run(&result, 0, &["running 1 tests", "test shop/buy ... ok"]);
+    assert_run(&result, 0, &["running 1 test\n", "test shop/buy ... ok"]);
 }

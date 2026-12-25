@@ -5,7 +5,7 @@ use std::{fs, path::Path};
 use crate::{
     annotation::Disabled,
     capture::{CaptureError, FilmstripCell, Frame, GifStream, Mark, filmstrip},
-    check::{ScreenshotRecord, ScreenshotResult, suggest::SnapshotChange},
+    check::{ScreenshotRecord, ScreenshotResult, counted, suggest::SnapshotChange},
     player::{CheckKind, Outcome, ScenarioReport, ScenarioStatus, StepRecord},
     recording::{
         Capture, PictureFiles, RecordError, RecordingOutcome, ScenarioRecording, create_dir,
@@ -467,7 +467,8 @@ fn card(out: &mut String, scenario: &ScenarioRecording) {
     let _ = write!(
         out,
         "<p><a href=\"{slug}/{FILMSTRIP_FILE}\">filmstrip</a>{trace_link} \u{b7} \
-         <a href=\"{slug}/\">{pictures} pictures</a></p></article>"
+         <a href=\"{slug}/\">{}</a></p></article>",
+        counted(*pictures, "picture")
     );
 }
 
@@ -790,8 +791,8 @@ pub fn index_html(scenarios: &[ScenarioRecording]) -> String {
     }
     let _ = write!(
         out,
-        "<p>{} scenarios, {failed} failed{counts}.</p>",
-        scenarios.len(),
+        "<p>{}, {failed} failed{counts}.</p>",
+        counted(scenarios.len(), "scenario"),
     );
     for (group, members) in groups {
         let _ = write!(
@@ -1041,6 +1042,17 @@ mod tests {
             html.find("good") < html.find("later"),
             "disabled scenarios come last: {html}"
         );
+    }
+
+    #[test]
+    fn the_index_words_a_count_of_one_in_the_singular() {
+        let mut only = recording("only", "A", true);
+        if let RecordingOutcome::Played { pictures, .. } = &mut only.outcome {
+            *pictures = 1;
+        }
+        let html = index_html(&[only]);
+        assert!(html.contains("<p>1 scenario, 0 failed.</p>"), "{html}");
+        assert!(html.contains(">1 picture</a>"), "{html}");
     }
 
     #[test]

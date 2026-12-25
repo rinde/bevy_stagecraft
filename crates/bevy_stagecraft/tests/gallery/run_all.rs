@@ -60,6 +60,13 @@ fn running_everything_plays_every_scenario_once_and_exits_with_success() {
 }
 
 #[test]
+fn a_run_of_one_scenario_words_it_in_the_singular() {
+    let (app, _) = run_all([adds(1)]);
+    let summary = app.world().resource::<GalleryRunReport>().summary();
+    assert!(summary.starts_with("1 of 1 scenario passed"), "{summary}");
+}
+
+#[test]
 fn running_everything_goes_on_after_a_failure_and_reports_every_one() {
     let (app, exit) = run_all([never_satisfied(), adds(2), never_satisfied()]);
     assert_eq!(exit, AppExit::error());
