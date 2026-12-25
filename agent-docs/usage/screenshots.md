@@ -60,7 +60,8 @@ than the share `pixels` (default 0, so none) of the pixels differ.
 - Once a check of a name has failed on a mismatch, a later check of that name
   in the same run passes or fails as usual, but the report and the pictures
   stay those of the mismatch, and the message of a later mismatch names no
-  picture file.
+  picture file. Two mismatches in one check that read exactly the same, as in
+  `Any` of one screenshot twice, both keep the names of the first's files.
 - `RIN_UPDATE_SNAPSHOTS=1` (or inserting `ScreenshotSettings { update: true }`)
   rewrites every baseline with the picture taken, and the check passes. The
   report has `Updated` for a rewritten baseline, `Created` for one that was not
