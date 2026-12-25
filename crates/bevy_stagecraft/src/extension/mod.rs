@@ -15,7 +15,12 @@ mod target;
 mod view;
 
 use alloc::{borrow::Cow, boxed::Box, format, string::String, sync::Arc};
-use core::{any::Any, fmt, ops::Deref, panic::AssertUnwindSafe};
+use core::{
+    any::{Any, TypeId},
+    fmt,
+    ops::Deref,
+    panic::AssertUnwindSafe,
+};
 
 use std::path::Path;
 
@@ -455,7 +460,7 @@ fn explain_app(
         .find(|variant| variant.fields.is_empty())
         .or_else(|| variants.first());
     let examples = Examples {
-        before_name: if !at_name && takes_target(&variants, written) {
+        before_name: if !at_name && takes_target(registration.type_info(), written) {
             TARGET_FORM
         } else {
             ""
@@ -467,17 +472,63 @@ fn explain_app(
     explain_message(message, &examples)
 }
 
-/// Whether the variant `written` starts with has a field holding a `Target`.
-fn takes_target(variants: &[AppVariant], written: &str) -> bool {
-    let name = written
+/// Whether the variant `written` starts with holds a `Target` at any depth.
+fn takes_target(info: &TypeInfo, written: &str) -> bool {
+    let TypeInfo::Enum(info) = info else {
+        return false;
+    };
+    written
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .next();
-    variants
-        .iter()
-        .filter(|variant| name == Some(variant.name.as_str()))
-        .flat_map(|variant| &variant.fields)
-        // By substring, so `Option<Target>` and `Vec<Target>` count.
-        .any(|field| field.type_path.contains(Target::type_path()))
+        .next()
+        .and_then(|name| info.variant(name))
+        .is_some_and(|variant| variant_holds_target(variant, &mut Vec::new()))
+}
+
+fn variant_holds_target(variant: &VariantInfo, seen: &mut Vec<TypeId>) -> bool {
+    match variant {
+        VariantInfo::Struct(fields) => fields
+            .iter()
+            .any(|field| holds_target(field.type_info(), seen)),
+        VariantInfo::Tuple(fields) => fields
+            .iter()
+            .any(|field| holds_target(field.type_info(), seen)),
+        VariantInfo::Unit(_) => false,
+    }
+}
+
+fn holds_target(info: Option<&TypeInfo>, seen: &mut Vec<TypeId>) -> bool {
+    let Some(info) = info else {
+        return false;
+    };
+    if info.is::<Target>() {
+        return true;
+    }
+    // A type may hold itself, as a tree of its own `Vec` does.
+    if seen.contains(&info.type_id()) {
+        return false;
+    }
+    seen.push(info.type_id());
+    match info {
+        TypeInfo::Struct(fields) => fields
+            .iter()
+            .any(|field| holds_target(field.type_info(), seen)),
+        TypeInfo::TupleStruct(fields) => fields
+            .iter()
+            .any(|field| holds_target(field.type_info(), seen)),
+        TypeInfo::Tuple(fields) => fields
+            .iter()
+            .any(|field| holds_target(field.type_info(), seen)),
+        TypeInfo::List(list) => holds_target(list.item_info(), seen),
+        TypeInfo::Array(array) => holds_target(array.item_info(), seen),
+        TypeInfo::Map(map) => {
+            holds_target(map.key_info(), seen) || holds_target(map.value_info(), seen)
+        }
+        TypeInfo::Enum(variants) => variants
+            .iter()
+            .any(|variant| variant_holds_target(variant, seen)),
+        // A `Target` cannot be a set's item: it is not `Hash`.
+        TypeInfo::Set(_) | TypeInfo::Opaque(_) => false,
+    }
 }
 
 /// Drops the ``(stack: `..`)`` Bevy's reflection adds in debug builds.

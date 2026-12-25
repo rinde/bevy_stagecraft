@@ -9,13 +9,38 @@ use bevy_stagecraft::{AppCheck, CheckResult, LoadError, Probe, ReflectAppCheck, 
 enum StationCheck {
     Named(String),
     At { platform: u32, target: Target },
+    Maybe { target: Option<Target> },
+    Every { targets: Vec<Target> },
+    Aim(Target),
+    Spot { spot: Spot },
+    Route(Route),
     Facing { side: Side },
+    Branch(Branch),
     Idle,
 }
 
 #[derive(Reflect, Debug, Clone)]
 enum Side {
     Left,
+}
+
+#[derive(Reflect, Debug, Clone)]
+struct Spot {
+    target: Target,
+}
+
+#[derive(Reflect, Debug, Clone)]
+struct Route(Vec<(Side, Option<Leg>)>);
+
+#[derive(Reflect, Debug, Clone)]
+enum Leg {
+    To([Target; 1]),
+}
+
+#[derive(Reflect, Debug, Clone)]
+struct Branch {
+    side: Side,
+    branches: Vec<Self>,
 }
 
 impl AppCheck for StationCheck {
@@ -189,7 +214,7 @@ fn a_mistake_in_an_apps_value_says_what_to_write() {
         (
             "Nmaed(\"a\")",
             "unknown variant `Nmaed`; did you mean `Named`? Expected one of `Named`, `At`, \
-             `Facing`, `Idle`",
+             `Maybe`, `Every`, `Aim`, `Spot`, `Route`, `Facing`, `Branch`, `Idle`",
         ),
         (
             "At(platfrm: 1, target: Text(\"a\"))",
@@ -199,6 +224,12 @@ fn a_mistake_in_an_apps_value_says_what_to_write() {
         ("\"Idle\"", quoted),
         ("At(platform: 1, target: \"a\")", target),
         ("At (platform: 1, target: \"a\")", target),
+        ("Maybe(target: Some(\"a\"))", target),
+        ("Every(targets: [\"a\"])", target),
+        ("Aim(\"a\")", target),
+        ("Spot(spot: (target: \"a\"))", target),
+        ("Route(([(Left, Some(To((\"a\",))))]))", target),
+        ("Branch((side: \"Left\", branches: []))", within),
         ("[\"Idle\"]", quoted),
         (
             "Named(['a'])",
