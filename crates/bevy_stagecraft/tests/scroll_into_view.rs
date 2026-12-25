@@ -834,3 +834,174 @@ fn a_forced_scroll_keeps_the_position_of_a_list_that_is_not_laid_out_yet() {
     assert!(report.passed(), "{:?}", report.failures());
     assert!((offset::<List>(&mut app) - 600.0).abs() < 0.5);
 }
+
+fn a_bordered_list_of_long_rows(world: &mut World, height: f32) {
+    a_bordered_list_with_a_gutter(world);
+    let mut rows = world.query_filtered::<&mut Node, With<Button>>();
+    for mut row in rows.iter_mut(world) {
+        row.height = px(height);
+    }
+}
+
+#[test]
+fn a_forced_scroll_to_a_row_longer_than_the_view_shows_its_start_or_stays() {
+    // The view is 160 px tall and starts 10 px down; row N starts at 10 + N * height.
+    let cases = [
+        // Fills the view from its start.
+        (180.0, 0.0, "Row 0", 0.0),
+        // Covers the view from further on.
+        (180.0, 185.0, "Row 1", 185.0),
+        // Longer than the whole list too.
+        (500.0, 100.0, "Row 0", 100.0),
+        (500.0, 600.0, "Row 1", 600.0),
+        // Starts further down, or ends further up.
+        (180.0, 0.0, "Row 1", 180.0),
+        (180.0, 9999.0, "Row 1", 180.0),
+        (500.0, 0.0, "Row 1", 500.0),
+        (500.0, 9999.0, "Row 1", 500.0),
+    ];
+    for (height, from, row, expected) in cases {
+        let scenario = Scenario::new("long")
+            .setup(move |world: &mut World| {
+                a_bordered_list_of_long_rows(world, height);
+                set_offset::<List>(world, from);
+            })
+            .steps([
+                Step::scroll_into_view(Target::text(row)).forced(),
+                Step::wait(2),
+                Step::scroll_into_view(Target::text(row)).forced(),
+                Step::wait(2),
+            ]);
+        let (report, mut app) = run(&scenario);
+        assert!(report.passed(), "{:?}", report.failures());
+        let offset = offset::<List>(&mut app);
+        assert!(
+            (offset - expected).abs() < 0.5,
+            "{height} {from} {row}: {offset}"
+        );
+    }
+}
+
+/// A bordered page whose view is shorter than the rows of the list in it.
+fn long_rows_in_a_bordered_page(world: &mut World) {
+    root(world);
+    let page = world.spawn((Page, ScrollArea, scrolling(200.0))).id();
+    let mut node = world.get_mut::<Node>(page).expect("the page");
+    node.border = px(10).all();
+    node.scrollbar_width = 20.0;
+    node.overflow = Overflow::scroll();
+    let list = world
+        .spawn((List, ScrollArea, scrolling(180.0), ChildOf(page)))
+        .id();
+    spawn_rows(world, list, 3);
+    let mut rows = world.query_filtered::<&mut Node, With<Button>>();
+    for mut row in rows.iter_mut(world) {
+        row.height = px(180);
+    }
+    // Lets the page scroll.
+    world.spawn((
+        Node {
+            height: px(300),
+            flex_shrink: 0.0,
+            ..Node::default()
+        },
+        ChildOf(page),
+    ));
+}
+
+#[test]
+fn an_outer_area_leaves_a_row_that_fills_its_view_from_the_start() {
+    let scenario = Scenario::new("long in a page")
+        .setup(long_rows_in_a_bordered_page)
+        .step(Step::scroll_into_view(Target::text("Row 0")).forced());
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    let offset = offset::<Page>(&mut app);
+    assert!(offset.abs() < 0.5, "{offset}");
+}
+
+/// A 100 px page holding a spacer, a 200 px list of one long row and another spacer.
+fn a_long_row_in_a_list_in_a_short_page(world: &mut World, above: f32, height: f32) {
+    root(world);
+    let page = world.spawn((Page, ScrollArea, scrolling(100.0))).id();
+    let spacer = |height| {
+        (
+            Node {
+                height: px(height),
+                flex_shrink: 0.0,
+                ..Node::default()
+            },
+            ChildOf(page),
+        )
+    };
+    world.spawn(spacer(above));
+    let list = world
+        .spawn((List, ScrollArea, scrolling(200.0), ChildOf(page)))
+        .id();
+    spawn_rows(world, list, 1);
+    world.spawn(spacer(600.0));
+    let mut rows = world.query_filtered::<&mut Node, With<Button>>();
+    for mut row in rows.iter_mut(world) {
+        row.height = px(height);
+    }
+}
+
+#[test]
+fn an_outer_area_counts_only_what_the_list_inside_shows_of_a_long_row() {
+    // Spacer above, row height, list offset, page offset, where the page ends up.
+    let cases = [
+        // The row's rect covers the page's view, but the list above it clips all of that.
+        (0.0, 300.0, 0.0, 200.0, 0.0),
+        // Scrolled within the list, the row shows from the list's top, not from its own start.
+        (150.0, 500.0, 100.0, 500.0, 150.0),
+        // What the list shows covers the page's view.
+        (150.0, 500.0, 100.0, 200.0, 200.0),
+    ];
+    for (above, height, list, page, expected) in cases {
+        let scenario = Scenario::new("long in a list in a page")
+            .setup(move |world: &mut World| {
+                a_long_row_in_a_list_in_a_short_page(world, above, height);
+                set_offset::<List>(world, list);
+                set_offset::<Page>(world, page);
+            })
+            .step(Step::scroll_into_view(Target::text("Row 0")).forced());
+        let (report, mut app) = run(&scenario);
+        assert!(report.passed(), "{:?}", report.failures());
+        let (inner, outer) = (offset::<List>(&mut app), offset::<Page>(&mut app));
+        assert!((inner - list).abs() < 0.5, "{above} {page}: list {inner}");
+        assert!((outer - expected).abs() < 0.5, "{above} {page}: {outer}");
+    }
+}
+
+/// A bordered list with a pinned button that reaches into its bottom gutter, in a short page.
+fn a_pinned_button_reaching_into_a_gutter_in_a_short_page(world: &mut World) {
+    root(world);
+    let page = world.spawn((Page, ScrollArea, scrolling(100.0))).id();
+    let list = world
+        .spawn((List, ScrollArea, scrolling(200.0), ChildOf(page)))
+        .id();
+    let mut node = world.get_mut::<Node>(list).expect("the list");
+    node.border = px(10).all();
+    node.scrollbar_width = 20.0;
+    node.overflow = Overflow::scroll();
+    let mut button = in_the_bottom_gutter();
+    button.top = px(150);
+    world.spawn((
+        Button,
+        IgnoreScroll(BVec2::TRUE),
+        button,
+        ChildOf(list),
+        children![Text::new("Pinned")],
+    ));
+}
+
+#[test]
+fn an_outer_area_shows_all_of_a_pinned_widget_that_reaches_into_a_gutter() {
+    let scenario = Scenario::new("pinned in a page")
+        .setup(a_pinned_button_reaching_into_a_gutter_in_a_short_page)
+        .step(Step::scroll_into_view(Target::text("Pinned")).with_timeout(SHORT_TIMEOUT));
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    let offset = offset::<Page>(&mut app);
+    assert!((offset - 80.0).abs() < 0.5, "{offset}");
+}
