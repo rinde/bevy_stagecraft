@@ -27,7 +27,7 @@ mod scroll;
 mod steps;
 
 use crate::{
-    check::{CapturedValues, Check, screenshot::Pictures, suggest::NoiseFilter},
+    check::{CapturedValues, Check, frame_count, screenshot::Pictures, suggest::NoiseFilter},
     extension::AppActionValue,
     headless::ExternallyDriven,
     input::{SyntheticEvent, SyntheticInput, SyntheticInputSystems},
@@ -845,7 +845,7 @@ impl ScenarioPlayer {
                         run.abort(
                             report,
                             step,
-                            format!("{reason} (still after {timeout} frames)"),
+                            format!("{reason} (still after {})", frame_count(timeout)),
                         );
                     }
                     Err(NotActionable::Never(reason)) => run.abort(report, step, reason),

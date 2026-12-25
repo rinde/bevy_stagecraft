@@ -13,7 +13,7 @@ use bevy::{
 };
 
 use crate::{
-    check::{TextMatch, frame_count},
+    check::{TextMatch, counted, frame_count},
     extension::call_app,
     outcome::Outcome,
     report::ScenarioReport,
@@ -242,7 +242,9 @@ pub fn describe_step(
         Step::ScrollIntoView(target) => {
             format!("Scroll {} into view", descriptions.describe(target))
         }
-        Step::MoveBurst(positions) => format!("Move burst of {} positions", positions.len()),
+        Step::MoveBurst(positions) => {
+            format!("Move burst of {}", counted(positions.len(), "position"))
+        }
         Step::Key { key, modifiers } => format!("Hold {}", chord(*key, *modifiers)),
         Step::KeyUp { key, modifiers } => format!("Release {}", chord(*key, *modifiers)),
         Step::Tap { key, modifiers } => format!("Tap {}", chord(*key, *modifiers)),
@@ -269,7 +271,9 @@ pub fn describe_step(
             frame_count(*frames)
         ),
         Step::Force(inner) => format!("{} (forced)", describe_step(inner, last, descriptions)),
-        Step::Group { name, steps } => format!("{name} ({} steps)", flatten(steps).len()),
+        Step::Group { name, steps } => {
+            format!("{name} ({})", counted(flatten(steps).len(), "step"))
+        }
     }
 }
 
@@ -368,6 +372,21 @@ mod tests {
             ))),
             "Check: within 1 frame: within 2 frames: \"Saved\" is shown"
         );
+    }
+
+    #[test]
+    fn a_step_or_position_count_of_one_is_worded_in_the_singular() {
+        let burst = |count| words(&Step::MoveBurst(vec![Vec2::ZERO; count]));
+        assert_eq!(burst(1), "Move burst of 1 position");
+        assert_eq!(burst(2), "Move burst of 2 positions");
+        let group = |count| {
+            words(&Step::Group {
+                name: "menu".into(),
+                steps: vec![Step::Wait(1); count],
+            })
+        };
+        assert_eq!(group(1), "menu (1 step)");
+        assert_eq!(group(2), "menu (2 steps)");
     }
 
     #[test]

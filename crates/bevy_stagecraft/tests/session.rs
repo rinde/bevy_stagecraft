@@ -1746,6 +1746,12 @@ fn a_saved_session_is_described_by_its_path_and_its_steps_inside_groups_too() {
         saved.describe(),
         format!("Saved {} ({steps} steps)", saved.path.display())
     );
+    let mut one = saved;
+    one.script.steps = vec![Step::Wait(1)];
+    assert_eq!(
+        one.describe(),
+        format!("Saved {} (1 step)", one.path.display())
+    );
 }
 
 #[test]

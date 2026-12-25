@@ -9,7 +9,7 @@ use std::{
 
 use super::{SessionError, recorder::stem_of, setup_files::SetupFiles};
 use crate::{
-    check::Check,
+    check::{Check, counted},
     save::free_session_stem,
     scenario::{Step, flatten},
     script::Script,
@@ -242,9 +242,9 @@ impl SavedSession {
     #[must_use]
     pub fn describe(&self) -> String {
         format!(
-            "Saved {} ({} steps)",
+            "Saved {} ({})",
             self.path.display(),
-            flatten(&self.script.steps).len()
+            counted(flatten(&self.script.steps).len(), "step")
         )
     }
 }

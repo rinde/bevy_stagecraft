@@ -553,8 +553,12 @@ fn list(checks: &[Check], name_of: NameTarget<'_>) -> String {
 }
 
 pub(crate) fn frame_count(frames: u16) -> String {
-    let plural = if frames == 1 { "" } else { "s" };
-    format!("{frames} frame{plural}")
+    counted(usize::from(frames), "frame")
+}
+
+pub(crate) fn counted(count: usize, noun: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {noun}{plural}")
 }
 
 impl fmt::Display for Check {
