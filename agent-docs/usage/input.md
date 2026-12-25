@@ -29,11 +29,12 @@ actionable, as a person would have to scroll to it too.
 in a file) triggers Bevy's `ScrollIntoView` event for it, and for each
 `ScrollArea` around it from the inside out, then waits until its middle is
 visible. A widget that already is stays where it is. A scroll puts the widget
-clear of the area's border, scrollbar gutter and clip. It needs a target that
-names a widget, not a position. `Timeout(..)` and `Force(..)` wrap it; forced,
-it asks once and waits for nothing, also for a widget that already shows. Forced
-or not, nothing scrolls for a widget that is not displayed (`Display::None` on it
-or above it).
+clear of the area's border, scrollbar gutter and clip. A widget longer than that
+view stays where it is if it covers the view, and otherwise shows from its start.
+It needs a target that names a widget, not a position. `Timeout(..)` and
+`Force(..)` wrap it; forced, it asks once and waits for nothing, also for a
+widget that already shows. Forced or not, nothing scrolls for a widget that is
+not displayed (`Display::None` on it or above it).
 
 Only Bevy's `ScrollArea` answers the event. A step that cannot bring the widget
 into view fails, saying whether there is no `ScrollArea` around it or the ones

@@ -142,7 +142,7 @@ fn scroll(world: &mut World, widget: Entity, areas: &[Entity]) -> bool {
         clamp_to_layout(world, area);
         let before = position(world, area);
         world.trigger(ScrollIntoView { entity: target });
-        reveal(world, area, widget, shift);
+        reveal(world, area, widget, shift, before.unwrap_or_default());
         moved |= position(world, area) != before;
         shift += pending_scroll(world, area);
         target = area;
@@ -237,7 +237,7 @@ fn view(node: &Node, computed: &ComputedNode) -> (Vec2, Vec2) {
 
 // Bevy's `ScrollIntoView` takes the whole node as the view, so call this after it, also inside.
 /// Scrolls `area` as little as shows the widget where the areas inside it are about to put it.
-fn reveal(world: &mut World, area: Entity, widget: Entity, shift: Vec2) {
+fn reveal(world: &mut World, area: Entity, widget: Entity, shift: Vec2, before: Vec2) {
     let (Some((at, size)), Some((area_at, _))) = (rect(world, widget), rect(world, area)) else {
         return;
     };
@@ -257,9 +257,21 @@ fn reveal(world: &mut World, area: Entity, widget: Entity, shift: Vec2) {
     let Some(mut position) = world.get_mut::<ScrollPosition>(area) else {
         return;
     };
-    let along = |axis, position: f32, start: f32, end: f32, min: f32, max: f32, range: f32| {
+    // A long widget stays if it covered the view at `before`; Bevy's event moves it anyway.
+    let along = |axis,
+                 position: f32,
+                 before: f32,
+                 (start, end): (f32, f32),
+                 (min, max): (f32, f32),
+                 range: f32| {
         if axis != OverflowAxis::Scroll {
             position
+        } else if end - start > max - min {
+            if start <= before + min && end >= before + max {
+                before
+            } else {
+                (start - min).clamp(0.0, range)
+            }
         } else if start < position + min {
             (start - min).clamp(0.0, range)
         } else if end > position + max {
@@ -270,10 +282,20 @@ fn reveal(world: &mut World, area: Entity, widget: Entity, shift: Vec2) {
     };
     let next = Vec2::new(
         along(
-            overflow.x, position.x, start.x, end.x, min.x, max.x, range.x,
+            overflow.x,
+            position.x,
+            before.x,
+            (start.x, end.x),
+            (min.x, max.x),
+            range.x,
         ),
         along(
-            overflow.y, position.y, start.y, end.y, min.y, max.y, range.y,
+            overflow.y,
+            position.y,
+            before.y,
+            (start.y, end.y),
+            (min.y, max.y),
+            range.y,
         ),
     );
     if position.0 != next {

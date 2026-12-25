@@ -667,3 +667,88 @@ fn a_forced_scroll_keeps_the_position_of_a_list_that_is_not_laid_out_yet() {
     assert!(report.passed(), "{:?}", report.failures());
     assert!((offset::<List>(&mut app) - 600.0).abs() < 0.5);
 }
+
+fn a_bordered_list_of_long_rows(world: &mut World, height: f32) {
+    a_bordered_list_with_a_gutter(world);
+    let mut rows = world.query_filtered::<&mut Node, With<Button>>();
+    for mut row in rows.iter_mut(world) {
+        row.height = px(height);
+    }
+}
+
+#[test]
+fn a_forced_scroll_to_a_row_longer_than_the_view_shows_its_start_or_stays() {
+    // The view is 160 px tall and starts 10 px down; row N starts at 10 + N * height.
+    let cases = [
+        // Fills the view from its start.
+        (180.0, 0.0, "Row 0", 0.0),
+        // Covers the view from further on.
+        (180.0, 185.0, "Row 1", 185.0),
+        // Longer than the whole list too.
+        (500.0, 100.0, "Row 0", 100.0),
+        (500.0, 600.0, "Row 1", 600.0),
+        // Starts further down, or ends further up.
+        (180.0, 0.0, "Row 1", 180.0),
+        (180.0, 9999.0, "Row 1", 180.0),
+        (500.0, 0.0, "Row 1", 500.0),
+        (500.0, 9999.0, "Row 1", 500.0),
+    ];
+    for (height, from, row, expected) in cases {
+        let scenario = Scenario::new("long")
+            .setup(move |world: &mut World| {
+                a_bordered_list_of_long_rows(world, height);
+                set_offset::<List>(world, from);
+            })
+            .steps([
+                Step::scroll_into_view(Target::text(row)).forced(),
+                Step::wait(2),
+                Step::scroll_into_view(Target::text(row)).forced(),
+                Step::wait(2),
+            ]);
+        let (report, mut app) = run(&scenario);
+        assert!(report.passed(), "{:?}", report.failures());
+        let offset = offset::<List>(&mut app);
+        assert!(
+            (offset - expected).abs() < 0.5,
+            "{height} {from} {row}: {offset}"
+        );
+    }
+}
+
+/// A bordered page whose view is shorter than the rows of the list in it.
+fn long_rows_in_a_bordered_page(world: &mut World) {
+    root(world);
+    let page = world.spawn((Page, ScrollArea, scrolling(200.0))).id();
+    let mut node = world.get_mut::<Node>(page).expect("the page");
+    node.border = px(10).all();
+    node.scrollbar_width = 20.0;
+    node.overflow = Overflow::scroll();
+    let list = world
+        .spawn((List, ScrollArea, scrolling(180.0), ChildOf(page)))
+        .id();
+    spawn_rows(world, list, 3);
+    let mut rows = world.query_filtered::<&mut Node, With<Button>>();
+    for mut row in rows.iter_mut(world) {
+        row.height = px(180);
+    }
+    // Lets the page scroll.
+    world.spawn((
+        Node {
+            height: px(300),
+            flex_shrink: 0.0,
+            ..Node::default()
+        },
+        ChildOf(page),
+    ));
+}
+
+#[test]
+fn an_outer_area_leaves_a_row_that_fills_its_view_from_the_start() {
+    let scenario = Scenario::new("long in a page")
+        .setup(long_rows_in_a_bordered_page)
+        .step(Step::scroll_into_view(Target::text("Row 0")).forced());
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    let offset = offset::<Page>(&mut app);
+    assert!(offset.abs() < 0.5, "{offset}");
+}
