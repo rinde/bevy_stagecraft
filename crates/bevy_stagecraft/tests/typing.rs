@@ -8,7 +8,7 @@
 mod common;
 
 use bevy::{
-    input::keyboard::KeyboardInput,
+    input::keyboard::{KeyboardFocusLost, KeyboardInput},
     input_focus::{FocusCause, FocusedInput, InputFocus, tab_navigation::TabIndex},
     prelude::*,
     text::EditableText,
@@ -334,6 +334,42 @@ const fn down(key: KeyCode, modifiers: Modifiers) -> Step {
 
 const fn up(key: KeyCode, modifiers: Modifiers) -> Step {
     Step::KeyUp { key, modifiers }
+}
+
+#[test]
+fn a_chord_presses_a_modifier_again_that_bevy_released() {
+    let shift = KeyCode::ShiftLeft;
+    for later in [
+        Step::tap_with(KeyCode::Enter, Modifiers::SHIFT),
+        down(KeyCode::Enter, Modifiers::SHIFT),
+    ] {
+        let mut app = headless_app();
+        app.init_resource::<ModifiersAtEnter>().add_systems(
+            Update,
+            move |keys: Res<ButtonInput<KeyCode>>,
+                  mut lost: MessageWriter<KeyboardFocusLost>,
+                  mut seen: ResMut<ModifiersAtEnter>| {
+                if keys.just_pressed(KeyCode::KeyQ) {
+                    lost.write(KeyboardFocusLost);
+                }
+                if keys.just_pressed(KeyCode::Enter) {
+                    let mut held = vec![shift];
+                    held.retain(|key| keys.pressed(*key));
+                    seen.0.push(held);
+                }
+            },
+        );
+        let report = Scenario::new("focus lost")
+            .setup(spawn_fields)
+            .steps(vec![
+                down(KeyCode::KeyQ, Modifiers::SHIFT),
+                Step::Wait(3),
+                later,
+            ])
+            .run_in(&mut app);
+        assert!(report.passed(), "{:?}", report.failures());
+        assert_eq!(app.world().resource::<ModifiersAtEnter>().0, [vec![shift]]);
+    }
 }
 
 #[test]

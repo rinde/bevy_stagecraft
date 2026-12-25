@@ -1,9 +1,12 @@
 //! Turns key steps into frames, leaving down the modifiers that an earlier `Key` step holds.
 
-use bevy::input::{ButtonState, keyboard::KeyCode};
+use bevy::{
+    ecs::world::World,
+    input::{ButtonInput, ButtonState, keyboard::KeyCode},
+};
 
 use crate::{
-    input::SyntheticEvent,
+    input::{SyntheticEvent, SyntheticInput},
     scenario::{Modifiers, Step},
 };
 
@@ -14,6 +17,17 @@ pub(super) struct Chords {
 }
 
 impl Chords {
+    /// Bevy releases keys on its own, for example when the window loses focus.
+    pub(super) fn forget_released(&mut self, world: &World) {
+        let Some(down) = world.get_resource::<ButtonInput<KeyCode>>() else {
+            return;
+        };
+        let input = world.get_resource::<SyntheticInput>();
+        self.held.retain(|(key, _)| {
+            down.pressed(*key) || input.is_some_and(|input| input.queues_key(*key))
+        });
+    }
+
     /// `None` for a step that is not a key step.
     pub(super) fn frames(&mut self, step: &Step) -> Option<Vec<Vec<SyntheticEvent>>> {
         match *step {
@@ -75,4 +89,28 @@ fn events(keys: Vec<KeyCode>, state: ButtonState) -> Vec<SyntheticEvent> {
     keys.into_iter()
         .map(|key| SyntheticEvent::Key(key, state))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_modifier_whose_press_is_still_queued_is_not_forgotten() {
+        let shift = KeyCode::ShiftLeft;
+        let mut chords = Chords::default();
+        chords.press(KeyCode::KeyQ, Modifiers::SHIFT, true);
+        let mut world = World::new();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        let mut input = SyntheticInput::default();
+        input.press_key(shift);
+        world.insert_resource(input);
+
+        chords.forget_released(&world);
+        assert!(chords.holds(shift));
+
+        world.insert_resource(SyntheticInput::default());
+        chords.forget_released(&world);
+        assert!(!chords.holds(shift));
+    }
 }
