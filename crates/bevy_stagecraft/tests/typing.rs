@@ -8,7 +8,10 @@
 mod common;
 
 use bevy::{
-    input::keyboard::{KeyboardFocusLost, KeyboardInput},
+    input::{
+        ButtonState,
+        keyboard::{KeyboardFocusLost, KeyboardInput},
+    },
     input_focus::{FocusCause, FocusedInput, InputFocus, tab_navigation::TabIndex},
     prelude::*,
     text::EditableText,
@@ -433,4 +436,43 @@ fn releasing_only_the_key_of_a_chord_keeps_its_modifier_held() {
         Step::tap(KeyCode::Enter),
     ]);
     assert_eq!(seen, [vec![control], vec![]]);
+}
+
+#[derive(Resource, Default)]
+struct KeyMessages(Vec<(KeyCode, ButtonState)>);
+
+#[test]
+fn a_chord_step_sends_no_second_press_of_a_held_modifier() {
+    let mut app = headless_app();
+    app.init_resource::<KeyMessages>().add_systems(
+        Update,
+        |mut inputs: MessageReader<KeyboardInput>, mut sent: ResMut<KeyMessages>| {
+            sent.0
+                .extend(inputs.read().map(|input| (input.key_code, input.state)));
+        },
+    );
+    let shift = KeyCode::ShiftLeft;
+    let report = Scenario::new("held modifier")
+        .setup(spawn_fields)
+        .steps([
+            down(shift, Modifiers::NONE),
+            Step::tap_with(KeyCode::Tab, Modifiers::SHIFT),
+            down(KeyCode::KeyA, Modifiers::SHIFT),
+            up(KeyCode::KeyA, Modifiers::NONE),
+            up(shift, Modifiers::NONE),
+            Step::wait(2),
+        ])
+        .run_in(&mut app);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(
+        app.world().resource::<KeyMessages>().0,
+        [
+            (shift, ButtonState::Pressed),
+            (KeyCode::Tab, ButtonState::Pressed),
+            (KeyCode::Tab, ButtonState::Released),
+            (KeyCode::KeyA, ButtonState::Pressed),
+            (KeyCode::KeyA, ButtonState::Released),
+            (shift, ButtonState::Released),
+        ]
+    );
 }
