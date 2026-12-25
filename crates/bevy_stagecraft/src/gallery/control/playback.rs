@@ -241,10 +241,8 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
         set_up(world, state, index, Drive::Playing);
         return Verdict::Accepted;
     };
-    // What the app panics with on the release fails the setup.
-    if !chosen_variant(world, state).skips(&entry.scenario) && entry.scenario.disabled().is_none() {
-        hold_panics(world);
-    }
+    // What the app panics with on the release fails the setup, or is logged where none runs.
+    hold_panics(world);
     world.insert_resource(ScenarioReport {
         name: entry.scenario.name().into(),
         ..ScenarioReport::default()

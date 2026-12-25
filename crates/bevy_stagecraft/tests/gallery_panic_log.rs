@@ -9,7 +9,7 @@ mod common;
 
 use bevy::prelude::*;
 use bevy_stagecraft::{
-    FRAME_STEP, Gallery, GalleryPlugin, HeadlessPlugins, Scenario, Step,
+    FRAME_STEP, Gallery, GalleryPlugin, HeadlessPlugins, Scenario, Step, SyntheticInput,
     gallery::{GalleryAction, GalleryState, PacedUpdate},
     player::ScenarioReport,
 };
@@ -65,4 +65,47 @@ fn a_panic_between_runs_is_logged_once_per_message_and_only_up_to_a_limit() {
 
     assert_eq!(lines_with(&text, "the same every frame"), 1, "{text}");
     assert_eq!(lines_with(&text, ""), 32, "{text}");
+}
+
+fn explode_on_release(keys: Res<ButtonInput<KeyCode>>) {
+    assert!(!keys.just_released(KeyCode::KeyA), "the release broke");
+}
+
+#[test]
+fn a_panic_on_a_release_made_by_selecting_what_does_not_run_is_logged() {
+    for not_run in [
+        Scenario::new("disabled").skip("issue 7"),
+        Scenario::new("another variant").variants(["narrow"]),
+    ] {
+        let name = not_run.name().to_owned();
+        let text = logged_during(|| {
+            let held = Scenario::new("held").steps([Step::wait(1000)]);
+            let mut app = App::new();
+            app.add_plugins((
+                HeadlessPlugins::default(),
+                GalleryPlugin::new(Gallery::new().group("All", [held, not_run])),
+            ))
+            .insert_resource(PacedUpdate(FRAME_STEP))
+            .add_systems(Update, explode_on_release);
+            app.finish();
+            app.cleanup();
+            app.update();
+            app.world_mut()
+                .resource_mut::<GalleryState>()
+                .request(GalleryAction::Select(0));
+            app.update();
+            app.world_mut()
+                .resource_mut::<SyntheticInput>()
+                .press_key(KeyCode::KeyA);
+            app.update();
+            app.world_mut()
+                .resource_mut::<GalleryState>()
+                .request(GalleryAction::Select(1));
+            for _ in 0..5 {
+                app.update();
+            }
+        });
+
+        assert!(text.contains("the release broke"), "{name}: {text}");
+    }
 }
