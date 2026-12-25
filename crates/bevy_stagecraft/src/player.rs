@@ -93,6 +93,8 @@ impl Plugin for ScenarioPlayerPlugin {
 #[derive(Debug)]
 enum Op {
     Frame(usize, Vec<SyntheticEvent>),
+    /// A frame whose events are made only when it plays: Bevy may release a held Shift before then.
+    Character(usize, char),
     CheckHover {
         step: usize,
         widget: Entity,
@@ -462,6 +464,7 @@ impl ScenarioPlayer {
                     !matches!(
                         op,
                         Op::Frame(..)
+                            | Op::Character(..)
                             | Op::App { .. }
                             | Op::Window { .. }
                             | Op::Check { waited: 1.., .. }
@@ -856,6 +859,10 @@ impl ScenarioPlayer {
                     run.apply(world, report, &mut self.pressed, step, events);
                     return;
                 }
+                Op::Character(step, character) => {
+                    run.play_character(world, report, &mut self.pressed, step, character);
+                    return;
+                }
                 Op::Act {
                     step,
                     action,
@@ -885,11 +892,7 @@ impl ScenarioPlayer {
                     step,
                     widget,
                     label,
-                } => {
-                    if let Err(message) = check_hover(world, widget, &label) {
-                        run.abort(report, step, message);
-                    }
-                }
+                } => run.abort_on_error(report, step, check_hover(world, widget, &label)),
                 Op::Check {
                     step,
                     check,

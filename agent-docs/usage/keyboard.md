@@ -26,7 +26,8 @@ The file syntax is the struct form `Type(text: "..")`; a bare `Type("..")` is
 not read. Enter, Tab and Backspace are not text: use `Tap`. A left Shift that the scenario
 already holds stays down while and after `Type` types a shifted character.
 One that Bevy released on its own, as when the window loses focus, is not held:
-a shifted character presses it again.
+a shifted character presses it again, also later in the same `Type`. A character
+sent in the very frame Bevy releases it is still typed without Shift.
 `Type` only adds a form to format version 3, so every older file still loads.
 
 ### When typing fails
