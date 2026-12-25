@@ -440,10 +440,38 @@ fn type_targets_within(
                 }
             }
         }
-        // Map keys cannot change, and an app has no reason to key by target.
-        _ => {}
+        ReflectMut::Map(entries) => {
+            let mut wrong = Vec::new();
+            entries.retain(&mut |key, value| {
+                wrong.extend(check_targets_in_copy(key, types).err());
+                wrong.extend(type_targets_within(value, types).err());
+                true
+            });
+            first_by_message(wrong)?;
+        }
+        ReflectMut::Set(items) => first_by_message(
+            items
+                .iter()
+                .filter_map(|item| check_targets_in_copy(item, types).err()),
+        )?,
+        ReflectMut::Opaque(_) => {}
     }
     Ok(())
+}
+
+/// Map keys and set items cannot change in place: a wrong target is still found in a copy.
+fn check_targets_in_copy(value: &dyn PartialReflect, types: &TypeRegistry) -> Result<(), Problem> {
+    value
+        .to_dynamic()
+        .map_or(Ok(()), |mut copy| type_targets_within(&mut *copy, types))
+}
+
+/// Never hash order.
+fn first_by_message(problems: impl IntoIterator<Item = Problem>) -> Result<(), Problem> {
+    problems
+        .into_iter()
+        .min_by_key(Problem::message)
+        .map_or(Ok(()), Err)
 }
 
 /// `at_name`: the mistake is where the name of the whole value goes.

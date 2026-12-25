@@ -1,10 +1,24 @@
 //! Common mistakes in a script say what to write instead.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "tests may panic")]
+#![allow(
+    clippy::option_if_let_else,
+    reason = "raised in what `#[reflect(..)]` expands to"
+)]
 
+use core::{
+    cmp::Ordering,
+    hash::{Hash, Hasher},
+};
 use std::collections::BTreeMap;
 
-use bevy::prelude::*;
-use bevy_stagecraft::{AppCheck, CheckResult, LoadError, Probe, ReflectAppCheck, Scenario, Target};
+use bevy::{
+    platform::collections::{HashMap, HashSet},
+    prelude::*,
+};
+use bevy_stagecraft::{
+    AppCheck, AppTarget, CheckResult, LoadError, Probe, ReflectAppCheck, ReflectAppTarget,
+    ResolvedTarget, Scenario, Target,
+};
 
 #[derive(Reflect, Debug, Clone)]
 #[reflect(AppCheck)]
@@ -20,6 +34,55 @@ enum StationCheck {
     Facing { side: Side },
     Branch(Branch),
     Idle,
+    Hashed(HashMap<String, Spot>),
+    ByPin(BTreeMap<Pin, u32>),
+    Pins(HashSet<Pin>),
+}
+
+#[derive(Reflect, Debug, Clone)]
+#[reflect(AppTarget)]
+enum Platform {
+    Alpha,
+}
+
+impl AppTarget for Platform {
+    fn resolve(&self, _world: &World) -> Result<ResolvedTarget, String> {
+        Err("nowhere".into())
+    }
+}
+
+/// Equal and ordered by `id` alone, as a `Target` is neither `Hash` nor `Ord`.
+#[derive(Reflect, Debug, Clone)]
+#[reflect(Hash, PartialEq, Clone)]
+struct Pin {
+    id: u32,
+    target: Target,
+}
+
+impl PartialEq for Pin {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for Pin {}
+
+impl Hash for Pin {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
+
+impl PartialOrd for Pin {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Pin {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.id.cmp(&other.id)
+    }
 }
 
 #[derive(Reflect, Debug, Clone)]
@@ -217,7 +280,8 @@ fn a_mistake_in_an_apps_value_says_what_to_write() {
         (
             "Nmaed(\"a\")",
             "unknown variant `Nmaed`; did you mean `Named`? Expected one of `Named`, `At`, \
-             `Maybe`, `Every`, `Aim`, `Legs`, `Spot`, `Route`, `Facing`, `Branch`, `Idle`",
+             `Maybe`, `Every`, `Aim`, `Legs`, `Spot`, `Route`, `Facing`, `Branch`, `Idle`, `Hashed`, \
+             `ByPin`, `Pins`",
         ),
         (
             "At(platfrm: 1, target: Text(\"a\"))",
@@ -247,4 +311,45 @@ fn a_mistake_in_an_apps_value_says_what_to_write() {
     }
     let message = app_message("At(platform: 1, target: Txt(\"a\"))");
     assert!(message.contains("did you mean `Text`"), "{message}");
+}
+
+#[test]
+fn a_wrong_app_target_in_a_map_or_set_is_a_load_error() {
+    for value in [
+        "Legs(targets: {\"a\": App(Nope)})",
+        "Legs(targets: {\"a\": Within(Name(\"b\"), App(Nope))})",
+        "Hashed({\"a\": (target: App(Nope))})",
+        "ByPin({(id: 1, target: App(Nope)): 2})",
+        "Pins([(id: 1, target: App(Nope))])",
+    ] {
+        let message = app_message(value);
+        assert!(
+            message.starts_with("unknown variant `Nope`"),
+            "{value}: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_right_app_target_in_a_map_or_set_loads() {
+    for value in [
+        "Legs(targets: {\"a\": App(Alpha)})",
+        "Hashed({\"a\": (target: App(Alpha))})",
+        "ByPin({(id: 1, target: App(Alpha)): 2})",
+        "Pins([(id: 1, target: App(Alpha))])",
+    ] {
+        let loaded = Scenario::from_ron(&format!(
+            "(format_version: 3, name: \"x\", steps: [], expect: [App({value})])"
+        ));
+        assert!(loaded.is_ok(), "{value}: {loaded:?}");
+    }
+}
+
+#[test]
+fn of_several_wrong_targets_in_a_hashed_map_the_same_one_is_reported() {
+    let message = app_message(
+        "Hashed({\"a\": (target: App(Zulu)), \"b\": (target: App(Mike)), \
+         \"c\": (target: App(Yankee))})",
+    );
+    assert!(message.starts_with("unknown variant `Mike`"), "{message}");
 }
