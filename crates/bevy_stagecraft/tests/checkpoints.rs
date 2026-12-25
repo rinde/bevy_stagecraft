@@ -857,6 +857,21 @@ fn a_save_to_another_path_does_not_make_the_first_file_edited() {
 }
 
 #[test]
+fn a_path_written_twice_is_compared_with_its_newer_text() {
+    let (mut saved, _) = record_with_two_checkpoints("checkpoints-written-twice");
+    let first = saved.path.clone();
+    "a".clone_into(&mut saved.script.name);
+    saved.save().expect("saved");
+
+    saved.path = first.with_file_name("other.ron");
+    "b".clone_into(&mut saved.script.name);
+    saved.save().expect("saved elsewhere");
+
+    saved.path = first;
+    saved.save_expect(Vec::new()).expect("untouched");
+}
+
+#[test]
 fn the_last_write_moved_by_hand_is_not_taken_for_an_edit() {
     let (mut saved, _) = record_with_two_checkpoints("checkpoints-moved-by-hand");
     let first = saved.path.clone();
