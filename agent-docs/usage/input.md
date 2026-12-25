@@ -28,8 +28,9 @@ actionable, as a person would have to scroll to it too.
 `Step::scroll_into_view(Target::text("Row 40"))` (`ScrollIntoView(Text("Row 40"))`
 in a file) triggers Bevy's `ScrollIntoView` event for it, and for each
 `ScrollArea` around it from the inside out, then waits until its middle is
-visible. A widget that already is stays where it is. A scroll puts the widget
-clear of the area's border, scrollbar gutter and clip. It needs a target that
+visible. A scroll puts the widget clear of the area's border, scrollbar gutter
+and clip. A visible widget stays where it is, unless its middle is in such a
+border or gutter and a scroll can move it; where none can, the step passes. It needs a target that
 names a widget, not a position. `Timeout(..)` and `Force(..)` wrap it; forced,
 it asks once and waits for nothing, also for a widget that already shows. Forced
 or not, nothing scrolls for a widget that is not displayed (`Display::None` on it

@@ -575,6 +575,76 @@ fn rows_at_both_ends_of_a_bordered_list_are_shown_clear_of_its_border_and_gutter
     }
 }
 
+/// Stands in for the horizontal scrollbar, over the bottom gutter.
+fn a_bordered_list_with_a_scrollbar_over_its_gutter(world: &mut World) {
+    a_bordered_list_with_a_gutter(world);
+    world.spawn(Node {
+        position_type: PositionType::Absolute,
+        top: px(170),
+        width: px(200),
+        height: px(20),
+        ..Node::default()
+    });
+}
+
+#[test]
+fn a_row_under_a_scrollbar_in_the_gutter_is_scrolled_out_of_it() {
+    // Row 5 runs from 160 to 190 px down, so its middle is in the gutter but not clipped.
+    let (report, mut app) = run(&click_row(
+        a_bordered_list_with_a_scrollbar_over_its_gutter,
+        "Row 5",
+    ));
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(clicked(&app), ["Row 5"]);
+    let offset = offset::<List>(&mut app);
+    assert!((offset - 20.0).abs() < 0.5, "{offset}");
+}
+
+#[test]
+fn a_row_in_the_gutter_of_a_list_that_keeps_moving_is_not_passed() {
+    let scenario = Scenario::new("moving")
+        .setup(a_bordered_list_with_a_gutter)
+        .step(Step::scroll_into_view(Target::text("Row 5")).with_timeout(SHORT_TIMEOUT));
+    let mut app = scenario.headless_app();
+    app.add_systems(Update, sway);
+    let report = scenario.run_in(&mut app);
+    assert_eq!(
+        failure(&report, 0),
+        "Row 5 is not stable: it moved or changed size during the last frame \
+         (still after 5 frames)"
+    );
+}
+
+/// A button placed in the gutter beside the rows, which no scroll of this list moves out.
+fn a_button_in_the_side_gutter(world: &mut World) {
+    a_list(world);
+    let mut query = world.query_filtered::<(Entity, &mut Node), With<List>>();
+    let (list, mut node) = query.single_mut(world).expect("the list");
+    node.scrollbar_width = 20.0;
+    world.spawn((
+        Button,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(180),
+            width: px(20),
+            height: px(ROW_HEIGHT),
+            ..Node::default()
+        },
+        ChildOf(list),
+        children![Text::new("Aside")],
+    ));
+}
+
+#[test]
+fn a_widget_that_no_scroll_takes_out_of_the_gutter_stays_there() {
+    let scenario = Scenario::new("aside")
+        .setup(a_button_in_the_side_gutter)
+        .step(Step::scroll_into_view(Target::text("Aside")).with_timeout(SHORT_TIMEOUT));
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert!(offset::<List>(&mut app).abs() < f32::EPSILON);
+}
+
 #[test]
 fn every_row_of_a_list_that_clips_its_padding_is_reached() {
     for row in ["Row 0", "Row 9", "Row 30", "Row 49"] {

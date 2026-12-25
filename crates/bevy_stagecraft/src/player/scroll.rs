@@ -42,7 +42,8 @@ impl Running {
         }
     }
 
-    /// `Ok` once the widget's middle is in view, or at once if `forced`.
+    /// `Ok` once the widget's middle is in view and no scroll would move it out from under a
+    /// border or scrollbar gutter, or at once if `forced`.
     pub(super) fn scroll_into_view(
         &mut self,
         world: &mut World,
@@ -78,14 +79,23 @@ impl Running {
             }
             return Ok(found);
         }
-        let Some(reason) = out_of_view else {
-            return Ok(found);
+        let clipped = out_of_view.is_some();
+        let reason = match out_of_view {
+            Some(reason) => reason,
+            None if clear_of_edges(world, widget, &areas) => return Ok(found),
+            None => format!(
+                "{} is not clear of a `ScrollArea`'s border or scrollbar gutter",
+                target_words(world, target)
+            ),
         };
         // Bevy scrolls by the last layout, so asking again before the next one misses.
         match stable(world, widget, &target_words(world, target)) {
             Ok(()) => {
                 if scroll(world, widget, &areas) {
                     self.scrolled = Some(index);
+                } else if !clipped {
+                    // Failing would refuse a widget that is meant to sit there.
+                    return Ok(found);
                 }
             }
             Err(moving) if self.scrolled != Some(index) => return Err(moving),
@@ -233,6 +243,24 @@ fn view(node: &Node, computed: &ComputedNode) -> (Vec2, Vec2) {
         (min + half) * computed.inverse_scale_factor,
         (max + half) * computed.inverse_scale_factor,
     )
+}
+
+fn clear_of_edges(world: &World, widget: Entity, areas: &[Entity]) -> bool {
+    let Some((at, size)) = rect(world, widget) else {
+        return true;
+    };
+    areas.iter().all(|&area| {
+        let (Some(node), Some(computed), Some((area_at, _))) = (
+            world.get::<Node>(area),
+            world.get::<ComputedNode>(area),
+            rect(world, area),
+        ) else {
+            return true;
+        };
+        let (min, max) = view(node, computed);
+        let middle = at + size * 0.5 - area_at;
+        middle.cmpge(min).all() && middle.cmplt(max).all()
+    })
 }
 
 // Bevy's `ScrollIntoView` takes the whole node as the view, so call this after it, also inside.
