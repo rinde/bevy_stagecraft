@@ -154,3 +154,37 @@ fn a_panic_on_a_release_made_for_new_from_empty_is_logged() {
         );
     }
 }
+
+#[test]
+fn a_panic_while_a_selection_settles_is_logged_when_another_is_selected() {
+    let text = logged_during(|| {
+        let armed = Scenario::new("armed")
+            .setup(|world| world.insert_resource(Armed))
+            .steps([Step::wait(1000)]);
+        let mut app = App::new();
+        app.add_plugins((
+            HeadlessPlugins::default(),
+            GalleryPlugin::new(Gallery::new().group("All", [armed, Scenario::new("next")]))
+                .with_reset(|world| {
+                    world.remove_resource::<Armed>();
+                }),
+        ))
+        .insert_resource(PacedUpdate(FRAME_STEP))
+        .add_systems(Update, explode_the_same_way);
+        app.finish();
+        app.cleanup();
+        app.update();
+        app.world_mut()
+            .resource_mut::<GalleryState>()
+            .request(GalleryAction::Select(0));
+        app.update();
+        app.world_mut()
+            .resource_mut::<GalleryState>()
+            .request(GalleryAction::Select(1));
+        for _ in 0..8 {
+            app.update();
+        }
+    });
+
+    assert!(text.contains("the same every frame"), "{text}");
+}

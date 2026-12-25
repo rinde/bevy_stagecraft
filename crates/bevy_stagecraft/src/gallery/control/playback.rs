@@ -256,6 +256,8 @@ pub(super) fn select(world: &mut World, state: &mut GalleryState, index: usize) 
 }
 
 pub(super) fn stop_player(world: &mut World) {
+    // `stop` forgets the held panics, so log them first.
+    drop_held_panics(world);
     if let Some(mut player) = world.get_resource_mut::<ScenarioPlayer>() {
         player.stop();
         drop(player.take_trace());
