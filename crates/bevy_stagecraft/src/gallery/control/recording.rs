@@ -122,8 +122,6 @@ pub(super) fn new_empty(world: &mut World, state: &mut GalleryState) -> Verdict 
         .run
         .releasing()
         .or_else(|| let_go(world).then_some(RELEASE_UPDATES));
-    // `stop_player` forgets the held panics, so log them first.
-    drop_held_panics(world);
     stop_player(world);
     state.run = Run::None;
     match releasing {
