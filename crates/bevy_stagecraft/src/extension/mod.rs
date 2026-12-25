@@ -43,7 +43,7 @@ pub use self::{
 pub use crate::problem::Extension;
 use crate::{
     problem::{Problem, several_message},
-    ron_text::{Examples, explain_message, ron_options},
+    ron_text::{Examples, TARGET_FORM, explain_message, ron_options},
     targets::Target,
 };
 
@@ -329,7 +329,9 @@ impl<K: ExtensionPoint> AppValue<K> {
             .from_str_seed(text, TypedReflectDeserializer::new(registration, types))
             .map_err(|error| {
                 let message = without_stack(&error.code.to_string()).to_owned();
-                bad(explain_app(message, registration))
+                // `span.start` is the token before the mistake, not the mistake.
+                let at_name = error.span.end.line == 1 && error.span.end.col == 1;
+                bad(explain_app(message, registration, text, at_name))
             })?;
         let from = registration.data::<ReflectFromReflect>().ok_or_else(|| {
             Problem::Other(format!(
@@ -439,7 +441,13 @@ fn type_targets_within(
     Ok(())
 }
 
-fn explain_app(message: String, registration: &TypeRegistration) -> String {
+/// `at_name`: the mistake is where the name of the whole value goes.
+fn explain_app(
+    message: String,
+    registration: &TypeRegistration,
+    written: &str,
+    at_name: bool,
+) -> String {
     let variants = describe(registration).variants;
     // A variant without fields is a whole value as written.
     let example = variants
@@ -447,11 +455,29 @@ fn explain_app(message: String, registration: &TypeRegistration) -> String {
         .find(|variant| variant.fields.is_empty())
         .or_else(|| variants.first());
     let examples = Examples {
-        before_name: "",
-        name: example.map_or("Ready", |variant| &variant.name),
+        before_name: if !at_name && takes_target(&variants, written) {
+            TARGET_FORM
+        } else {
+            ""
+        },
+        // Further in, the app's own variants cannot stand.
+        name: at_name.then(|| example.map_or("Ready", |variant| &variant.name)),
         text: "Alpha",
     };
     explain_message(message, &examples)
+}
+
+/// Whether the variant `written` starts with has a field holding a `Target`.
+fn takes_target(variants: &[AppVariant], written: &str) -> bool {
+    let name = written
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .next();
+    variants
+        .iter()
+        .filter(|variant| name == Some(variant.name.as_str()))
+        .flat_map(|variant| &variant.fields)
+        // By substring, so `Option<Target>` and `Vec<Target>` count.
+        .any(|field| field.type_path.contains(Target::type_path()))
 }
 
 /// Drops the ``(stack: `..`)`` Bevy's reflection adds in debug builds.

@@ -9,7 +9,13 @@ use bevy_stagecraft::{AppCheck, CheckResult, LoadError, Probe, ReflectAppCheck, 
 enum StationCheck {
     Named(String),
     At { platform: u32, target: Target },
+    Facing { side: Side },
     Idle,
+}
+
+#[derive(Reflect, Debug, Clone)]
+enum Side {
+    Left,
 }
 
 impl AppCheck for StationCheck {
@@ -174,12 +180,16 @@ fn app_message(value: &str) -> String {
 fn a_mistake_in_an_apps_value_says_what_to_write() {
     let quoted = "Expected identifier: a name is expected here (text in quotes cannot stand \
         here); a name such as `Idle` has no quotes";
+    let within = "Expected identifier: a name is expected here (text in quotes cannot stand \
+        here); a name has no quotes";
+    let target = "Expected identifier: a name is expected here (text in quotes cannot stand \
+        here); a target is written as `Text(\"Add\")`, and a name has no quotes";
     let bare = "Expected string: text needs quotes, as in `\"Alpha\"`";
     for (value, expected) in [
         (
             "Nmaed(\"a\")",
             "unknown variant `Nmaed`; did you mean `Named`? Expected one of `Named`, `At`, \
-             `Idle`",
+             `Facing`, `Idle`",
         ),
         (
             "At(platfrm: 1, target: Text(\"a\"))",
@@ -187,7 +197,14 @@ fn a_mistake_in_an_apps_value_says_what_to_write() {
              `target`",
         ),
         ("\"Idle\"", quoted),
-        ("At(platform: 1, target: \"a\")", quoted),
+        ("At(platform: 1, target: \"a\")", target),
+        ("At (platform: 1, target: \"a\")", target),
+        ("[\"Idle\"]", quoted),
+        (
+            "Named(['a'])",
+            "Expected string: text needs quotes, as in `\"Alpha\"`",
+        ),
+        ("Facing(side: \"Left\")", within),
         ("Named(Alpha)", bare),
         ("At(platform: 1, target: Text(Add))", bare),
     ] {
