@@ -160,6 +160,12 @@ impl SyntheticInput {
         }
     }
 
+    pub(crate) fn queues_key(&self, key: KeyCode) -> bool {
+        self.queue
+            .iter()
+            .any(|queued| matches!(queued, Some(SyntheticEvent::Key(queued, _)) if *queued == key))
+    }
+
     pub(crate) const fn holds_shift_left(&self) -> bool {
         self.shift_left_held
     }
@@ -720,12 +726,9 @@ fn forget_released_shift(
     mut input: ResMut<SyntheticInput>,
     held: Option<Res<ButtonInput<KeyCode>>>,
 ) {
-    let queued = |queued: &Option<SyntheticEvent>| {
-        matches!(queued, Some(SyntheticEvent::Key(KeyCode::ShiftLeft, _)))
-    };
     if input.shift_left_held
         && held.is_some_and(|held| !held.pressed(KeyCode::ShiftLeft))
-        && !input.queue.iter().any(queued)
+        && !input.queues_key(KeyCode::ShiftLeft)
     {
         input.shift_left_held = false;
     }

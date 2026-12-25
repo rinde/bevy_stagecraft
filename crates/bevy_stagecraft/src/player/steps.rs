@@ -217,6 +217,7 @@ impl Running {
             record.outcome = Outcome::Pass;
             record.frame = report.frames;
         }
+        self.chords.forget_released(world);
         if let Some(frames) = self.chords.frames(&step) {
             for events in frames {
                 self.frame(index, events);

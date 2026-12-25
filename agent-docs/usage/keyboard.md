@@ -82,7 +82,9 @@ word on Control+Backspace. A `Tap` takes two frames.
 A modifier that an earlier `Key` step holds, as its `key` or in its `modifiers`,
 stays down through a `Tap` or `KeyUp` that names it in `modifiers`. Release it
 with a `KeyUp` whose `key` is that modifier, or with the `KeyUp` matching the
-`Key` step that names it. `modifiers` are the left keys.
+`Key` step that names it. `modifiers` are the left keys. One that Bevy released
+on its own, as when the window loses focus, is no longer held: a later `Tap` or
+`Key` step that names it presses it again.
 
 `Tap`, `Key` and `KeyUp` send the logical key of a US keyboard: letters,
 digits and punctuation of the main block arrive as `Key::Character`, shifted
