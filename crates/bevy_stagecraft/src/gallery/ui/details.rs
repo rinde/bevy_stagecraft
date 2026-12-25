@@ -320,7 +320,22 @@ const TICKED: &str = "[x]";
 
 const UNTICKED: &str = "[ ]";
 
+/// A tick replaces the status line, so the files written are named here too.
+fn spawn_written(panel: &mut ChildSpawnerCommands<'_>, suggestions: &Suggestions) {
+    let path = suggestions.session().path.display();
+    label(panel, format!("Saved {path}"), DIM);
+    let others: Vec<String> = suggestions
+        .also_saved()
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    if !others.is_empty() {
+        label(panel, format!("Also saved {}", others.join(", ")), DIM);
+    }
+}
+
 fn spawn_checklist(panel: &mut ChildSpawnerCommands<'_>, suggestions: &Suggestions) {
+    spawn_written(panel, suggestions);
     if suggestions.checkpoints() == 0 {
         if suggestions.is_empty() {
             label(panel, "Nothing changed that a check could say", DIM);

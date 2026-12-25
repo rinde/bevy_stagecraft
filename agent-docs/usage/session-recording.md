@@ -155,6 +155,8 @@ replaces a file there. A new session does not take their file names.
 In the gallery, **Retry save** appears until all are written and then lists the
 suggested checks of the newest one. The status line names every file it wrote,
 also when another still cannot be written, and the log has a line for each.
+The checklist names them too, above its checks, where a tick (which replaces the
+status line) leaves them.
 Pressed while another recording is on, it writes the files but lists no checks,
 then or later.
 

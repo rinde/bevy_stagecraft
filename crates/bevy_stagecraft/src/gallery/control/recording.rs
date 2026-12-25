@@ -1,5 +1,7 @@
 //! Starting and stopping a recording, and the checks it suggests.
 
+use std::path::PathBuf;
+
 use bevy::ecs::world::World;
 
 use super::{
@@ -77,7 +79,7 @@ pub(super) fn new_empty(world: &mut World, state: &mut GalleryState) -> Verdict 
 
 pub(super) fn stop_recording(world: &mut World, state: &mut GalleryState) -> Verdict {
     match session::stop(world) {
-        Ok(saved) => show_saved(world, state, saved),
+        Ok(saved) => show_saved(world, state, saved, Vec::new()),
         Err(error @ SessionError::Unsaved { .. }) => state.status = cannot_save(&error),
         Err(error) => {
             state.status = format!("Cannot save the recording: {error}");
@@ -88,7 +90,12 @@ pub(super) fn stop_recording(world: &mut World, state: &mut GalleryState) -> Ver
     Verdict::Accepted
 }
 
-fn show_saved(world: &mut World, state: &mut GalleryState, saved: SavedSession) {
+fn show_saved(
+    world: &mut World,
+    state: &mut GalleryState,
+    saved: SavedSession,
+    also_saved: Vec<PathBuf>,
+) {
     state.note_written(&saved.path);
     let asks = world
         .get_resource::<SessionConfig>()
@@ -102,7 +109,7 @@ fn show_saved(world: &mut World, state: &mut GalleryState, saved: SavedSession) 
             recorder.ask_recording_name();
         }
     }
-    let suggestions = Suggestions::new(saved);
+    let suggestions = Suggestions::new(saved, also_saved);
     let (ticked, all) = suggestions.tally();
     state.status = format!(
         "{}, {}",
@@ -160,7 +167,8 @@ pub(super) fn retry_save(world: &mut World, state: &mut GalleryState, recording:
             state.status = saved.describe();
         } else {
             state.tab = GalleryTab::Scenario;
-            show_saved(world, state, saved);
+            let older = written.into_iter().map(|saved| saved.path).collect();
+            show_saved(world, state, saved, older);
         }
     }
     // Any of them may have taken another name than the one an earlier message gave.
