@@ -18,6 +18,7 @@ use bevy::{
     camera::RenderTarget,
     ecs::{intern::Interned, schedule::ScheduleLabel},
     prelude::*,
+    render::{render_resource::TextureFormat, view::window::screenshot::Screenshot},
 };
 use bevy_stagecraft::{
     CaptureMeta, Captures, Check, Frame, RecordError, Recorder, RecorderPlugins, RecordingOutcome,
@@ -702,6 +703,35 @@ fn gpu_a_last_scenario_that_errors_while_settling_does_not_abort_its_thread() {
                 ScenarioError::NeverSettled | ScenarioError::Panicked(_)
             ))
         ));
+    }
+}
+
+fn screenshot_every_frame(app: &mut App) {
+    app.add_systems(
+        Update,
+        |mut commands: Commands, mut images: ResMut<Assets<Image>>| {
+            let target = Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None);
+            commands.spawn(Screenshot::image(images.add(target)));
+        },
+    );
+}
+
+#[test]
+#[ignore = "needs a GPU: run by `just test-gpu`"]
+fn gpu_a_screenshot_the_app_takes_does_not_abort_the_thread_that_recorded_it() {
+    for errors in [false, true] {
+        let dir = dir(&format!("recorder-app-screenshot-{errors}"));
+        // Only joining a handle waits for the thread's destructors, where the abort happens.
+        let recorded = std::thread::spawn(move || {
+            Recorder::new(screenshot_every_frame)
+                .settle(move |_world| !errors)
+                .scenario(click_pause("screenshots", false))
+                .record(&dir)
+        })
+        .join();
+
+        let recording = recorded.expect("no panic").expect("recording works");
+        assert_eq!(recording.any_failed(), errors);
     }
 }
 
