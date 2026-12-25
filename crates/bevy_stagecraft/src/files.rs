@@ -25,6 +25,7 @@ use std::{
 
 use crate::{
     annotation::{Disabled, TagFilter},
+    check::counted,
     player::{ScenarioReport, ScenarioStatus},
     save::is_scene_file,
     scenario::Scenario,
@@ -466,8 +467,7 @@ fn print_list<'a>(
         if count > 0 {
             say(String::new());
         }
-        let plural = if count == 1 { "" } else { "s" };
-        say(format!("{count} test{plural}, 0 benchmarks"));
+        say(format!("{}, 0 benchmarks", counted(count, "test")));
     }
 }
 
@@ -484,7 +484,7 @@ fn verdict(result: &FileResult) -> String {
 fn print_results(out: &mut impl Write, results: &[FileResult]) -> bool {
     // A closed pipe is not worth failing over.
     let mut say = |line: String| writeln!(out, "{line}").ok();
-    say(format!("\nrunning {} tests", results.len()));
+    say(format!("\nrunning {}", counted(results.len(), "test")));
     for result in results {
         let verdict = verdict(result);
         say(format!("test {} ... {verdict}", result.name));

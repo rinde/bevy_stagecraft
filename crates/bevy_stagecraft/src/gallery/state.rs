@@ -16,7 +16,7 @@ use super::{
     run::{Drive, PendingRecording, Run},
 };
 use crate::{
-    check::{Check, pick::Picked, suggest::NoiseFilter},
+    check::{Check, counted, pick::Picked, suggest::NoiseFilter},
     overlay::Pace,
     player::ScenarioPlayer,
     session::{SavedSession, SessionError},
@@ -434,9 +434,9 @@ impl GalleryRunReport {
         let failed = self.failed().count();
         let skipped = self.outcomes.iter().filter(|o| o.skipped()).count();
         let mut lines = vec![format!(
-            "{} of {} scenarios passed{}",
+            "{} of {} passed{}",
             self.outcomes.len() - failed - skipped,
-            self.outcomes.len(),
+            counted(self.outcomes.len(), "scenario"),
             if skipped == 0 {
                 String::new()
             } else {
