@@ -9,6 +9,7 @@ mod common;
 
 use bevy::{
     prelude::*,
+    ui::{FixedNode, IgnoreScroll},
     ui_widgets::{Activate, Button, ScrollArea},
 };
 use bevy_stagecraft::{
@@ -643,6 +644,102 @@ fn a_widget_that_no_scroll_takes_out_of_the_gutter_stays_there() {
     let (report, mut app) = run(&scenario);
     assert!(report.passed(), "{:?}", report.failures());
     assert!(offset::<List>(&mut app).abs() < f32::EPSILON);
+}
+
+/// Placed over the bottom gutter of the bordered list.
+fn in_the_bottom_gutter() -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: px(0),
+        top: px(162),
+        width: px(100),
+        height: px(20),
+        ..Node::default()
+    }
+}
+
+fn the_list(world: &mut World) -> Entity {
+    let mut query = world.query_filtered::<Entity, With<List>>();
+    query.single(world).expect("the list")
+}
+
+fn a_pinned_button_in_the_gutter(world: &mut World) {
+    a_bordered_list_with_a_gutter(world);
+    let list = the_list(world);
+    world.spawn((
+        Button,
+        IgnoreScroll(BVec2::TRUE),
+        in_the_bottom_gutter(),
+        ChildOf(list),
+        children![Text::new("Pinned")],
+    ));
+}
+
+fn a_button_in_a_pinned_footer_in_the_gutter(world: &mut World) {
+    a_bordered_list_with_a_gutter(world);
+    let list = the_list(world);
+    world.spawn((
+        IgnoreScroll(BVec2::TRUE),
+        in_the_bottom_gutter(),
+        ChildOf(list),
+        children![(
+            Button,
+            Node {
+                width: px(100),
+                ..Node::default()
+            },
+            children![Text::new("Pinned")],
+        )],
+    ));
+}
+
+fn a_fixed_button_in_the_gutter(world: &mut World) {
+    a_bordered_list_with_a_gutter(world);
+    let list = the_list(world);
+    world.spawn((
+        Button,
+        FixedNode,
+        in_the_bottom_gutter(),
+        ChildOf(list),
+        children![Text::new("Pinned")],
+    ));
+}
+
+#[test]
+fn a_widget_that_stays_put_while_the_list_scrolls_leaves_the_list_where_it_is() {
+    let setups: [fn(&mut World); 3] = [
+        a_pinned_button_in_the_gutter,
+        a_button_in_a_pinned_footer_in_the_gutter,
+        a_fixed_button_in_the_gutter,
+    ];
+    for (case, setup) in setups.into_iter().enumerate() {
+        let scenario = Scenario::new("pinned").setup(setup).steps([
+            Step::scroll_into_view(Target::text("Pinned")).with_timeout(SHORT_TIMEOUT),
+            Step::move_to(Target::text("Pinned")),
+        ]);
+        let (report, mut app) = run(&scenario);
+        assert!(report.passed(), "{case}: {:?}", report.failures());
+        assert!(offset::<List>(&mut app).abs() < f32::EPSILON, "{case}");
+    }
+}
+
+#[test]
+fn a_row_that_ignores_only_the_sideways_scroll_is_still_scrolled_out_of_the_gutter() {
+    let setup = |world: &mut World| {
+        a_bordered_list_with_a_gutter(world);
+        let list = the_list(world);
+        let row = world.get::<Children>(list).expect("rows")[5];
+        world
+            .entity_mut(row)
+            .insert(IgnoreScroll(BVec2::new(true, false)));
+    };
+    let scenario = Scenario::new("sideways")
+        .setup(setup)
+        .step(Step::scroll_into_view(Target::text("Row 5")).with_timeout(SHORT_TIMEOUT));
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    let offset = offset::<List>(&mut app);
+    assert!((offset - 20.0).abs() < 0.5, "{offset}");
 }
 
 #[test]

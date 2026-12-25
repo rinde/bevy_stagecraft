@@ -2,8 +2,11 @@
 
 use bevy::{
     ecs::{entity::Entity, hierarchy::ChildOf, world::World},
-    math::Vec2,
-    ui::{ComputedNode, Display, Node, OverflowAxis, ScrollPosition, UiGlobalTransform},
+    math::{BVec2, Vec2},
+    ui::{
+        ComputedNode, Display, FixedNode, IgnoreScroll, Node, OverflowAxis, ScrollPosition,
+        UiGlobalTransform,
+    },
     ui_widgets::{ScrollArea, ScrollIntoView},
 };
 
@@ -153,11 +156,43 @@ fn scroll(world: &mut World, widget: Entity, areas: &[Entity]) -> bool {
         let before = position(world, area);
         world.trigger(ScrollIntoView { entity: target });
         reveal(world, area, widget, shift);
+        // Scrolling an axis the widget does not follow walks the area to its end.
+        hold(world, area, before, held_axes(world, widget, area));
         moved |= position(world, area) != before;
         shift += pending_scroll(world, area);
         target = area;
     }
     moved
+}
+
+/// The axes on which scrolling `area` leaves the widget where it is.
+fn held_axes(world: &World, widget: Entity, area: Entity) -> BVec2 {
+    let mut current = widget;
+    loop {
+        if world.get::<FixedNode>(current).is_some() {
+            return BVec2::TRUE;
+        }
+        match world.get::<ChildOf>(current).map(ChildOf::parent) {
+            // Bevy's `IgnoreScroll` ignores the parent's scroll only.
+            Some(parent) if parent == area => {
+                return world
+                    .get::<IgnoreScroll>(current)
+                    .map_or(BVec2::FALSE, |ignored| ignored.0);
+            }
+            Some(parent) => current = parent,
+            None => return BVec2::FALSE,
+        }
+    }
+}
+
+fn hold(world: &mut World, area: Entity, before: Option<Vec2>, held: BVec2) {
+    let (Some(before), Some(mut position)) = (before, world.get_mut::<ScrollPosition>(area)) else {
+        return;
+    };
+    let next = Vec2::select(held, before, position.0);
+    if position.0 != next {
+        position.0 = next;
+    }
 }
 
 // Stop where Bevy's layout does: past the content by the border and the scrollbar gutter.
