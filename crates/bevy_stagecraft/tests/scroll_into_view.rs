@@ -585,6 +585,25 @@ fn every_row_of_a_list_that_clips_its_padding_is_reached() {
 }
 
 #[test]
+fn a_row_above_what_shows_is_scrolled_to_clear_of_the_clipped_padding() {
+    let setup = |world: &mut World| {
+        a_list_that_clips_its_padding(world);
+        set_offset::<List>(world, 9999.0);
+    };
+    let scenario = Scenario::new("upward").setup(setup).steps([
+        Step::scroll_into_view(Target::text("Row 3")),
+        Step::move_to(Target::text("Row 3")),
+        Step::click(),
+        Step::wait(2),
+    ]);
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(clicked(&app), ["Row 3"]);
+    let offset = offset::<List>(&mut app);
+    assert!((offset - 90.0).abs() < 0.5, "{offset}");
+}
+
+#[test]
 fn a_forced_scroll_finds_the_end_past_a_border_and_a_gutter() {
     let (report, mut app) = run(&force_scroll_and_click(
         a_bordered_list_with_a_gutter_past_its_end,
