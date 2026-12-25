@@ -4,10 +4,7 @@ use alloc::{rc::Rc, vec::Vec};
 use core::{cell::RefCell, fmt};
 use std::io::{self, Write};
 
-use bevy::{
-    image::{Image, TextureFormatPixelInfo},
-    render::render_resource::TextureFormat,
-};
+use bevy::{image::Image, render::render_resource::TextureFormat};
 use image::{
     ColorType, Delay, ImageEncoder, ImageFormat, RgbaImage,
     codecs::{
@@ -63,6 +60,18 @@ const fn offset(x: u32, y: u32, width: u32) -> usize {
     (y as usize * width as usize + x as usize) * CHANNELS
 }
 
+fn unsupported_format(format: TextureFormat) -> CaptureError {
+    // Not `TextureFormatPixelInfo::pixel_size`: it panics on formats such as `Depth24Plus`.
+    let size = match format.block_dimensions() {
+        (1, 1) => format.block_copy_size(None),
+        _ => None,
+    };
+    let size = size.map_or_else(String::new, |size| {
+        format!(" ({} a pixel)", counted(size as usize, "byte"))
+    });
+    CaptureError::UnsupportedImage(format!("format {format:?}{size}"))
+}
+
 /// Does not overflow `u32`.
 fn scale(value: u32, numerator: u32, denominator: u32) -> u32 {
     let scaled = u64::from(value) * u64::from(numerator) / u64::from(denominator.max(1));
@@ -112,12 +121,7 @@ impl Frame {
         let swap = match format {
             TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb => false,
             TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb => true,
-            other => {
-                return Err(CaptureError::UnsupportedImage(format!(
-                    "format {other:?} ({} a pixel)",
-                    counted(other.pixel_size().unwrap_or(0), "byte")
-                )));
-            }
+            other => return Err(unsupported_format(other)),
         };
         let mut rgba = data.clone();
         if swap {
@@ -552,6 +556,26 @@ mod tests {
             assert!(
                 matches!(&read, Err(CaptureError::UnsupportedImage(why))
                     if *why == alloc::format!("format {format:?} ({size} a pixel)")),
+                "{read:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_format_without_a_pixel_size_is_unsupported_and_names_none() {
+        for format in [
+            TextureFormat::Depth24Plus,
+            TextureFormat::Depth24PlusStencil8,
+            TextureFormat::Depth32FloatStencil8,
+            TextureFormat::NV12,
+            TextureFormat::Bc1RgbaUnorm,
+        ] {
+            let mut image = image(TextureFormat::Rgba8Unorm);
+            image.texture_descriptor.format = format;
+            let read = Frame::from_image(&image);
+            assert!(
+                matches!(&read, Err(CaptureError::UnsupportedImage(why))
+                    if *why == alloc::format!("format {format:?}")),
                 "{read:?}"
             );
         }
