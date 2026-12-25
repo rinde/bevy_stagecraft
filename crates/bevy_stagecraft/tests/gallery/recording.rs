@@ -842,6 +842,62 @@ fn retry_save_names_the_files_it_wrote_when_another_still_fails() {
 }
 
 #[test]
+fn a_tick_that_ends_the_name_prompt_leaves_the_written_files_on_screen() {
+    let dir = dir("gallery-record-tick-names-files");
+    let mut app = recording_app(&dir);
+    stop_with_nowhere_to_write(&mut app, &dir, "older");
+    ask(&mut app, GalleryAction::Select(0));
+    run_until(&mut app, 100, |world| frames(world) >= 4);
+    ask(&mut app, GalleryAction::Record);
+    app.update();
+    let window = primary(&mut app);
+    let add = button_center(&mut app, "Add");
+    move_in(&mut app, window, add);
+    app.update();
+    app.update();
+    click_in(&mut app, window);
+    for _ in 0..5 {
+        app.update();
+    }
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::write(&dir, "in the way").expect("a file where the directory was");
+    ask(&mut app, GalleryAction::StopRecording);
+    std::fs::remove_file(&dir).expect("out of the way");
+    ask(&mut app, GalleryAction::RetrySave);
+
+    let state = app.world().resource::<GalleryState>();
+    let index = count_suggestion(state).expect("the count's change is suggested");
+    let suggestions = state.suggestions().expect("a checklist");
+    let (check, _) = suggestions.entries().nth(index).expect("listed");
+    let row = format!("[x] {check}");
+    let saved = format!("Saved {}", suggestions.session().path.display());
+    let older = format!("Also saved {}", dir.join("older.ron").display());
+    let naming = |app: &App| {
+        app.world()
+            .resource::<SessionRecorder>()
+            .naming_recording()
+            .is_some()
+    };
+    assert!(naming(&app), "the prompt is open");
+
+    let second = scenarios_window(&mut app);
+    // The panels are sized from the previous frame's layout.
+    app.update();
+    let at = button_center(&mut app, &row);
+    move_in(&mut app, second, at);
+    app.update();
+    app.update();
+    click_in(&mut app, second);
+    app.update();
+
+    assert!(!naming(&app), "the press ended the prompt");
+    assert!(shows(&mut app, &row.replace("[x]", "[ ]")), "unticked");
+    for line in [saved, older] {
+        assert!(shows(&mut app, &line), "{line}: {:?}", texts(&mut app));
+    }
+}
+
+#[test]
 fn a_failing_capture_leaves_the_gallery_as_it_was() {
     let dir = dir("gallery-record-fails");
     let mut app = recording_app(&dir);

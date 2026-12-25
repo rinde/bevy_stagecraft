@@ -234,12 +234,13 @@ pub enum Picking {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suggestions {
     session: SavedSession,
+    also_saved: Vec<PathBuf>,
     ticked: Vec<bool>,
     at_checkpoints: Vec<Vec<bool>>,
 }
 
 impl Suggestions {
-    pub(crate) fn new(session: SavedSession) -> Self {
+    pub(crate) fn new(session: SavedSession, also_saved: Vec<PathBuf>) -> Self {
         let ticked = vec![true; session.candidates.len()];
         let at_checkpoints = session
             .checkpoints
@@ -248,6 +249,7 @@ impl Suggestions {
             .collect();
         Self {
             session,
+            also_saved,
             ticked,
             at_checkpoints,
         }
@@ -307,6 +309,11 @@ impl Suggestions {
     #[must_use]
     pub const fn session(&self) -> &SavedSession {
         &self.session
+    }
+
+    #[must_use]
+    pub(crate) fn also_saved(&self) -> &[PathBuf] {
+        &self.also_saved
     }
 
     pub fn entries(&self) -> impl Iterator<Item = (&Check, bool)> {
