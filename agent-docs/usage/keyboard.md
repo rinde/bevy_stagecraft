@@ -23,12 +23,35 @@ steps: [
 ```
 
 The file syntax is the struct form `Type(text: "..")`; a bare `Type("..")` is
-not read. Enter, Tab and Backspace are not text: use `Tap`. Typing with no
-focused widget does nothing and does not fail. A left Shift that the scenario
+not read. Enter, Tab and Backspace are not text: use `Tap`. A left Shift that the scenario
 already holds stays down while and after `Type` types a shifted character.
 One that Bevy released on its own, as when the window loses focus, is not held:
 a shifted character presses it again.
 `Type` only adds a form to format version 3, so every older file still loads.
+
+### When typing fails
+
+`Type` without `into` does not check focus: with no focused widget, the text goes
+nowhere and the step passes.
+
+With `into` a text field (`EditableText`) and a text that is not empty, the step
+fails when none of the text could reach the field:
+
+- it is `ReadOnly` (`TextReadWriteMode`): the step
+  [waits](scenarios.md#waiting-for-a-target-to-be-actionable) for that to end
+  before it clicks;
+- it is not `Editable` after the click. A `Static` field is clicked at once, as
+  some, like Feathers' number input, turn editable by the click;
+- it does not have focus after the click, as one without `TabIndex` does not, or
+  it is gone.
+
+What the field holds afterwards is not compared with the text, so a filter or
+`max_characters` may drop some or all of it. `into` any other widget, such as an
+app's own with a keyboard observer, or a position (`Screen`, `World`), clicks and
+types without these checks. A forced `Type` does not ask whether the field is
+editable, so force it to check that a read-only field ignores typing; the focus
+failure still applies. To type wherever a click moves the focus, use a `Click`
+and a `Type` without `into`.
 
 ## Replacing a field's text
 
@@ -54,17 +77,9 @@ when the scenario loads. It only adds a form to format version 3, so every
 older file still loads.
 
 The step also fails, as Playwright's `fill` does, when the field would keep its
-text:
-
-- it is `ReadOnly` (`TextReadWriteMode`): the step
-  [waits](scenarios.md#waiting-for-a-target-to-be-actionable) for that to end
-  before it clicks;
-- it is not `Editable` after the click. A `Static` field is clicked at once, as
-  some, like Feathers' number input, turn editable by the click;
-- it does not have focus after the click, as one without `TextInput` and
-  `TabIndex` does not;
-- it has an `EditableTextFilter`, has `max_characters` or lacks `TextInput`, and
-  afterwards holds something else than the text.
+text: in the [cases where `Type` fails](#when-typing-fails), even if the text is
+empty, and when the field has an `EditableTextFilter`, has `max_characters` or
+lacks `TextInput`, and afterwards holds something else than the text.
 
 A field with `TextInput` and neither limit is not compared, so an app may
 reformat what is typed into it. A forced `Fill` does not ask whether the field is
@@ -82,7 +97,9 @@ word on Control+Backspace. A `Tap` takes two frames.
 A modifier that an earlier `Key` step holds, as its `key` or in its `modifiers`,
 stays down through a `Tap` or `KeyUp` that names it in `modifiers`. Release it
 with a `KeyUp` whose `key` is that modifier, or with the `KeyUp` matching the
-`Key` step that names it. `modifiers` are the left keys.
+`Key` step that names it. `modifiers` are the left keys. One that Bevy released
+on its own, as when the window loses focus, is no longer held: a later `Tap` or
+`Key` step that names it presses it again.
 
 `Tap`, `Key` and `KeyUp` send the logical key of a US keyboard: letters,
 digits and punctuation of the main block arrive as `Key::Character`, shifted
