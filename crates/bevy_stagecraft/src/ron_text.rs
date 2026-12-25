@@ -16,13 +16,15 @@ pub(crate) fn ron_options() -> Options {
 /// What a hint shows to write.
 pub(crate) struct Examples<'a> {
     pub(crate) before_name: &'a str,
-    pub(crate) name: &'a str,
+    pub(crate) name: Option<&'a str>,
     pub(crate) text: &'a str,
 }
 
+pub(crate) const TARGET_FORM: &str = "a target is written as `Text(\"Add\")`, and ";
+
 const IN_STEPS: Examples<'static> = Examples {
-    before_name: "a target is written as `Text(\"Add\")`, and ",
-    name: "Left",
+    before_name: TARGET_FORM,
+    name: Some("Left"),
     text: "Add",
 };
 
@@ -39,9 +41,10 @@ pub(crate) fn explain_message(message: String, examples: &Examples<'_>) -> Strin
         text,
     } = examples;
     if message == Error::ExpectedIdentifier.to_string() {
+        let such_as = name.map_or_else(String::new, |name| format!(" such as `{name}`"));
         format!(
             "{message}: a name is expected here (text in quotes cannot stand here); \
-             {before_name}a name such as `{name}` has no quotes"
+             {before_name}a name{such_as} has no quotes"
         )
     } else if message == Error::ExpectedString.to_string() {
         format!("{message}: text needs quotes, as in `\"{text}\"`")

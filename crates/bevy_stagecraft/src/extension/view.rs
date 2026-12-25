@@ -152,7 +152,7 @@ fn parse(text: &str) -> Result<View, String> {
 
 const EXAMPLES: Examples<'static> = Examples {
     before_name: "",
-    name: "App",
+    name: Some("App"),
     text: "name",
 };
 

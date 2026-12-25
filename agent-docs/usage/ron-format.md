@@ -20,7 +20,9 @@ are read with Bevy's `TypedReflectDeserializer` against the field's type.
 A common mistake says what to write instead: text in quotes where a name goes,
 text without quotes, a misspelled name (`did you mean ..?`) or a missing
 `format_version`. The setup, the view and the values inside `App(..)` get the
-same hints.
+same hints. Past the variant name of an `App(..)` value, the quoting hint names
+no variant, and shows how to write a target if that variant has a `Target`
+field.
 
 The current format is version 3. Versions 1 and 2 are still read: version 2
 added checks spelled out as data, version 3 the built-in checks below and the

@@ -193,7 +193,7 @@ fn parse(text: &str) -> Result<Setup, String> {
 
 const EXAMPLES: Examples<'static> = Examples {
     before_name: "",
-    name: "Scene",
+    name: Some("Scene"),
     text: "start.scene.ron",
 };
 
