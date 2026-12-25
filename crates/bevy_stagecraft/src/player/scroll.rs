@@ -142,13 +142,14 @@ fn scroll(world: &mut World, widget: Entity, areas: &[Entity]) -> bool {
     let mut moved = false;
     // What the areas passed so far show of the widget, at the scrolls not laid out yet.
     let mut seen = rect(world, widget).map(|(at, size)| (at, at + size));
+    let mut middle = seen.map_or(Vec2::ZERO, |(start, end)| start.midpoint(end));
     let mut target = widget;
     for &area in areas {
         clamp_to_layout(world, area);
         let before = position(world, area);
         world.trigger(ScrollIntoView { entity: target });
         if let Some(seen) = seen {
-            reveal(world, area, seen, before.unwrap_or_default());
+            reveal(world, area, seen, middle, before.unwrap_or_default());
         }
         // Scrolling an axis the widget does not follow walks the area to its end.
         let held = held_axes(world, widget, area);
@@ -156,6 +157,7 @@ fn scroll(world: &mut World, widget: Entity, areas: &[Entity]) -> bool {
         moved |= position(world, area) != before;
         let shift = pending_scroll(world, area);
         seen = seen.map(|(start, end)| clipped(world, area, held, (start - shift, end - shift)));
+        middle -= shift;
         target = area;
     }
     moved
@@ -320,8 +322,9 @@ fn clear_of_edges(world: &World, widget: Entity, areas: &[Entity]) -> bool {
 }
 
 // Bevy's `ScrollIntoView` takes the whole node as the view, so call this after it, also inside.
-/// Scrolls `area` as little as shows `start` to `end`.
-fn reveal(world: &mut World, area: Entity, (start, end): (Vec2, Vec2), before: Vec2) {
+/// Scrolls `area` as little as shows `start` to `end`. Where that is longer than the view, shows
+/// its start, or centers `middle` if the start leaves it out and it lies between the two.
+fn reveal(world: &mut World, area: Entity, (start, end): (Vec2, Vec2), middle: Vec2, before: Vec2) {
     let Some((area_at, _)) = rect(world, area) else {
         return;
     };
@@ -337,24 +340,31 @@ fn reveal(world: &mut World, area: Entity, (start, end): (Vec2, Vec2), before: V
     let (min, max) = view(node, computed);
     let range = layout_end(computed);
     let to_content = computed.scroll_position * computed.inverse_scale_factor - area_at;
-    let (start, end) = (start + to_content, end + to_content);
+    let (start, middle, end) = (start + to_content, middle + to_content, end + to_content);
     let Some(mut position) = world.get_mut::<ScrollPosition>(area) else {
         return;
     };
-    // A long widget stays if it covered the view at `before`; Bevy's event moves it anyway.
+    // A long widget may stay where it was at `before`; Bevy's event moves it anyway.
     let along = |axis,
                  position: f32,
                  before: f32,
-                 (start, end): (f32, f32),
+                 (start, middle, end): (f32, f32, f32),
                  (min, max): (f32, f32),
                  range: f32| {
         if axis != OverflowAxis::Scroll {
             position
         } else if end - start > max - min {
-            if start <= before + min && end >= before + max {
+            // As `clear_of_edges`: a middle on the far edge does not show.
+            let shows = |at: f32| middle >= at + min && middle < at + max;
+            // Centering a middle that an inner area clips away can show nothing of the widget.
+            let cut = !(start..end).contains(&middle);
+            let from_start = (start - min).clamp(0.0, range);
+            if start <= before + min && end >= before + max && (cut || shows(before)) {
                 before
+            } else if cut || shows(from_start) {
+                from_start
             } else {
-                (start - min).clamp(0.0, range)
+                (middle - f32::midpoint(min, max)).clamp(0.0, range)
             }
         } else if start < position + min {
             (start - min).clamp(0.0, range)
@@ -369,7 +379,7 @@ fn reveal(world: &mut World, area: Entity, (start, end): (Vec2, Vec2), before: V
             overflow.x,
             position.x,
             before.x,
-            (start.x, end.x),
+            (start.x, middle.x, end.x),
             (min.x, max.x),
             range.x,
         ),
@@ -377,7 +387,7 @@ fn reveal(world: &mut World, area: Entity, (start, end): (Vec2, Vec2), before: V
             overflow.y,
             position.y,
             before.y,
-            (start.y, end.y),
+            (start.y, middle.y, end.y),
             (min.y, max.y),
             range.y,
         ),

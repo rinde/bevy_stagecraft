@@ -31,10 +31,11 @@ in a file) triggers Bevy's `ScrollIntoView` event for it, and for each
 visible. A scroll puts the widget clear of the area's border, scrollbar gutter
 and clip. A visible widget stays where it is, unless its middle is in such a
 border or gutter and a scroll can move it; where none can, the step passes. A
-widget longer than the view stays where it is if it covers the view, and
-otherwise shows from its start. An outer area counts only what the areas inside
-it show of the widget. No area is scrolled along an axis on which the widget
-stays put (`IgnoreScroll`, `FixedNode`). It needs a target that names a widget,
+widget longer than the view stays where it is if it covers the view with its
+middle visible, and otherwise shows from its start, or, where that leaves the
+middle out, with the middle in the middle of the view. An outer area counts only
+what the areas inside it show of the widget. No area is scrolled along an axis on
+which the widget stays put (`IgnoreScroll`, `FixedNode`). It needs a target that names a widget,
 not a position. `Timeout(..)` and `Force(..)` wrap it; forced, it asks once and
 waits for nothing, also for a widget that already shows. A forced step goes by
 the last layout: it scrolls nothing for a widget that has no size there, such as

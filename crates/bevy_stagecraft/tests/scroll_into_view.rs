@@ -869,11 +869,16 @@ fn a_forced_scroll_to_a_row_longer_than_the_view_shows_its_start_or_stays() {
         // Longer than the whole list too.
         (500.0, 100.0, "Row 0", 100.0),
         (500.0, 600.0, "Row 1", 600.0),
+        // Covers the view, but with its middle out of it.
+        (500.0, 500.0, "Row 1", 670.0),
+        // Twice the view: from its start, the middle is on the far edge.
+        (320.0, 0.0, "Row 1", 400.0),
         // Starts further down, or ends further up.
         (180.0, 0.0, "Row 1", 180.0),
         (180.0, 9999.0, "Row 1", 180.0),
-        (500.0, 0.0, "Row 1", 500.0),
-        (500.0, 9999.0, "Row 1", 500.0),
+        // More than twice the view: the start would leave the middle out.
+        (500.0, 0.0, "Row 1", 670.0),
+        (500.0, 9999.0, "Row 1", 670.0),
     ];
     for (height, from, row, expected) in cases {
         let scenario = Scenario::new("long")
@@ -895,6 +900,22 @@ fn a_forced_scroll_to_a_row_longer_than_the_view_shows_its_start_or_stays() {
             "{height} {from} {row}: {offset}"
         );
     }
+}
+
+#[test]
+fn a_row_more_than_twice_as_long_as_the_view_is_scrolled_to_its_middle_and_clicked() {
+    let scenario = Scenario::new("very long")
+        .setup(|world: &mut World| a_bordered_list_of_long_rows(world, 500.0))
+        .steps([
+            Step::scroll_into_view(Target::text("Row 1")).with_timeout(SHORT_TIMEOUT),
+            Step::move_to(Target::text("Row 1")),
+            Step::click(),
+        ]);
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    assert_eq!(clicked(&app), ["Row 1"]);
+    let offset = offset::<List>(&mut app);
+    assert!((offset - 670.0).abs() < 0.5, "{offset}");
 }
 
 /// A bordered page whose view is shorter than the rows of the list in it.
@@ -966,11 +987,14 @@ fn an_outer_area_counts_only_what_the_list_inside_shows_of_a_long_row() {
     // Spacer above, row height, list offset, page offset, where the page ends up.
     let cases = [
         // The row's rect covers the page's view, but the list above it clips all of that.
-        (0.0, 300.0, 0.0, 200.0, 0.0),
+        (0.0, 300.0, 0.0, 200.0, 100.0),
         // Scrolled within the list, the row shows from the list's top, not from its own start.
-        (150.0, 500.0, 100.0, 500.0, 150.0),
-        // What the list shows covers the page's view.
-        (150.0, 500.0, 100.0, 200.0, 200.0),
+        (150.0, 500.0, 230.0, 500.0, 150.0),
+        // What the list shows covers the page's view, with the row's middle in it.
+        (150.0, 500.0, 100.0, 220.0, 220.0),
+        // What the list shows is more than twice the page's view, so its start leaves the
+        // middle out.
+        (150.0, 500.0, 100.0, 500.0, 250.0),
     ];
     for (above, height, list, page, expected) in cases {
         let scenario = Scenario::new("long in a list in a page")
@@ -986,6 +1010,34 @@ fn an_outer_area_counts_only_what_the_list_inside_shows_of_a_long_row() {
         assert!((inner - list).abs() < 0.5, "{above} {page}: list {inner}");
         assert!((outer - expected).abs() < 0.5, "{above} {page}: {outer}");
     }
+}
+
+#[test]
+fn an_outer_area_goes_by_where_the_middle_lands_after_the_list_inside_scrolls() {
+    let scenario = Scenario::new("long in a list in a page")
+        .setup(|world: &mut World| a_long_row_in_a_list_in_a_short_page(world, 150.0, 500.0))
+        .step(Step::scroll_into_view(Target::text("Row 0")).forced());
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    let (inner, outer) = (offset::<List>(&mut app), offset::<Page>(&mut app));
+    assert!((inner - 150.0).abs() < 0.5, "list {inner}");
+    assert!((outer - 200.0).abs() < 0.5, "{outer}");
+}
+
+#[test]
+fn an_outer_area_does_not_center_a_middle_that_the_list_inside_clips_away() {
+    let scenario = Scenario::new("clipped in a page")
+        .setup(|world: &mut World| {
+            a_long_row_in_a_list_in_a_short_page(world, 150.0, 500.0);
+            let list = the_list(world);
+            let mut node = world.get_mut::<Node>(list).expect("the list");
+            node.overflow.y = OverflowAxis::Clip;
+        })
+        .step(Step::scroll_into_view(Target::text("Row 0")).forced());
+    let (report, mut app) = run(&scenario);
+    assert!(report.passed(), "{:?}", report.failures());
+    let offset = offset::<Page>(&mut app);
+    assert!((offset - 150.0).abs() < 0.5, "{offset}");
 }
 
 /// A bordered list with a pinned button that reaches into its bottom gutter, in a short page.
